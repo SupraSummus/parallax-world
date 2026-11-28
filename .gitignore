@@ -18,3 +18,4 @@ web/native
 .claude/worktrees
 # Scenes made elsewhere, voxelized (scripts/voxelize.py): their licences keep them out
 worlds/data/scenes
+__pycache__/

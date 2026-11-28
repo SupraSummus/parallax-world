@@ -15,6 +15,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/checks.md](docs/checks.md) | The contract worlds keep, checks of places and directions, what generating costs | A world's check or cost fails |
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that moves, bends and breaks, at a level of detail | Touching `mechanics/` or `native/src/mechanics.rs` |
+| [docs/flow.md](docs/flow.md) | Mechanics native to the lattice, an experiment: matter that flows through sites, what was measured | Touching `scripts/flow/`, or rebuilding `local/` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
 
@@ -43,6 +44,7 @@ web/                         # The frontend in a browser
 Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a default one
 .cargo/config.toml           # Builds for x86-64-v3, and WebAssembly with threads (see there)
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
+scripts/flow/                # Mechanics native to the lattice, an experiment in Python (docs/flow.md)
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
 ├── lib.rs                   # Faces, levels, Grid, tiles
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over

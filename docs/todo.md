@@ -854,6 +854,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   Then every spring would sit on a face, and what falls asleep could keep
   each spring's strain instead of where its matter lies (`still`):
   asleep at its site's middle, it would bear as it did, and wake as it slept.
+  Or no cell with a place of its own at all ([flow.md](flow.md)):
+  each voxel keeping where its matter came from, matter flowing through the lattice,
+  one rule across each face; what is open there is listed there.
 - Liquids on the lattice, by lattice Boltzmann:
   each site's water streamed to its neighbours and mixed where it is, all local,
   with a free surface; its steps need no real speed of sound, so are long.

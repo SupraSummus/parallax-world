@@ -164,6 +164,10 @@ Friction only drags against sliding, so what is pushed creeps.
 Damped as a cell's swing is, what is many cells long rings for seconds.
 So a post dropped onto its stump bounces and comes to rest leaning,
 and, written back so, falls when the next cut wakes it.
+And what turns leaves its cells behind:
+a cell hops into a free site, one axis at a time,
+so cells that should move round in a ring wait, three or four sites from their matter
+([flow.md](flow.md), which tries mechanics with no such cells).
 
 A step is explicit, in rounds of two phases, on threads (`local/src/crew.rs`):
 each spring works out what it does from its cells as they are,
