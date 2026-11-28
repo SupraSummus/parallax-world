@@ -14,9 +14,10 @@
 //! rest. The levels' balls share a radius, as large as the pool holds
 //! (Windows) and rays need, apart as they are (most). Beside it, which cubes of bricks, octree cells above
 //! them, no voxel meets (CELLS): rays go across those at once. Tiles
-//! never change once made, only are replaced (an edit, a relight, light
-//! settling), so a brick is uploaded once, and its slot freed as it
-//! leaves its ball or its tile is replaced.
+//! never change once made, only are replaced (an edit, a relight), so a
+//! brick is uploaded once, and its slot freed as it leaves its ball or its
+//! tile is replaced; but a tile lit anew as light settles keeps its bricks
+//! in their slots, only the light that changed uploaded again.
 //!
 //! The windows are kept on a thread of their own (Keeper), which a draw
 //! hands a task and takes a patch from: what the GPU holds of them is a
@@ -484,6 +485,7 @@ fn tile_bricks(id: TileId, origin: [i32; 3]) -> ([i32; 3], [i32; 3]) {
 }
 
 /** A brick of a tile to upload: the slot it goes in, the tile, its place in the tile's grid's cells (in bricks), and which part of it (words). */
+#[derive(Clone)]
 struct Added {
     slot: u32,
     tile: Arc<Tile>,
@@ -548,6 +550,29 @@ struct Held {
     slots: Vec<(i32, u32)>,
 }
 
+impl Held {
+    /**
+     * Takes `tile` in place of its own if it is its own lit anew: the same
+     * voxels, and light still for each brick placed with light. Returns the
+     * bricks placed whose light changed, to upload into the slots they hold;
+     * None if it is another tile, to let go.
+     */
+    fn relit(&mut self, tile: &Arc<Tile>) -> Option<Vec<Added>> {
+        if !Arc::ptr_eq(&self.tile.grid, &tile.grid) {
+            return None;
+        }
+        let mut relit = Vec::new();
+        for (first, &(slot, _)) in self.slots.iter().enumerate().filter(|(_, (slot, _))| *slot >= 0) {
+            let Some(was) = self.tile.light(first) else { continue };
+            if !std::ptr::eq(was, tile.light(first)?) {
+                relit.push(Added { slot: slot as u32, tile: tile.clone(), first, part: 0 });
+            }
+        }
+        self.tile = tile.clone();
+        Some(relit)
+    }
+}
+
 /**
  * A level's window as the GPU holds it: from which tiles, the ball of
  * bricks it holds of them, its table (per brick a slot, EMPTY or UNKNOWN:
@@ -572,6 +597,8 @@ struct Window {
     slots: usize,
     /** The bricks of its tiles rays last asked for (asked's), to place once lit. */
     asked: Vec<[i32; 3]>,
+    /** The bricks placed whose light changed as it last stepped (Held::relit), for Windows::sync to upload again. */
+    relit: Vec<Added>,
     /** Whether an entry or a count changed since last asked (Windows::sync). */
     changed: bool,
 }
@@ -589,6 +616,7 @@ impl Window {
             rows: [[0; WINDOW as usize]; 3],
             slots: 0,
             asked: Vec::new(),
+            relit: Vec::new(),
             // All of it to write: the GPU's is another's, or none's.
             changed: true,
         }
@@ -695,8 +723,9 @@ impl Window {
     /**
      * Moves the window a step toward the ball of `radius` about `eye`'s
      * brick of `level` (aim's), holding `tiles`: what the ball leaves, or a tile gone (or made anew), becomes
-     * UNKNOWN. Returns the bricks to place: those of tiles it holds that
-     * the ball gains, and those of a tile new.
+     * UNKNOWN; but a tile lit anew is held in place of its own (Held::relit),
+     * the light that changed kept to upload (`relit`). Returns the bricks to place:
+     * those of tiles it holds that the ball gains, and those of a tile new.
      *
      * A step is a brick along one axis, and STEP tiles whose bricks are in
      * the ball, gone or (once none is) the nearest new: what it places
@@ -740,6 +769,12 @@ impl Window {
             .map(|(id, _)| *id)
             .collect();
         for id in gone {
+            // Lit anew, nothing is placed: not a step.
+            let held = self.tiles.get_mut(&id).expect("a tile held");
+            if let Some(lights) = tiles.tiles.get(id).and_then(|tile| held.relit(tile)) {
+                self.relit.extend(lights);
+                continue;
+            }
             if !meets(id) {
                 self.tiles.remove(&id);
             } else if steps > 0 {
@@ -1063,10 +1098,11 @@ impl Windows {
      * around `eye` (next's, retarget's), and has every window place what
      * rays asked for that is lit now (ripe's); then decides
      * the radius, `most` at most, and places what that holds. Returns the bricks to upload
-     * (every slot freed before any is taken: each once) and which windows
-     * changed.
+     * (every slot freed before any is taken: each once), the light to
+     * upload (of those, and of the bricks lit anew: retarget's), and which
+     * windows changed.
      */
-    fn sync(&mut self, levels: &[Arc<Level>], eye: Vec3, most: i32) -> (Vec<Added>, [bool; GRID_LEVELS]) {
+    fn sync(&mut self, levels: &[Arc<Level>], eye: Vec3, most: i32) -> (Vec<Added>, Vec<Added>, [bool; GRID_LEVELS]) {
         let (mut found, mut added) = (vec![Vec::new(); GRID_LEVELS], Vec::new());
         // Past what rays read: every window down to it.
         if self.radius > most {
@@ -1107,7 +1143,12 @@ impl Windows {
                 self.growing = needs + self.margin;
             }
         }
-        (added, std::array::from_fn(|level| std::mem::take(&mut self.windows[level].changed)))
+        // Light goes in a brick's own slot only. The bricks lit anew were found before any slot was taken
+        // (retarget): a slot taken since holds another brick.
+        let taken: HashSet<u32> = added.iter().map(|a| a.slot).collect();
+        let relit = self.windows.iter_mut().flat_map(|w| std::mem::take(&mut w.relit)).filter(|a| !taken.contains(&a.slot));
+        let lights = added.iter().filter(|a| a.part == 0).cloned().chain(relit).collect();
+        (added, lights, std::array::from_fn(|level| std::mem::take(&mut self.windows[level].changed)))
     }
 
     /**
@@ -1141,18 +1182,14 @@ impl Windows {
     /** Does `task`: hears what was read back, syncs, and packs what that changed. */
     fn step(&mut self, task: Task) -> Patch {
         let read = task.read.map(|(changes, seen, words)| (changes, self.hear(&seen, &words, &task.asked)));
-        let (added, changed) = self.sync(&task.levels, task.eye, task.most);
+        let (added, lights, changed) = self.sync(&task.levels, task.eye, task.most);
         let next = &self.pool.next;
         let bricks = [
             Words::of(&added, BRICK_SITES, |a| words(&a.tile.grid, a.first, a.part)),
             Words::of(&added, 1, |a| [next[a.slot as usize] as u32]),
         ];
-        // A brick's own slot only: the rest of its slots have no light.
-        let lights = self.lit.then(|| {
-            Words::of(added.iter().filter(|a| a.part == 0), BRICK_SITES * LIGHT_WORDS, |a| {
-                a.tile.light(a.first).expect("a brick placed lit")
-            })
-        });
+        let lights =
+            self.lit.then(|| Words::of(&lights, BRICK_SITES * LIGHT_WORDS, |a| a.tile.light(a.first).expect("a brick placed lit")));
         let tables =
             (0..GRID_LEVELS).filter(|&l| changed[l]).map(|l| (l, self.windows[l].table.clone(), self.windows[l].counts.clone())).collect();
         Patch {

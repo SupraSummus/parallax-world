@@ -21,7 +21,7 @@ use crate::world::{TILE, TileId, behind_drawing};
 
 /** Sites found between looks at the orders: a few milliseconds' worth. */
 const BUDGET: usize = 4096;
-/** How often bricks are lit, at most, but when all has settled: each lit, its tile is replaced, and the engine places all of it again. */
+/** How often bricks are lit, at most, but when all has settled: each lit, its tile is replaced, and the engine uploads the light that changed. */
 const AGAIN: Duration = Duration::from_millis(200);
 
 /** What the world has it do. */

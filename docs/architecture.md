@@ -132,7 +132,7 @@ short of slots, all shrink, every level read less far,
 and with room to spare they grow back.
 The pool is bounded; what does not fit shows coarser, sooner.
 Tiles never change once made (an edit replaces them), and are packed for the GPU where they are made,
-so a brick is uploaded once,
+so a brick is uploaded once (its light again as that settles: below),
 and bricks of a tile holding the same sites (its buried rock) share a slot.
 A brick is unknown, not empty, till its tile is made,
 and, with voxels, till a ray asks for it (and, lit, it is lit: below):
@@ -236,7 +236,10 @@ by light kept settled as it changes (light's `Settling`, [light.md](light.md)),
 its sites' lines found on as many threads as the world is made on:
 a brick once each of its voxels' light was found,
 and again as that light changes,
-its tile replaced by one with the new light, which the engine places anew.
+its tile replaced by one with the new light.
+The engine keeps such a tile's bricks where they are,
+uploading only the light that changed into the slots they hold (`Held::relit`):
+nothing shows coarser while light settles.
 Another light (the sliders) settles where it is: no tile is lit anew.
 
 Lit, the voxels show light as an eye adapting to it would (`native/src/eye.rs`):

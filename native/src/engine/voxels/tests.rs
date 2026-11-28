@@ -61,7 +61,7 @@ static FOREST: std::sync::LazyLock<Arc<Level>> = std::sync::LazyLock::new(|| for
 fn sync(windows: &mut Windows, tiles: &Arc<Level>, eye: Vec3, slots: &mut HashMap<u32, Vec<u32>>) -> bool {
     let w = &mut windows.windows[0];
     w.asked = (0..TABLE).filter_map(|e| w.asked(e, w.ball)).filter(|(_, held)| *held).map(|(b, _)| b).collect();
-    let (added, changed) = windows.sync(std::slice::from_ref(tiles), eye, RADIUS);
+    let (added, _, changed) = windows.sync(std::slice::from_ref(tiles), eye, RADIUS);
     for a in added {
         slots.insert(a.slot, words(&a.tile.grid, a.first, a.part).to_vec());
     }
@@ -183,7 +183,7 @@ fn lit_a_window_places_the_bricks_rays_asked_for_once_lit() {
     let eye = EYE;
     let tiles = FOREST.clone();
     let mut windows = Windows::new(1 << 20, true);
-    let sync = |windows: &mut Windows| windows.sync(std::slice::from_ref(&tiles), eye, RADIUS).1.contains(&true);
+    let sync = |windows: &mut Windows| windows.sync(std::slice::from_ref(&tiles), eye, RADIUS).2.contains(&true);
     while sync(&mut windows) {}
     // No light found: the bricks with voxels unknown, rays may ask for them, the empty ones empty.
     let w = &windows.windows[0];
@@ -216,6 +216,36 @@ fn lit_a_window_places_the_bricks_rays_asked_for_once_lit() {
         assert_eq!(w.asked(entry(b), w.ball).is_some(), !placed, "brick {b:?}");
     }
     assert!(!sync(&mut windows), "nothing more to place");
+}
+
+/**
+ * A tile lit anew, as light settles: its bricks stay where they are,
+ * none shows coarser for a frame, and only the light that changed is uploaded.
+ */
+#[test]
+fn lit_anew_a_window_keeps_its_bricks_and_uploads_only_the_light_that_changed() {
+    // `tile` with `light` on every `every`th brick (FOREST's own light is another test's).
+    let lit = |tile: &Tile, light: u32, every: usize| {
+        let light: Arc<[u32]> = vec![light; BRICK_SITES * LIGHT_WORDS].into();
+        let bricks: Vec<_> = (0..tile.grid.cells.len() / BRICK_SITES).step_by(every).map(|f| (f, light.clone())).collect();
+        Arc::new(tile.relit(&bricks))
+    };
+    let tiles = Arc::new(Level::new(FOREST.tiles.iter().map(|(id, t)| (id, lit(&t.unlit(), 1, 1)))));
+    let mut windows = Windows::new(1 << 20, true);
+    settle(&mut windows, &tiles, EYE, &mut HashMap::new());
+    // The tile with most bricks placed, every other brick of it lit anew.
+    let placed = |h: &Held| h.slots.iter().filter(|(slot, _)| *slot >= 0).count();
+    let (&id, h) = windows.windows[0].tiles.iter().max_by_key(|(_, h)| placed(h)).expect("tiles held");
+    assert!(placed(h) > 10, "{} bricks placed", placed(h));
+    let mut changed: Vec<u32> = h.slots.iter().step_by(2).filter(|(slot, _)| *slot >= 0).map(|&(slot, _)| slot as u32).collect();
+    changed.sort_unstable();
+    let tile = lit(&h.tile, 2, 2);
+    let anew = Level::new(tiles.tiles.iter().map(|(i, t)| (i, if i == id { tile.clone() } else { t.clone() })));
+    let patch = windows.step(Task { levels: vec![Arc::new(anew)], eye: EYE, most: RADIUS, read: None, asked: channel().0 });
+    assert!(patch.tables.is_empty() && patch.bricks[0].slots.is_empty(), "every brick where it was, none uploaded");
+    let lights = patch.lights.expect("light");
+    assert!(lights.slots == changed && lights.words.iter().all(|&word| word == 2), "the light that changed uploaded");
+    assert!(!patch.behind, "the window holds the tile lit anew");
 }
 
 #[test]
