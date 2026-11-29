@@ -833,6 +833,19 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **A cell partly full bends as a full one** of its stiffness ([mechanics.md](mechanics.md)).
   Its bending from where in its cube what bears lies would make levels agree.
 
+## Particles
+
+- **Long bonds stand in for groups still** ([particles.md](particles.md)).
+  Without them a house and the bridge fall apart:
+  a lattice turned in the world holds across its diagonals
+  only where boxes along the world's axes touch, and many do not.
+  Once turned lattices hold together without them,
+  long bonds can go,
+  and with them the chop's breaking of bonds through what it takes.
+- **Groups are made anew each step** (`particles/src/sim/coarse.rs`),
+  though while matter settles they hardly change;
+  kept while no bond breaks and nothing moves far, a step would cost less.
+
 ## Ideas
 
 - Mechanics at several levels at once (`mechanics/`):
