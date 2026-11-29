@@ -12,7 +12,7 @@ fn the_options_are_well_formed() {
 #[test]
 fn a_view_gives_back_the_options_it_takes() {
     let options = "--engine flat --camera 1.5,-2,3 --look -30,10 --fov 70 --distance 500 --detail 4 --shift 2 --apart 6 --colour layers \
-                   --size 320x200 --light 0.5,1,0,0.01 --eye -1,0.5 --seams --unhidden --walk";
+                   --size 320x200 --light 0.5,1,0,0.01 --eye -1,0.5 --wind 5 --seams --unhidden --walk";
     let argv: Vec<String> =
         ["", "--world", "moor", "--threads", "1"].into_iter().chain(options.split_whitespace()).map(str::to_string).collect();
     assert_eq!(View::new(&parse(&argv)).options(), options.split_whitespace().collect::<Vec<_>>().join(" "));
@@ -453,6 +453,30 @@ fn voxels_look_the_same_wherever_the_bricks_fall() {
         let differ = here.chunks(4).zip(there.chunks(4)).filter(|(a, b)| a != b).count();
         assert_eq!(differ, 0, "pixels that differ moved by {SHIFT:?}, from {eye:?}");
     }
+}
+
+/**
+ * Matter all as far out of its rest (sway.rs) is drawn as the world from
+ * as far the other way: rays go through it as it rests.
+ */
+#[test]
+#[ignore = "draws on the GPU: needs Vulkan, as Mesa's software one"]
+fn voxels_all_as_far_out_of_their_rest_look_as_seen_from_as_far_the_other_way() {
+    use crate::sway::{SIDE, Swayed};
+    let (eye, angles, out) = ([0.25, 0.625, 0.125], [30.0, -10.0], [1.5f32, -0.75, 0.5]);
+    let from = |eye: Vec3, swayed: Option<Swayed>| {
+        let mut world = World::new(specks::<false>(1), None, 4);
+        world.swayed = swayed.map(Arc::new);
+        // All it shows within the cube that sways.
+        let look = Look { fog: f64::INFINITY, apart: 1, ..Look::new(eye, angles, FOV, 100.0, [320.0, 200.0]) };
+        drawn(&mut *Kind::Voxels.make(&world), &mut world, &look)
+    };
+    let swayed = Swayed { corner: [-128; 3], cell: 4, out: vec![out; SIDE * SIDE * SIDE] };
+    let (rests, moved) = (from(eye, None), from(std::array::from_fn(|k| eye[k] - f64::from(out[k])), None));
+    let sways = from(eye, Some(swayed));
+    let differ = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).filter(|(a, b)| a != b).count();
+    assert!(differ(&rests, &moved) > 1000, "moved, it looks unlike");
+    assert_eq!(differ(&sways, &moved), 0, "pixels that differ from the world seen from as far the other way");
 }
 
 /**

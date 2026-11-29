@@ -2,7 +2,7 @@ use super::*;
 use lattice::{GRID_LEVELS, HOLDS_ALL};
 
 /** Ground under y = 0; two posts of wood half a metre square and 6 m high, 5 m apart; leaves about the first's top. */
-fn grove() -> worldgen::World {
+pub fn grove() -> worldgen::World {
     use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
     let kinds = vec![
         KindDef { name: "ground", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false },

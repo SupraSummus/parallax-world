@@ -19,7 +19,9 @@
 // fog's distance, and what of the sky it hides; whether voxels are lit; the
 // multiple of light the eye shows (eye.rs); the sky's light (linear); right,
 // up and forward in the world; the light the eye shows white; the pixel
-// whose ray to probe (`probe`), negative if none; pixels apart rays are.
+// whose ray to probe (`probe`), negative if none; pixels apart rays are;
+// the least corner of the cube whose matter sways (`swayed`), grid 0's
+// units, and one over its side, 0 if nothing sways.
 struct Globals {
   resolution: vec2f,
   extent: vec2f,
@@ -33,6 +35,7 @@ struct Globals {
   white: f32,
   apart: f32,
   pointer: vec2f,
+  sway: vec4f,
 }
 
 // A grid level's window of WINDOW³ bricks: the site it starts at, in the
@@ -92,6 +95,23 @@ struct Told {
   probe: Probe,
 }
 @group(0) @binding(12) var<storage, read_write> told: Told;
+// How far out of its rest the matter of each cell of the cube that sways is (sway.rs's Swayed), grid 0's units,
+// as it is at the cell's middle: between middles, between them.
+@group(0) @binding(13) var swayed: texture_3d<f32>;
+@group(0) @binding(14) var between: sampler;
+
+// How far out of its rest the matter at `p` is (grid 0's units), to the first order: as what rests there is.
+fn out_at(p: vec3f) -> vec3f {
+  if globals.sway.w == 0.0 {
+    return vec3f(0.0);
+  }
+  return textureSampleLevel(swayed, between, (p - globals.sway.xyz) * globals.sway.w, 0.0).xyz;
+}
+
+// How far out of its rest the voxel at `site` of the level `scale` grid-0 units a site is: as its middle.
+fn out_of(site: vec3i, scale: f32) -> vec3f {
+  return out_at((vec3f(site) + 0.5) * scale);
+}
 // What the pointer's ray meets: the voxel that stops it
 // (level NONE if none), how far, the light it is drawn under and its glow;
 // the see-through voxels it crosses before: how many, what they let through,
@@ -360,7 +380,9 @@ fn march(d: vec3f) -> Hit {
       continue;
     }
     let scale = exp2(f32(level));
-    let o = eye.xyz / scale;
+    // Where the ray is from, as the matter it is in rests: matter is out of its rest (out_at), the ray, as far
+    // the other way. The same across a brick, as the ray enters it: matter strains little in a brick's length.
+    var o = (eye.xyz - out_at(eye.xyz + d * t)) / scale;
     let end = l.reach / scale;
     // Only in the level's box: out of it, the ray meets nothing of the level.
     let span = within(l, o, d);
@@ -376,8 +398,16 @@ fn march(d: vec3f) -> Hit {
     var coarse = -1.0;
     var steps = 0;
     for (; steps < STEPS && at < stop; steps++) {
-      let b = (s - l.min) >> vec3u(BRICK_SHIFT);
+      var b = (s - l.min) >> vec3u(BRICK_SHIFT);
       if any(b != brick) {
+        // Only where it is from elsewhere than it was: landed on a face, `s` may be the voxel behind, and the
+        // next step, into this brick again, must find it where it stepped to.
+        let rests = (eye.xyz - out_at(eye.xyz + d * (at * scale))) / scale;
+        if any(rests != o) {
+          o = rests;
+          s = site_at(o + d * at);
+          b = (s - l.min) >> vec3u(BRICK_SHIFT);
+        }
         brick = b;
         slot = brick_of(level, s);
       }
@@ -611,7 +641,8 @@ fn sample_fragment(in: Screen) -> Sample {
     return Sample(vec4u(0u, 0u, 0u, hit.level), vec4u(0u, medium, 0u));
   }
   // As the face it enters by looks, shaded by the way that face faces; lit, by its voxel's light.
-  let k = entered(crossings(ray_of(d), eye.xyz / exp2(f32(hit.level)) - vec3f(hit.site), 1.0), d);
+  let scale = exp2(f32(hit.level));
+  let k = entered(crossings(ray_of(d), (eye.xyz - out_of(hit.site, scale)) / scale - vec3f(hit.site), 1.0), d);
   let look = unpack4x8unorm(face_look(hit, k)).rgb;
   var light = Light(vec3f(face_shade(FACES[k])), vec3f(0.0));
   if globals.lit != 0u {
@@ -635,7 +666,7 @@ struct Choice {
   sky_seen: bool,
 }
 
-// A sample's hit, for a pixel whose ray enters its voxel.
+// A sample's hit, for a pixel whose ray enters its voxel, where it is.
 fn consider(c: Choice, hit: vec4u, k: i32, ray: Ray) -> Choice {
   var out = c;
   if hit.w == NONE {
@@ -645,7 +676,7 @@ fn consider(c: Choice, hit: vec4u, k: i32, ray: Ray) -> Choice {
   let level = hit.w & 255u;
   let site = bitcast<vec3i>(hit.xyz);
   let scale = exp2(f32(level));
-  let crossed = crossings(ray, eye.xyz / scale - vec3f(site), 1.0);
+  let crossed = crossings(ray, (eye.xyz - out_of(site, scale)) / scale - vec3f(site), 1.0);
   let enter = entering(crossed);
   let leave = leaving(crossed);
   let t = enter * scale;
@@ -705,7 +736,8 @@ fn resolve_fragment(in: Screen) -> @location(0) vec4f {
     var nearest = c.nearest;
     if only >= 0 {
       let scale = exp2(f32(seen.w & 255u));
-      nearest = max(entering(crossings(ray, eye.xyz / scale - vec3f(bitcast<vec3i>(seen.xyz)), 1.0)), 0.0) * scale;
+      let site = bitcast<vec3i>(seen.xyz);
+      nearest = max(entering(crossings(ray, (eye.xyz - out_of(site, scale)) / scale - vec3f(site), 1.0)), 0.0) * scale;
     }
     behind = mix(unpack4x8unorm(colours).rgb, horizon(), 1.0 - exp(-nearest / globals.fog));
   }

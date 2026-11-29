@@ -15,6 +15,7 @@ mod gpu;
 mod inspect;
 mod mechanics;
 mod settler;
+mod sway;
 mod threads;
 mod view;
 mod window;
@@ -94,6 +95,10 @@ struct Args {
     /** Bakes the cells that what is in front hides too. */
     #[arg(long, help_heading = "Engine")]
     unhidden: bool,
+
+    /** Wind, m/s: what stands about the camera sways in it (sway.rs, docs/sway.md), as the voxels engine draws. */
+    #[arg(long, value_name = "M/S", default_value_t = 0.0, help_heading = "View")]
+    wind: f64,
 
     /** Walks on the ground (lattice's walk.rs), as F does, rather than flying. */
     #[arg(long, help_heading = "Steering")]
@@ -253,6 +258,8 @@ struct View {
     inspecting: bool,
     /** What cuts set moving (mechanics.rs). */
     mechanics: mechanics::Mechanics,
+    /** What the wind sways (sway.rs). */
+    sway: sway::Sway,
 }
 
 impl View {
@@ -264,6 +271,7 @@ impl View {
         let shared = args.light.and_then(|light| light.on(&day)).unwrap_or(day.clone());
         let world = World::new(made, Some(shared.clone()), args.threads.unwrap_or_else(threads::cores));
         let mechanics = mechanics::Mechanics::new(world.world().clone());
+        let sway = sway::Sway::new(world.world().clone(), args.headless);
         let mut view = View {
             kind: args.engine,
             engine: args.engine.make(&world),
@@ -277,6 +285,7 @@ impl View {
             walker: None,
             inspecting: false,
             mechanics,
+            sway,
         };
         view.apply(args);
         view
@@ -318,6 +327,7 @@ impl View {
         look.eye = args.eye.unwrap_or_default();
         look.size = args.size.unwrap_or(SHOT);
         self.walker = args.walk.then(|| Walker::at(look.camera));
+        self.sway.wind = args.wind;
     }
 
     /** Its look lit as the lighting says, by the world's light, kept settled or not: a shot with nothing to steer is drawn with no frame before. */
@@ -344,6 +354,9 @@ impl View {
             }
             let Eye { exposure, adapting } = eye;
             options += &format!(" --eye {exposure},{adapting}");
+        }
+        if self.sway.wind > 0.0 {
+            options += &format!(" --wind {}", self.sway.wind);
         }
         for (set, flag) in [(seams, " --seams"), (!hides, " --unhidden"), (self.walker.is_some(), " --walk")] {
             if set {
@@ -427,6 +440,7 @@ impl View {
             }
         });
         if self.kind == Kind::Voxels {
+            ui.add(egui::Slider::new(&mut self.sway.wind, 0.0..=20.0).step_by(1.0).text("Wind (m/s)"));
             ui.checkbox(&mut self.inspecting, "The Voxel under the Pointer (I)");
         }
         let mut walking = self.walker.is_some();
@@ -735,6 +749,10 @@ impl App {
         }
         view.light_look();
         let moving = view.mechanics.moving(&mut view.world);
+        if let Some(swayed) = view.sway.frame(view.look.camera, dt) {
+            view.world.swayed = swayed;
+        }
+        let moving = moving || view.sway.wind > 0.0;
         let start = Instant::now();
         let frame = view.engine.frame(&view.look, &view.world);
         let framed = Instant::now();
@@ -800,7 +818,11 @@ impl App {
         self.pilot = None;
         report(&self.samples);
         // A window, which goes on, waits for the view complete only if asked.
-        let View { engine, world, look, .. } = &mut self.view;
+        let View { engine, world, look, sway, .. } = &mut self.view;
+        // With nothing to steer, no frame came before: what sways, as of now.
+        if let Some(swayed) = sway.frame(look.camera, FRAME) {
+            world.swayed = swayed;
+        }
         if self.headless || self.shot.is_some() || !self.samples.is_empty() {
             let (start, before) = (Instant::now(), world.worked());
             let frame = drawn_complete(&mut **engine, world, look, easel);

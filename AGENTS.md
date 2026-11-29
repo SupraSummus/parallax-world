@@ -16,6 +16,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that moves, bends and breaks, at a level of detail | Touching `mechanics/`, `local/` or `native/src/mechanics.rs` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
+| [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
 
 Each concept has one home:
@@ -133,6 +134,10 @@ statics/                     # Statics, an experiment (docs/statics.md): what st
 ├── src/                     # Faces and beams (model.rs) on the octree 2^l·Z³ (lattice.rs);
 │                            # a level measured from the one below (gather.rs); the forces (bodies.rs)
 └── examples/statics.rs      # The experiments
+sway/                        # Sway, an experiment (docs/sway.md): small motion about rest
+├── src/lib.rs               # The field: each cell's matter off its rest, pulled by its neighbours'; implicit steps over the octree
+├── src/tests.rs             # Posts pushed and blown on: how long they sway, how far they bend, at every level
+└── examples/sway.rs         # The experiment: a tree of the forest in gusts, level by level
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)
 ├── main.rs                  # The camera, the panel, the command line
@@ -146,6 +151,7 @@ native/src/                  # The frontend: egui on winit and wgpu; in browsers
 ├── settler.rs               # The light kept settled on a thread of its own (--settle), lighting bricks
 ├── cut.rs                   # Cutting: what a stroke where one looks takes out of the world
 ├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: mechanics on a thread
+├── sway.rs                  # Wind in what stands about the camera (sway/), on a thread: how far out of its rest matter is
 ├── engine.rs                # What draws: Engine, Picture, Painter
 └── engine/
     ├── voxels.rs, voxels.wgsl # The voxels engine: rays through the tiles' voxels

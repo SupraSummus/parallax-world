@@ -1,0 +1,13 @@
+[package]
+name = "sway"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lattice = { path = "../lattice" }
+
+# The experiment (examples/sway.rs) sways a tree of the forest.
+[dev-dependencies]
+worldgen = { path = "../worldgen" }
+worlds = { path = "../worlds" }
