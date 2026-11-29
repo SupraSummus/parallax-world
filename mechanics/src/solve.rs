@@ -41,7 +41,7 @@ pub fn times(m: &M3, v: V3) -> V3 {
     [dot(m[0], v), dot(m[1], v), dot(m[2], v)]
 }
 pub fn times_t(m: &M3, v: V3) -> V3 {
-    std::array::from_fn(|c| (0..3).map(|r| m[r][c] * v[r]).sum())
+    add(add(scale(m[0], v[0]), scale(m[1], v[1])), scale(m[2], v[2]))
 }
 
 /**
@@ -71,6 +71,26 @@ impl System {
     }
 }
 
+/**
+ * A block of a level's matrix, between two of its unknowns, as one
+ * between parts that move rigidly: a node is a part that does not turn.
+ */
+trait Block {
+    fn rigid(&self) -> M6;
+}
+
+impl Block for M3 {
+    fn rigid(&self) -> M6 {
+        std::array::from_fn(|r| std::array::from_fn(|c| if r < 3 && c < 3 { self[r][c] } else { 0.0 }))
+    }
+}
+
+impl Block for M6 {
+    fn rigid(&self) -> M6 {
+        *self
+    }
+}
+
 /** T(r)ᵀ M T(s), where T(r) moves a rigid motion from a part's middle to r from it: what M is between parts at r and s. */
 fn lift(m: &M6, r: V3, s: V3) -> M6 {
     // T(r) = [[I, X(r)], [0, I]], X(r) w = w × r.
@@ -91,14 +111,6 @@ fn lift(m: &M6, r: V3, s: V3) -> M6 {
         }
     }
     out
-}
-
-fn embed(b: &M3) -> M6 {
-    let mut m = [[0.0; 6]; 6];
-    for r in 0..3 {
-        m[r][..3].copy_from_slice(&b[r]);
-    }
-    m
 }
 
 fn transpose6(m: &M6) -> M6 {
@@ -242,7 +254,7 @@ pub fn sets(n: usize, joined: impl Iterator<Item = (usize, usize)>) -> (Vec<u32>
 }
 
 /** The next level up from finer parts: their keys, where they are, their blocks. */
-fn coarsen(keys: &[[i64; 3]], at: &[V3], diag: &[M6], pairs: &[(u32, u32, M6)], size: f64) -> Coarse {
+fn coarsen<B: Block>(keys: &[[i64; 3]], at: &[V3], diag: &[B], pairs: &[(u32, u32, B)], size: f64) -> Coarse {
     let (of, n) = aggregate(keys, pairs.iter().map(|p| (p.0 as usize, p.1 as usize)));
     let mut centre = vec![[0.0; 3]; n];
     let mut count = vec![0.0; n];
@@ -258,13 +270,13 @@ fn coarsen(keys: &[[i64; 3]], at: &[V3], diag: &[M6], pairs: &[(u32, u32, M6)], 
     let r: Vec<V3> = of.iter().enumerate().map(|(i, &a)| sub(at[i], centre[a as usize])).collect();
     let mut cdiag = vec![[[0.0; 6]; 6]; n];
     for (i, d) in diag.iter().enumerate() {
-        plus6(&mut cdiag[of[i] as usize], &lift(d, r[i], r[i]));
+        plus6(&mut cdiag[of[i] as usize], &lift(&d.rigid(), r[i], r[i]));
     }
     let mut map: lattice::FastMap<(u32, u32), M6> = lattice::FastMap::default();
     for &(i, j, ref b) in pairs {
         let (i, j) = (i as usize, j as usize);
         let (a, c) = (of[i], of[j]);
-        let m = lift(b, r[i], r[j]);
+        let m = lift(&b.rigid(), r[i], r[j]);
         if a == c {
             plus6(&mut cdiag[a as usize], &m);
             plus6(&mut cdiag[a as usize], &transpose6(&m));
@@ -381,10 +393,8 @@ impl Solver {
         let inverse: Vec<M3> = system.diag.iter().map(inverse).collect();
         let step = step(system.sites.len(), |x, y| system.times(x, y), |x, y| (0..x.len()).for_each(|i| y[i] = times(&inverse[i], x[i])));
         let mut levels: Vec<Coarse> = Vec::new();
-        let diag: Vec<M6> = system.diag.iter().map(embed).collect();
-        let pairs: Vec<(u32, u32, M6)> = system.pairs.iter().map(|&(i, j, ref b)| (i, j, embed(b))).collect();
         let mut size = size;
-        let mut next = coarsen(&system.sites, &system.at, &diag, &pairs, size * 2.0);
+        let mut next = coarsen(&system.sites, &system.at, &system.diag, &system.pairs, size * 2.0);
         loop {
             size *= 2.0;
             let (n, before) = (next.centre.len(), levels.last().map_or(system.sites.len(), |l| l.centre.len()));

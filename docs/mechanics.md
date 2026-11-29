@@ -40,9 +40,11 @@ The solve is conjugate gradients with V-cycles over the octree
 (`mechanics/src/solve.rs`):
 a level up, the nodes of an octree cell move as one rigid body,
 so a tree falling is found at the level it is large at.
+It starts from the speeds changing as they changed the step before,
+so what falls starts out falling faster, nearer what the solve finds.
 The levels are kept from step to step (`Kept`)
-while the nodes and contacts are those they were made for,
-none let go, and they solve about as fast as when new.
+while the nodes and contacts are those they were made for and none let go,
+till the rounds they cost past their first add up to making them anew.
 
 The nodes then move by their new speeds,
 each piece's turn as a whole exactly, about its middle
@@ -123,6 +125,8 @@ it goes with the matter that bears nearest it,
 and is crushed where it is carried onto matter that bears.
 It runs on a thread of its own, with the world as that thread has it,
 and the changes show when due.
+What moves is written to that world as often as it is told,
+not each step: mechanics asks the world only of sites not awake.
 
 ## What it asks of worlds
 
