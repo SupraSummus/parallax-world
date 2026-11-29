@@ -15,9 +15,10 @@
 //! (Windows) and rays need, apart as they are (most). Beside it, which cubes of bricks, octree cells above
 //! them, no voxel meets (CELLS): rays go across those at once. Tiles
 //! never change once made, only are replaced (an edit, a relight), so a
-//! brick is uploaded once, and its slot freed as it leaves its ball or its
-//! tile is replaced; but a tile lit anew as light settles keeps its bricks
-//! in their slots, only the light that changed uploaded again.
+//! brick is uploaded once, and its slot freed as it leaves its ball; a
+//! tile replaced by itself made again or lit anew keeps the bricks that
+//! are alike in their slots, and what changed is uploaded again, at once
+//! (Window::renew): nothing shows coarser while an edit or light settles.
 //!
 //! The windows are kept on a thread of their own (Keeper), which a draw
 //! hands a task and takes a patch from: what the GPU holds of them is a
@@ -493,24 +494,36 @@ struct Added {
     part: usize,
 }
 
+/** What a brick's own slot shows: a brick of a grid (its first site in the cells, in bricks), and the light uploaded with it, if any. */
+struct Shown {
+    grid: Arc<lattice::Grid>,
+    first: usize,
+    light: Option<Arc<[u32]>>,
+}
+
 /**
  * The pool's slots: those free, and per slot, the next of its brick's
  * (EMPTY if none), words' parts in a chain: a brick whose voxels look
  * unlike through some faces takes more, which sight each face sees, then
  * its sights; before them, marked STOPS, one for what its see-through
- * voxels stop of each channel, if they differ.
+ * voxels stop of each channel, if they differ. And per brick's own slot,
+ * what it shows, and how many entries of the tables show it: it is freed
+ * once none does.
  */
 struct Pool {
     free: Vec<u32>,
     next: Vec<i32>,
+    shows: Vec<Option<Shown>>,
+    uses: Vec<u32>,
 }
 
 impl Pool {
     fn new(slots: usize) -> Pool {
-        Pool { free: (0..slots as u32).rev().collect(), next: vec![EMPTY; slots] }
+        let shows = std::iter::repeat_with(|| None).take(slots).collect();
+        Pool { free: (0..slots as u32).rev().collect(), next: vec![EMPTY; slots], shows, uses: vec![0; slots] }
     }
 
-    /** Takes slots for the brick at `first` of `tile`, `count` (slots), to upload in `added`; returns its own. */
+    /** Takes slots for the brick at `first` of `tile`, `count` (slots), to upload in `added`, with its light; returns its own. */
     fn take(&mut self, tile: &Arc<Tile>, first: usize, count: usize, added: &mut Vec<Added>) -> u32 {
         let mut chain = Vec::with_capacity(count);
         for part in 0..count {
@@ -524,12 +537,50 @@ impl Pool {
         if tile.grid.has_stops(sites(first)) {
             self.next[chain[0] as usize] |= STOPS;
         }
+        self.shows[chain[0] as usize] = Some(Shown { grid: tile.grid.clone(), first, light: tile.light(first).cloned() });
         chain[0]
     }
 
-    /** Frees `slot` and those after it. */
-    fn give(&mut self, slot: u32) -> usize {
-        let (mut slot, mut count) = (slot as i32, 0);
+    /** Whether `slot` shows brick `first` of `tile`'s voxels. */
+    fn shows(&self, slot: i32, tile: &Tile, first: usize) -> bool {
+        slot >= 0 && self.shows[slot as usize].as_ref().is_some_and(|s| Arc::ptr_eq(&s.grid, &tile.grid) && s.first == first)
+    }
+
+    /**
+     * Whether `slot` shows what brick `first` of `grid` is, as the GPU
+     * takes it; if so, it shows that brick from now on (with the light it had).
+     */
+    fn alike(&mut self, slot: i32, grid: &Arc<lattice::Grid>, first: usize) -> bool {
+        let shown = self.shows[slot as usize].as_mut().expect("a brick's slot");
+        let (ga, a, gb) = (&shown.grid, shown.first, grid);
+        let count = slots(ga, a);
+        // The same brick of the same grid is alike without reading it.
+        let alike = Arc::ptr_eq(ga, gb) && a == first
+            || count == slots(gb, first)
+                && ga.has_stops(sites(a)) == gb.has_stops(sites(first))
+                && (0..count).all(|part| words(ga, a, part) == words(gb, first, part));
+        if alike {
+            (shown.grid, shown.first) = (grid.clone(), first);
+        }
+        alike
+    }
+
+    /** Whether `slot` shows other light than `light`: then it shows that from now on, to upload. */
+    fn relit(&mut self, slot: i32, light: &Arc<[u32]>) -> bool {
+        let shown = self.shows[slot as usize].as_mut().expect("a brick's slot");
+        let other = !shown.light.as_ref().is_some_and(|was| Arc::ptr_eq(was, light));
+        shown.light = Some(light.clone());
+        other
+    }
+
+    /** An entry less shows `slot`: the slots that frees, none while another shows it. */
+    fn let_go(&mut self, slot: i32) -> usize {
+        self.uses[slot as usize] -= 1;
+        if self.uses[slot as usize] > 0 {
+            return 0;
+        }
+        self.shows[slot as usize] = None;
+        let (mut slot, mut count) = (slot, 0);
         while slot >= 0 {
             self.free.push(slot as u32);
             slot = after(std::mem::replace(&mut self.next[slot as usize], EMPTY));
@@ -544,33 +595,14 @@ fn after(next: i32) -> i32 {
     if next < 0 { next } else { next & !STOPS }
 }
 
-/** A tile a window holds bricks of; per brick of its grid (in its cells, its buried ones one: worldgen's VoxelGrid::bury), its slot (EMPTY if none) and how many entries hold it. */
+/**
+ * A tile a window holds bricks of; per brick of its grid (in its cells, its
+ * buried ones one: worldgen's VoxelGrid::bury), the slot that last showed it,
+ * if any: its own while the pool says it shows it (Pool::shows).
+ */
 struct Held {
     tile: Arc<Tile>,
-    slots: Vec<(i32, u32)>,
-}
-
-impl Held {
-    /**
-     * Takes `tile` in place of its own if it is its own lit anew: the same
-     * voxels, and light still for each brick placed with light. Returns the
-     * bricks placed whose light changed, to upload into the slots they hold;
-     * None if it is another tile, to let go.
-     */
-    fn relit(&mut self, tile: &Arc<Tile>) -> Option<Vec<Added>> {
-        if !Arc::ptr_eq(&self.tile.grid, &tile.grid) {
-            return None;
-        }
-        let mut relit = Vec::new();
-        for (first, &(slot, _)) in self.slots.iter().enumerate().filter(|(_, (slot, _))| *slot >= 0) {
-            let Some(was) = self.tile.light(first) else { continue };
-            if !std::ptr::eq(was, tile.light(first)?) {
-                relit.push(Added { slot: slot as u32, tile: tile.clone(), first, part: 0 });
-            }
-        }
-        self.tile = tile.clone();
-        Some(relit)
-    }
+    slots: Vec<i32>,
 }
 
 /**
@@ -597,8 +629,14 @@ struct Window {
     slots: usize,
     /** The bricks of its tiles rays last asked for (asked's), to place once lit. */
     asked: Vec<[i32; 3]>,
-    /** The bricks placed whose light changed as it last stepped (Held::relit), for Windows::sync to upload again. */
+    /** The bricks placed whose light changed (place's), for Windows::sync to upload. */
     relit: Vec<Added>,
+    /**
+     * The bricks known, empty or placed, that may not show what their tile
+     * holds now, made again or lit anew (renew's): each shows what it did
+     * till it can (place), and is asked for as rays ask (Windows::hear).
+     */
+    dim: HashSet<[i32; 3]>,
     /** Whether an entry or a count changed since last asked (Windows::sync). */
     changed: bool,
 }
@@ -617,6 +655,7 @@ impl Window {
             slots: 0,
             asked: Vec::new(),
             relit: Vec::new(),
+            dim: HashSet::new(),
             // All of it to write: the GPU's is another's, or none's.
             changed: true,
         }
@@ -647,52 +686,55 @@ impl Window {
         was
     }
 
-    /** Makes brick `b` UNKNOWN, `counted` in its cells in the ball, not as it leaves; its slots freed once no entry holds it. */
+    /** Makes brick `b` UNKNOWN, `counted` in its cells in the ball, not as it leaves; its slots freed once no entry shows them. */
     fn release(&mut self, b: [i32; 3], counted: bool, pool: &mut Pool) {
-        if self.set(b, (UNKNOWN, counted)) < 0 {
-            return;
-        }
-        let ([x, y, z], id) = self.site(b);
-        let held = self.tiles.get_mut(&id).expect("a slot's tile");
-        let (slot, uses) = &mut held.slots[held.tile.grid.brick(x, y, z) as usize];
-        *uses -= 1;
-        if *uses == 0 {
-            self.slots -= pool.give(*slot as u32);
-            *slot = EMPTY;
+        let slot = self.set(b, (UNKNOWN, counted));
+        self.dim.remove(&b);
+        if slot >= 0 {
+            self.slots -= pool.let_go(slot);
         }
     }
 
     /**
-     * Sets brick `b` of the ball, unless set already, from its tile: EMPTY,
-     * or, `asked` for by a ray, the slot its sites are in, from `pool` if
-     * none is yet (to upload, in `added`: as many as `needs` says); UNKNOWN
-     * still if no tile is held there, no ray asked for it, or, `lit`, its
-     * light is not found yet.
+     * Has brick `b` of the ball show what its tile holds there, as far as
+     * is known: EMPTY if nothing; once `asked` for
+     * (by a ray, or dim) and, `lit`, lit, the slot that shows it (Held's),
+     * or one from `pool` (to upload, in `added`: as many as `needs` says),
+     * its light uploaded where it is other (`relit`). Till then, and with
+     * no tile held there, it shows what it did.
      */
     fn place(&mut self, b: [i32; 3], lit: bool, asked: bool, pool: &mut Pool, added: &mut Vec<Added>) {
-        if self.table[entry(b)] != UNKNOWN {
-            return;
-        }
+        let shown = self.table[entry(b)];
         let ([x, y, z], id) = self.site(b);
-        let Some(held) = self.tiles.get_mut(&id) else { return };
-        let grid = &held.tile.grid;
-        let Some(place) = grid.place(x, y, z).filter(|&at| grid.bricks[at] >= 0) else {
+        let Some(tile) = self.tiles.get(&id).map(|held| held.tile.clone()) else { return };
+        let Ok(first) = usize::try_from(tile.grid.brick(x, y, z)) else {
+            self.release(b, false, pool);
             self.set(b, (EMPTY, false));
             return;
         };
-        let first = grid.bricks[place] as usize;
-        if !asked || lit && held.tile.light(first).is_none() {
+        if !asked || lit && tile.light(first).is_none() {
             return;
         }
-        let (slot, uses) = &mut held.slots[first];
-        if *slot < 0 {
-            let count = slots(&held.tile.grid, first);
-            *slot = pool.take(&held.tile, first, count, added) as i32;
-            self.slots += count;
+        if pool.shows(shown, &tile, first) {
+            if let Some(light) = tile.light(first).filter(|_| lit)
+                && pool.relit(shown, light)
+            {
+                self.relit.push(Added { slot: shown as u32, tile, first, part: 0 });
+            }
+        } else {
+            let held = self.tiles.get_mut(&id).expect("its tile");
+            if !pool.shows(held.slots[first], &tile, first) {
+                let count = slots(&tile.grid, first);
+                held.slots[first] = pool.take(&tile, first, count, added) as i32;
+                self.slots += count;
+            }
+            let slot = held.slots[first];
+            pool.uses[slot as usize] += 1;
+            if self.set(b, (slot, true)) >= 0 {
+                self.slots -= pool.let_go(shown);
+            }
         }
-        *uses += 1;
-        let slot = *slot;
-        self.set(b, (slot, true));
+        self.dim.remove(&b);
     }
 
     /**
@@ -722,10 +764,10 @@ impl Window {
 
     /**
      * Moves the window a step toward the ball of `radius` about `eye`'s
-     * brick of `level` (aim's), holding `tiles`: what the ball leaves, or a tile gone (or made anew), becomes
-     * UNKNOWN; but a tile lit anew is held in place of its own (Held::relit),
-     * the light that changed kept to upload (`relit`). Returns the bricks to place:
-     * those of tiles it holds that the ball gains, and those of a tile new.
+     * brick of `level` (aim's), holding `tiles`, those it holds renewed
+     * (`renew`): what the ball leaves, or a tile gone, becomes UNKNOWN.
+     * Returns the bricks to place: those of tiles it holds that the ball
+     * gains, and those of a tile new.
      *
      * A step is a brick along one axis, and STEP tiles whose bricks are in
      * the ball, gone or (once none is) the nearest new: what it places
@@ -764,17 +806,8 @@ impl Window {
         self.ball = Some(ball);
         let meets = |id: TileId| in_ball(tile_bricks(id, origin), ball, None).next().is_some();
         let (mut steps, mut left) = (STEP, 0);
-        let gone: Vec<TileId> = (self.tiles.iter())
-            .filter(|&(id, h)| tiles.tiles.get(*id).is_none_or(|t| !Arc::ptr_eq(t, &h.tile)))
-            .map(|(id, _)| *id)
-            .collect();
+        let gone: Vec<TileId> = self.tiles.keys().filter(|&&id| tiles.tiles.get(id).is_none()).copied().collect();
         for id in gone {
-            // Lit anew, nothing is placed: not a step.
-            let held = self.tiles.get_mut(&id).expect("a tile held");
-            if let Some(lights) = tiles.tiles.get(id).and_then(|tile| held.relit(tile)) {
-                self.relit.extend(lights);
-                continue;
-            }
             if !meets(id) {
                 self.tiles.remove(&id);
             } else if steps > 0 {
@@ -801,11 +834,49 @@ impl Window {
                 }
                 steps -= 1;
             }
-            self.tiles.insert(id, Held { tile: tile.clone(), slots: vec![(EMPTY, 0); tile.grid.cells.len() / BRICK_SITES] });
+            self.tiles.insert(id, Held { tile: tile.clone(), slots: vec![EMPTY; tile.grid.cells.len() / BRICK_SITES] });
             pending.extend(in_ball(tile_bricks(id, origin), ball, None));
         }
         // Tiles still to change: it is behind, and steps again.
         self.level = (left == 0).then(|| tiles.clone());
+        pending
+    }
+
+    /**
+     * Holds each tile of `tiles` in place of its own if that is another:
+     * the same tile made again (an edit) or lit anew (light settling), at
+     * once, not a step at a time, as what changes in a tile is little. A
+     * slot that shows what a brick of it is shows that brick from now on
+     * (Pool::alike); every brick known is dim till it shows what its tile
+     * holds (place). Returns those unknown, to place.
+     */
+    fn renew(&mut self, tiles: &Arc<Level>, pool: &mut Pool) -> Vec<[i32; 3]> {
+        if self.level.as_ref().is_some_and(|l| Arc::ptr_eq(l, tiles)) {
+            return Vec::new();
+        }
+        let anew: Vec<(TileId, Arc<Tile>)> = (self.tiles.iter())
+            .filter_map(|(&id, h)| tiles.tiles.get(id).filter(|t| !Arc::ptr_eq(t, &h.tile)).map(|t| (id, t.clone())))
+            .collect();
+        let mut pending = Vec::new();
+        for (id, tile) in anew {
+            let mut slots = vec![EMPTY; tile.grid.cells.len() / BRICK_SITES];
+            for b in self.ball.map(|ball| in_ball(tile_bricks(id, self.origin), ball, None)).into_iter().flatten() {
+                let slot = self.table[entry(b)];
+                if slot == UNKNOWN {
+                    pending.push(b);
+                    continue;
+                }
+                let [x, y, z] = self.site(b).0;
+                if let Ok(first) = usize::try_from(tile.grid.brick(x, y, z))
+                    && slot >= 0
+                    && pool.alike(slot, &tile.grid, first)
+                {
+                    slots[first] = slot;
+                }
+                self.dim.insert(b);
+            }
+            self.tiles.insert(id, Held { tile, slots });
+        }
         pending
     }
 
@@ -834,10 +905,8 @@ impl Window {
 
     /** Holds nothing, as made: its slots given back to `pool`, its tiles let go, all unknown at once. */
     fn clear(&mut self, pool: &mut Pool) {
-        for held in self.tiles.values() {
-            for &(slot, _) in held.slots.iter().filter(|(slot, _)| *slot >= 0) {
-                self.slots -= pool.give(slot as u32);
-            }
+        for b in self.ball.map(|ball| in_ball(ball.bounds(), ball, None)).into_iter().flatten() {
+            self.release(b, false, pool);
         }
         assert_eq!(self.slots, 0, "slots held of no tile");
         *self = Window::new();
@@ -883,32 +952,34 @@ impl Window {
         (ball.contains(b) && self.table[entry(b)] == UNKNOWN && asked).then_some((b, held.is_some()))
     }
 
-    /** Of the bricks rays last asked for, those not placed yet, and, `lit`, lit since. */
+    /**
+     * Of the bricks rays last asked for, those not placed yet, and of
+     * those dim, those to place now: `lit`, those lit since, or empty now.
+     */
     fn ripe(&self, lit: bool) -> Vec<[i32; 3]> {
-        let lit = |b: [i32; 3]| {
+        let ripe = |b: [i32; 3]| {
             let ([x, y, z], id) = self.site(b);
-            let held = self.tiles.get(&id);
-            !lit || held.is_some_and(|h| usize::try_from(h.tile.grid.brick(x, y, z)).is_ok_and(|first| h.tile.light(first).is_some()))
+            let light = |h: &Held| usize::try_from(h.tile.grid.brick(x, y, z)).ok().is_none_or(|first| h.tile.light(first).is_some());
+            !lit || self.tiles.get(&id).is_some_and(light)
         };
         let ball = self.ball;
-        self.asked
-            .iter()
-            .copied()
-            .filter(|&b| ball.is_some_and(|ball| ball.contains(b)) && self.table[entry(b)] == UNKNOWN && lit(b))
-            .collect()
+        let asked = self.asked.iter().filter(|&&b| ball.is_some_and(|ball| ball.contains(b)) && self.table[entry(b)] == UNKNOWN);
+        asked.chain(&self.dim).copied().filter(|&b| ripe(b)).collect()
     }
 
-    /** The slots placing `bricks` would take from the pool: none for those that wait for light, `lit`. */
-    fn needs(&self, bricks: &[[i32; 3]], lit: bool) -> usize {
+    /** The slots placing `bricks` would take from `pool`: none for those that wait for light, `lit`, or that a slot shows. */
+    fn needs(&self, bricks: &[[i32; 3]], lit: bool, pool: &Pool) -> usize {
         let mut new = HashMap::new();
         for &b in bricks {
             let ([x, y, z], id) = self.site(b);
             let Some(held) = self.tiles.get(&id) else { continue };
-            if let Ok(first) = usize::try_from(held.tile.grid.brick(x, y, z))
-                && held.slots[first].0 < 0
-                && (!lit || held.tile.light(first).is_some())
+            let tile = &held.tile;
+            if let Ok(first) = usize::try_from(tile.grid.brick(x, y, z))
+                && !pool.shows(self.table[entry(b)], tile, first)
+                && !pool.shows(held.slots[first], tile, first)
+                && (!lit || tile.light(first).is_some())
             {
-                new.entry((id, first)).or_insert_with(|| slots(&held.tile.grid, first));
+                new.entry((id, first)).or_insert_with(|| slots(&tile.grid, first));
             }
         }
         new.values().sum()
@@ -1081,7 +1152,7 @@ impl Windows {
 
     /** The slots placing each window's `pending` bricks would take. */
     fn needs(&self, pending: &[Vec<[i32; 3]>]) -> usize {
-        self.windows.iter().zip(pending).map(|(w, bricks)| w.needs(bricks, self.lit)).sum()
+        self.windows.iter().zip(pending).map(|(w, bricks)| w.needs(bricks, self.lit, &self.pool)).sum()
     }
 
     /** Places each window's `pending` bricks, which fit: `asked` for by rays, or not, so only known empty if they are. */
@@ -1094,12 +1165,13 @@ impl Windows {
     }
 
     /**
-     * Steps a level's window toward its tiles in `levels` (none past them)
+     * Has every window hold its tiles in `levels` (none past them) made
+     * again or lit anew (renew's), steps a level's window toward them
      * around `eye` (next's, retarget's), and has every window place what
-     * rays asked for that is lit now (ripe's); then decides
+     * rays asked for, or dim, that is lit now (ripe's); then decides
      * the radius, `most` at most, and places what that holds. Returns the bricks to upload
-     * (every slot freed before any is taken: each once), the light to
-     * upload (of those, and of the bricks lit anew: retarget's), and which
+     * (each slot once: none taken in a sync is freed in it), the light to
+     * upload (of those, and of the bricks lit anew: place's), and which
      * windows changed.
      */
     fn sync(&mut self, levels: &[Arc<Level>], eye: Vec3, most: i32) -> (Vec<Added>, Vec<Added>, [bool; GRID_LEVELS]) {
@@ -1112,9 +1184,12 @@ impl Windows {
             }
             self.growing = 0;
         }
+        for (level, window) in self.windows.iter_mut().enumerate() {
+            found[level] = window.renew(levels.get(level).unwrap_or(&self.none), &mut self.pool);
+        }
         if let Some(level) = self.next(levels, eye) {
             let tiles = levels.get(level).unwrap_or(&self.none);
-            found[level] = self.windows[level].retarget(level, tiles, eye, level < levels.len(), self.radius, &mut self.pool);
+            found[level].extend(self.windows[level].retarget(level, tiles, eye, level < levels.len(), self.radius, &mut self.pool));
             self.last = level;
         }
         self.place(found, false, &mut added);
@@ -1143,10 +1218,8 @@ impl Windows {
                 self.growing = needs + self.margin;
             }
         }
-        // Light goes in a brick's own slot only. The bricks lit anew were found before any slot was taken
-        // (retarget): a slot taken since holds another brick.
-        let taken: HashSet<u32> = added.iter().map(|a| a.slot).collect();
-        let relit = self.windows.iter_mut().flat_map(|w| std::mem::take(&mut w.relit)).filter(|a| !taken.contains(&a.slot));
+        // Light goes in a brick's own slot only.
+        let relit = self.windows.iter_mut().flat_map(|w| std::mem::take(&mut w.relit));
         let lights = added.iter().filter(|a| a.part == 0).cloned().chain(relit).collect();
         (added, lights, std::array::from_fn(|level| std::mem::take(&mut self.windows[level].changed)))
     }
@@ -1172,6 +1245,10 @@ impl Windows {
                     bricks.push((level, window.site(b).0, held));
                 }
             }
+        }
+        // The bricks shown dim are as wanted as rays' own: their light to find.
+        for (level, window) in self.windows.iter().enumerate() {
+            bricks.extend(window.dim.iter().map(|&b| (level, window.site(b).0, true)));
         }
         let any = !bricks.is_empty();
         // None to tell, once the engine is made anew.

@@ -2,6 +2,16 @@ use std::collections::HashMap;
 
 use super::*;
 
+impl Pool {
+    /** As many slots as `slots`, the new ones free. */
+    fn grow(&mut self, slots: usize) {
+        self.free.extend(self.next.len() as u32..slots as u32);
+        self.next.resize(slots, EMPTY);
+        self.uses.resize(slots, 0);
+        self.shows.resize_with(slots, || None);
+    }
+}
+
 /** How far around the eye rays read, in a level's sites, at most: as far as a ball of RADIUS holds (reach_of). */
 const READ: f64 = (RADIUS * BRICK) as f64;
 
@@ -234,10 +244,10 @@ fn lit_anew_a_window_keeps_its_bricks_and_uploads_only_the_light_that_changed() 
     let mut windows = Windows::new(1 << 20, true);
     settle(&mut windows, &tiles, EYE, &mut HashMap::new());
     // The tile with most bricks placed, every other brick of it lit anew.
-    let placed = |h: &Held| h.slots.iter().filter(|(slot, _)| *slot >= 0).count();
+    let placed = |h: &Held| h.slots.iter().filter(|slot| **slot >= 0).count();
     let (&id, h) = windows.windows[0].tiles.iter().max_by_key(|(_, h)| placed(h)).expect("tiles held");
     assert!(placed(h) > 10, "{} bricks placed", placed(h));
-    let mut changed: Vec<u32> = h.slots.iter().step_by(2).filter(|(slot, _)| *slot >= 0).map(|&(slot, _)| slot as u32).collect();
+    let mut changed: Vec<u32> = h.slots.iter().step_by(2).filter(|slot| **slot >= 0).map(|&slot| slot as u32).collect();
     changed.sort_unstable();
     let tile = lit(&h.tile, 2, 2);
     let anew = Level::new(tiles.tiles.iter().map(|(i, t)| (i, if i == id { tile.clone() } else { t.clone() })));
@@ -246,6 +256,124 @@ fn lit_anew_a_window_keeps_its_bricks_and_uploads_only_the_light_that_changed() 
     let lights = patch.lights.expect("light");
     assert!(lights.slots == changed && lights.words.iter().all(|&word| word == 2), "the light that changed uploaded");
     assert!(!patch.behind, "the window holds the tile lit anew");
+}
+
+/**
+ * Of level 0's window, a tile made again as an edit would: of its bricks
+ * placed, one with other voxels (all its sites as its first one with a
+ * voxel looks) and one gone, and a brick of its empty one in the ball
+ * made one with voxels. The tiles with it in its place; its id, and the
+ * bricks of the window changed, emptied and filled.
+ */
+fn made_again(windows: &Windows, tiles: &Level) -> (Arc<Level>, TileId, [[i32; 3]; 3]) {
+    let w = &windows.windows[0];
+    let ball = w.ball.expect("a ball");
+    let at = |grid: &lattice::Grid, b: [i32; 3]| {
+        let [x, y, z] = w.site(b).0;
+        grid.place(x, y, z).expect("in the grid")
+    };
+    let mut ids: Vec<TileId> = w.tiles.keys().copied().collect();
+    ids.sort();
+    let (id, grid, [changed, gone, filled]) = ids
+        .into_iter()
+        .find_map(|id| {
+            let grid = &w.tiles[&id].tile.grid;
+            let bricks: Vec<[i32; 3]> = in_ball(tile_bricks(id, w.origin), ball, None).collect();
+            // Bricks of their own, as their tile's buried ones are not: so each is one entry's.
+            let own = |b: [i32; 3]| bricks.iter().filter(|&&c| grid.bricks[at(grid, c)] == grid.bricks[at(grid, b)]).count() == 1;
+            let mut placed = bricks.iter().copied().filter(|&b| w.table[entry(b)] >= 0 && own(b));
+            let unlike = |b: &[i32; 3]| grid.cells[sites(grid.bricks[at(grid, *b)] as usize)].windows(2).any(|p| p[0] != p[1]);
+            let changed = placed.find(unlike)?;
+            let gone = placed.next()?;
+            let filled = bricks.iter().copied().find(|&b| w.table[entry(b)] == EMPTY)?;
+            Some((id, grid, [changed, gone, filled]))
+        })
+        .expect("a tile to make again");
+    let at = |b| at(grid, b);
+    let mut grid = (**grid).clone();
+    let first = grid.bricks[at(changed)] as usize;
+    let look = *grid.cells[sites(first)].iter().find(|&&look| look != 0).expect("a voxel");
+    grid.cells[sites(first)].fill(look);
+    grid.bricks[at(gone)] = -1;
+    grid.bricks[at(filled)] = first as i32;
+    let tile = Arc::new(Tile::new(Arc::new(grid)));
+    let level = Level::new(tiles.tiles.iter().map(|(i, t)| (i, if i == id { tile.clone() } else { t.clone() })));
+    (Arc::new(level), id, [changed, gone, filled])
+}
+
+/**
+ * A tile made again, as an edit makes it: what is alike stays where it
+ * is, what changed is placed at once, none of it shown coarser for a
+ * frame, and the window holds what a new one would.
+ */
+#[test]
+fn made_again_a_window_keeps_what_is_alike_and_places_what_changed_at_once() {
+    let (mut windows, mut slots) = (Windows::new(1 << 20, false), HashMap::new());
+    settle(&mut windows, &FOREST, EYE, &mut slots);
+    let (tiles, _, [changed, gone, filled]) = made_again(&windows, &FOREST);
+    let table = windows.windows[0].table.clone();
+    let (added, _, _) = windows.sync(std::slice::from_ref(&tiles), EYE, RADIUS);
+    let w = &windows.windows[0];
+    let mut moved: Vec<usize> = (0..TABLE).filter(|&e| w.table[e] != table[e]).collect();
+    moved.sort_unstable();
+    let mut made = [changed, gone, filled].map(entry);
+    made.sort_unstable();
+    assert_eq!(moved, made, "no other brick touched");
+    let ([x, y, z], id) = w.site(changed);
+    let first = w.tiles[&id].tile.grid.brick(x, y, z) as usize;
+    assert!(!added.is_empty() && added.iter().all(|a| a.first == first), "only what changed uploaded");
+    for a in added {
+        slots.insert(a.slot, words(&a.tile.grid, a.first, a.part).to_vec());
+    }
+    assert!(holds(&windows, &slots) == anew(RADIUS, &tiles, EYE), "as a new window");
+}
+
+/**
+ * Lit, a tile made again shows as it was till its light is found, every
+ * brick of it asked for meanwhile; then what changed is placed, and the
+ * light of what is alike uploaded where it is.
+ */
+#[test]
+fn lit_a_window_shows_a_tile_made_again_as_it_was_till_its_light_is_found() {
+    // `tile` with `light` on every brick.
+    let lit = |tile: &Tile, light: u32| {
+        let light: Arc<[u32]> = vec![light; BRICK_SITES * LIGHT_WORDS].into();
+        Arc::new(tile.relit(&(0..tile.grid.cells.len() / BRICK_SITES).map(|f| (f, light.clone())).collect::<Vec<_>>()))
+    };
+    let tiles = Arc::new(Level::new(FOREST.tiles.iter().map(|(id, t)| (id, lit(&t.unlit(), 1)))));
+    let mut windows = Windows::new(1 << 20, true);
+    settle(&mut windows, &tiles, EYE, &mut HashMap::new());
+    let (edited, id, [changed, gone, filled]) = made_again(&windows, &tiles);
+    let step = |windows: &mut Windows, level: &Arc<Level>| {
+        windows.step(Task { levels: vec![level.clone()], eye: EYE, most: RADIUS, read: None, asked: channel().0 })
+    };
+    let table = windows.windows[0].table.clone();
+    let patch = step(&mut windows, &edited);
+    assert!(patch.bricks[0].slots.is_empty() && patch.lights.as_ref().is_some_and(|l| l.slots.is_empty()), "nothing uploaded");
+    let w = &windows.windows[0];
+    assert!((0..TABLE).filter(|&e| w.table[e] != table[e]).all(|e| e == entry(gone)), "shown as it was, but what is empty now");
+    let placed: HashSet<[i32; 3]> =
+        in_ball(tile_bricks(id, w.origin), w.ball.expect("a ball"), None).filter(|&b| w.table[entry(b)] >= 0).collect();
+    let known: HashSet<[i32; 3]> = placed.iter().copied().chain([filled]).collect();
+    assert!(w.dim == known, "all of it dim");
+    // Asked for, as rays ask: else, computed, nothing would light them.
+    let (send, asked) = channel();
+    windows.hear(&[None; GRID_LEVELS], &[], &send);
+    let asked: HashSet<_> = asked.recv().expect("told").into_iter().collect();
+    let w = &windows.windows[0];
+    assert!(known.iter().all(|&b| asked.contains(&(0, w.site(b).0, true))), "the dim asked for");
+    // Lit: what changed placed, and the light uploaded, each slot's once.
+    let lit = Arc::new(Level::new(edited.tiles.iter().map(|(i, t)| (i, if i == id { lit(t, 2) } else { t.clone() }))));
+    let patch = step(&mut windows, &lit);
+    let w = &windows.windows[0];
+    assert!(w.dim.is_empty(), "all lit");
+    let ([x, y, z], _) = w.site(changed);
+    let first = w.tiles[&id].tile.grid.brick(x, y, z) as usize;
+    assert!(patch.bricks[0].slots.len() == slots(&w.tiles[&id].tile.grid, first), "what changed uploaded");
+    let lights = patch.lights.expect("light");
+    let held: HashSet<u32> = placed.iter().map(|&b| w.table[entry(b)] as u32).collect();
+    assert!(lights.slots.iter().copied().collect::<HashSet<_>>() == held && lights.slots.len() == held.len(), "each slot's light once");
+    assert!(lights.words.iter().all(|&word| word == 2));
 }
 
 #[test]
@@ -271,8 +399,7 @@ fn windows_short_of_slots_hold_as_large_a_ball_as_fits() {
         assert!(holds(&windows, &slots) == anew(windows.radius, &tiles, eye), "at {eye:?}");
     }
     // More room: they grow, a brick at a sync, to all.
-    windows.pool.free.extend(pool as u32..2 * wanted as u32);
-    windows.pool.next.resize(2 * wanted, EMPTY);
+    windows.pool.grow(2 * wanted);
     for _ in 0..RADIUS {
         sync(&mut windows, &tiles, eye, &mut slots);
     }

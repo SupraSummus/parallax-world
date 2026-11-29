@@ -105,8 +105,8 @@ impl Tile {
     }
 
     /** The light of the brick whose sites start at `first` in the grid's cells (in bricks), if found. */
-    pub fn light(&self, first: usize) -> Option<&[u32]> {
-        self.lights[first].get().map(|l| &l[..])
+    pub fn light(&self, first: usize) -> Option<&Arc<[u32]>> {
+        self.lights[first].get()
     }
 
     /** Finds the light of its brick whose sites start at `corner`, of `level`, by `light`, if it has voxels and not found yet. */
@@ -832,8 +832,9 @@ impl World {
             let job = match piece {
                 Piece::Tile(id) => (distance(level, camera, id) <= keep(level) && tiles.get(id).is_none()).then_some(None),
                 Piece::Brick(corner) => {
-                    let tile = tiles.get(corner.map(|v| v.div_euclid(TILE as i32)));
-                    let tile = tile.filter(|t| lit == Lit::Bricks && unlit(t, corner));
+                    let id = corner.map(|v| v.div_euclid(TILE as i32));
+                    // Not of a tile shown as it was before an edit: it is to be made again, and lit as it is then.
+                    let tile = tiles.get(id).filter(|t| lit == Lit::Bricks && unlit(t, corner) && !self.stale.contains_key(&(level, id)));
                     // Kept settled, a brick is lit by the settler, once.
                     if let (Some(settler), Some(tile)) = (&mut self.settler, tile) {
                         if settler.pending.insert((level, corner)) {
@@ -950,7 +951,7 @@ mod tests {
             }
         }
         let light =
-            |t: &Tile| -> Vec<_> { (0..t.grid.cells.len() / lattice::BRICK_SITES).map(|f| t.light(f).map(<[u32]>::to_vec)).collect() };
+            |t: &Tile| -> Vec<_> { (0..t.grid.cells.len() / lattice::BRICK_SITES).map(|f| t.light(f).map(|l| l.to_vec())).collect() };
         let mut lights: Vec<_> = world.level(coarsest).tiles.iter().map(|(id, t)| (id, light(t))).collect();
         lights.sort();
         assert!(lights.iter().any(|(_, l)| l.iter().any(Option::is_some)), "some light found");
