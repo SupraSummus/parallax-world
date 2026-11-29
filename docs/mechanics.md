@@ -1,7 +1,8 @@
 # Mechanics
 
 Matter that moves, bends and breaks, on the voxels:
-the crate `mechanics/`, driven by `native/src/mechanics.rs`.
+the crate `mechanics/`,
+and `local/`, its model by local rules, which `native/src/mechanics.rs` drives.
 The lattice never moves; matter moves between its sites.
 A tree standing, cut and toppling, and lying where it lands are one model,
 and statics is its rest.
@@ -136,8 +137,8 @@ not each step: mechanics asks the world only of sites not awake.
 
 ## By local rules
 
-`local/` has this model's interface (`native/src/mechanics.rs` takes it by changing one import),
-and is to take its place ([todo.md](todo.md), "Ideas").
+`local/` has this model's interface, and has taken its place in `native/src/mechanics.rs`;
+`Cell`, `Lattice` and `Material` are still `mechanics/`'s ([todo.md](todo.md), "Ideas").
 In it nothing is solved over all cells at once:
 matter moves by rules that read a cell, its neighbours and its groups.
 It passes this model's tests and `native/src/mechanics.rs`'s,
