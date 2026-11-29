@@ -114,6 +114,9 @@ The engine knows no bodies; what moves together is what holds together.
 Two pieces near each other hold if either one's says so,
 their boxes touching or near, and are then bonded;
 if both say so, they are of one piece of matter, and wake together.
+Whether they hold is judged as they were generated:
+judged as they are, leaves hanging from their clumps slept on
+as their tree woke again, fixed, and held it up once cut.
 Roots hold to the ground, and the ground to nothing:
 a tree is anchored, and wakes alone,
 and a river of water, holding to nothing, wakes where struck.

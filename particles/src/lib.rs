@@ -43,6 +43,12 @@ pub fn delta(a: Pos, b: Pos) -> [f32; 3] {
     [0, 1, 2].map(|i| ((a[i] - b[i]) as f64 / UNIT) as f32)
 }
 
+/** How far a point `d` from a box's centre, the box `half` wide, is outside it, m: 0 within. */
+pub fn outside(d: [f32; 3], half: [f32; 3]) -> f32 {
+    let out = [0, 1, 2].map(|i| (d[i].abs() - half[i]).max(0.0));
+    (out[0] * out[0] + out[1] * out[1] + out[2] * out[2]).sqrt()
+}
+
 /** `p` moved by `d` metres. */
 pub fn moved(p: Pos, d: [f32; 3]) -> Pos {
     [0, 1, 2].map(|i| p[i] + (d[i] as f64 * UNIT).round() as i64)
@@ -434,38 +440,36 @@ impl World {
      * either, they are bonded; by both, they are of one piece of matter,
      * and move together. Roots hold to the ground, the ground to nothing:
      * a tree is anchored, and the ground is not of it.
+     * Judged as generated: a leaf hanging from its clump is of its tree still.
      */
     fn holding(&self, p: u32, q: u32) -> [bool; 2] {
         let node = |p: u32| self.nodes.get(self.particle(p).node as usize);
         let (Some(a), Some(b)) = (node(p), node(q)) else { return [false; 2] };
-        let (pp, pq) = (self.particle(p), self.particle(q));
-        let d = delta(pp.pos, pq.pos);
-        let apart = [0, 1, 2].map(|i| (d[i].abs() - pp.half[i] - pq.half[i]).max(0.0));
-        let gap = f64::from(apart.iter().map(|x| x * x).sum::<f32>().sqrt());
+        let d = [0, 1, 2].map(|i| (a.matter.centre[i] - b.matter.centre[i]) as f32);
+        let half = [0, 1, 2].map(|i| self.particle(p).half[i] + self.particle(q).half[i]);
+        let gap = f64::from(outside(d, half));
         [a.piece.holds(&a.matter, &b.matter, gap), b.piece.holds(&b.matter, &a.matter, gap)]
     }
 
-    /** Those near `p`, never woken, that hold to it or it to them: touching, or within its piece's reach. */
+    /** Those never woken that hold to `p` or it to them, as generated: near where it was born, touching or within its piece's reach. */
     fn holders(&self, p: u32) -> Vec<u32> {
         let node = &self.nodes[self.particle(p).node as usize];
         let reach = self.particle(p).reach() + node.piece.reach() as f32 + 0.01;
         let mut near = Vec::new();
-        self.near(self.particle(p).pos, reach, |q| near.push(q));
+        self.near(fixed(node.matter.centre), reach, |q| near.push(q));
         near.retain(|&q| q != p && !self.particle(q).woken && self.holding(p, q).contains(&true));
         near
     }
 
     /**
      * Wakes `p` and what is of one piece of matter with it, through and
-     * through: all that moves with it, split to its finest first.
+     * through, awake or not: all that moves with it, split to its finest
+     * first. What of it slept on would be fixed, and hold the rest.
      */
     pub fn wake(&mut self, p: u32) {
         let (mut found, mut seen, mut stack) = (Vec::new(), std::collections::HashSet::new(), vec![p]);
         while let Some(p) = stack.pop() {
             let Some(Some(particle)) = self.particles.get(p as usize) else { continue };
-            if particle.awake {
-                continue;
-            }
             let n = particle.node;
             if self.nodes.get(n as usize).is_some_and(|node| node.piece.divisible()) {
                 self.split(n);
@@ -478,10 +482,14 @@ impl World {
                 continue;
             }
             found.push(p);
-            let bonds = self.particle(p).bonds.iter().filter_map(|&b| self.bonds[b as usize].as_ref());
-            let bonded: Vec<u32> = bonds.map(|b| if b.a == p { b.b } else { b.a }).collect();
-            let with = bonded.into_iter().chain(self.holders(p)).filter(|&q| self.holding(p, q) == [true; 2]).collect::<Vec<_>>();
-            stack.extend(with);
+            // Woken, it was bonded then with all it holds to; never woken, its piece says.
+            let with = if self.particle(p).woken {
+                let bonds = self.particle(p).bonds.iter().filter_map(|&b| self.bonds[b as usize].as_ref());
+                bonds.map(|b| if b.a == p { b.b } else { b.a }).collect()
+            } else {
+                self.holders(p)
+            };
+            stack.extend(with.into_iter().filter(|&q| self.holding(p, q) == [true; 2]).collect::<Vec<_>>());
         }
         for p in found {
             self.rouse(p);
