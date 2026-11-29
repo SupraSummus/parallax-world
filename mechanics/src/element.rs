@@ -90,7 +90,15 @@ pub fn matrix([w, x, y, z]: [f64; 4]) -> M3 {
     ]
 }
 
-/** The turn nearest `a`, from `q` (Müller, Bender, Chentanez and Macklin, 2016). */
+/** x of m x = b, if m (symmetric) is positive: by Cramer's rule, positive by Sylvester's. */
+fn solve_positive(m: &M3, b: V3) -> Option<V3> {
+    let (c0, c1, c2) = (column(m, 0), column(m, 1), column(m, 2));
+    let det = dot(c0, cross(c1, c2));
+    let positive = m[0][0] > 0.0 && m[0][0] * m[1][1] - m[0][1] * m[1][0] > 0.0 && det > 0.0;
+    positive.then(|| [dot(b, cross(c1, c2)) / det, dot(c0, cross(b, c2)) / det, dot(c0, cross(c1, b)) / det])
+}
+
+/** The turn nearest `a`, from `q`: by Newton's steps near it, Müller, Bender, Chentanez and Macklin's (2016) else. */
 fn rotation(a: &M3, mut q: [f64; 4]) -> [f64; 4] {
     for _ in 0..16 {
         let r = matrix(q);
@@ -99,7 +107,11 @@ fn rotation(a: &M3, mut q: [f64; 4]) -> [f64; 4] {
             num = add(num, cross(column(&r, k), column(a, k)));
             den += dot(column(&r, k), column(a, k));
         }
-        let omega = scale(num, 1.0 / (den.abs() + 1e-9));
+        // Newton's step, `num` over tr S − S (S the symmetric part of A Rᵀ), where that is positive, as it is
+        // near the turn. Else Müller's, `num` over tr S: from anywhere, but only two thirds of the way a round.
+        let s: M3 = std::array::from_fn(|i| std::array::from_fn(|j| (dot(a[i], r[j]) + dot(r[i], a[j])) / 2.0));
+        let resists: M3 = std::array::from_fn(|i| std::array::from_fn(|j| if i == j { den } else { 0.0 } - s[i][j]));
+        let omega = solve_positive(&resists, num).unwrap_or_else(|| scale(num, 1.0 / (den.abs() + 1e-9)));
         let w = dot(omega, omega).sqrt();
         if w < 1e-9 {
             break;
@@ -155,7 +167,8 @@ impl Element {
     /** The stiffness between nodes `a` and `c`, of a cube a metre across and of stiffness 1, turned: R Kₐ꜀ Rᵀ. */
     pub fn stiffness(&self, a: usize, c: usize) -> M3 {
         let (k, r) = (&unit().k[a][c], &self.r);
-        std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|p| (0..3).map(|q| r[i][p] * k[p][q] * r[j][q]).sum::<f64>()).sum()))
+        let rk: M3 = std::array::from_fn(|i| times_t(k, r[i]));
+        std::array::from_fn(|i| times(r, rk[i]))
     }
 
     /** The stress at corner `c`, of stiffness 1, in the cell's own frame, of a cell `h` across. */

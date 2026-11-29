@@ -784,9 +784,15 @@ Numbers are for the forest at 1280×800, as measured when written.
 ## Mechanics
 
 - **It is slow.** A forest tree of 3000 cells, 7000 nodes, at level 0
-  simulates about four times slower than it falls,
-  and over ten times once it lands, on one thread;
-  the matrix products could share the cores.
+  simulates about three times slower than it falls,
+  and some twenty times once it lands, on one thread.
+  A round of the solve is three products by the matrix and a V-cycle;
+  the products could share the cores.
+  Landed, most rounds go to solves on levels made anew as contacts come and go.
+  Tried, and no better: levels kept though a contact let go;
+  V-cycles additive, one product a round but twice the rounds; an ℓ1 smoother.
+  A landing's rounds change by a fifth with any change to the numbers:
+  measure it over several trees.
 - **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
   what is over it, near it, as much as `BUDGET` cells.
   A branch cut at its foot whose tip droops lower stays, held by its tip,

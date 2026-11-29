@@ -65,6 +65,8 @@ const DAMPING: f64 = 0.3;
 const HOP: f64 = 0.6;
 /** How small a step's residual is enough, of its right-hand side's. */
 const TOLERANCE: f64 = 1e-3;
+/** What making the solver's levels anew costs, about, in rounds of the solve. */
+const REMAKE: usize = 10;
 /** How fast cells that overlap are pushed apart, at most, m/s: what overlap gives no speed past it. */
 const PUSH_APART: f64 = 0.5;
 /**
@@ -138,11 +140,16 @@ struct Weld {
     area: f64,
 }
 
-/** A node: a corner, or corners welded, of cells: where it is, how fast it moves, its mass (an eighth of each cell's), whether a site asleep holds it. */
+/**
+ * A node: a corner, or corners welded, of cells: where it is, how fast it
+ * moves, how fast that changed over the last step, its mass (an eighth of
+ * each cell's), whether a site asleep holds it.
+ */
 #[derive(Clone, Copy, Debug)]
 struct Node {
     x: V3,
     v: V3,
+    a: V3,
     mass: f64,
     held: bool,
 }
@@ -166,15 +173,14 @@ struct Contact {
 /**
  * The solver's levels, kept from step to step: made for the nodes as they
  * are, while the contacts a step finds are those it found (`touching`)
- * and none lets go, and while a step's first solve (`last`) takes no
- * more than a round past the `first` they served. Made anew, they cost
- * about as much as several rounds.
+ * and none lets go, and till the rounds each step's first solve takes
+ * past the `first` they served add up to making them anew (`REMAKE`).
  */
 struct Kept {
     solver: Solver,
     touching: Vec<(u32, Other)>,
     first: usize,
-    last: usize,
+    past: usize,
 }
 
 /** The sites about a site, across its faces, edges and corners: what it may meet. */
@@ -382,7 +388,13 @@ impl<T> Matter<T> {
                 let (i, c) = (root / 8, root % 8);
                 let x = match before.get(i) {
                     Some(b) => old[b[c] as usize],
-                    None => Node { x: corner(self.cells[i].site, c).map(|v| v as f64 * self.h), v: [0.0; 3], mass: 0.0, held: false },
+                    None => Node {
+                        x: corner(self.cells[i].site, c).map(|v| v as f64 * self.h),
+                        v: [0.0; 3],
+                        a: [0.0; 3],
+                        mass: 0.0,
+                        held: false,
+                    },
                 };
                 self.nodes.push(Node { mass: 0.0, held: false, ..x });
             }
@@ -729,9 +741,10 @@ impl<T> Matter<T> {
      */
     fn solve_step(&mut self, dt: f64, lattice: &mut dyn Lattice) -> Vec<Contact> {
         let mut contacts = self.contacts(lattice);
-        let mut v: Vec<V3> = self.nodes.iter().filter(|n| !n.held).map(|n| n.v).collect();
+        // The solve starts from the speeds changing as they did the step before.
+        let mut v: Vec<V3> = self.nodes.iter().filter(|n| !n.held).map(|n| add(n.v, scale(n.a, dt))).collect();
         let touching: Vec<(u32, Other)> = contacts.iter().map(|c| (c.i, c.j)).collect();
-        let mut kept = self.kept.take().filter(|k| k.touching == touching && k.last <= k.first + 1);
+        let mut kept = self.kept.take().filter(|k| k.touching == touching && k.past <= REMAKE);
         let free = &self.free;
         let speeds = |v: &[V3]| -> Vec<V3> { free.iter().map(|&u| if u == NONE { [0.0; 3] } else { v[u as usize] }).collect() };
         let (elements, b) = self.system(dt);
@@ -742,13 +755,13 @@ impl<T> Matter<T> {
             let rounds = solved.unwrap_or_else(|| {
                 let solver = Solver::new(&system, self.h);
                 let rounds = solver.solve(&system, &b, &mut v, TOLERANCE).unwrap_or(solve::ROUNDS);
-                kept = Some(Kept { solver, touching: touching.clone(), first: rounds, last: rounds });
+                kept = Some(Kept { solver, touching: touching.clone(), first: rounds, past: 0 });
                 rounds
             });
             if round == 0
                 && let Some(k) = &mut kept
             {
-                k.last = rounds;
+                k.past += rounds.saturating_sub(k.first);
             }
             self.rounds += rounds;
             let all = speeds(&v);
@@ -788,7 +801,11 @@ impl<T> Matter<T> {
             }
         }
         self.kept = kept;
-        self.advance(&speeds(&v), dt);
+        let v = speeds(&v);
+        for (n, v) in self.nodes.iter_mut().zip(&v) {
+            n.a = scale(sub(*v, n.v), 1.0 / dt);
+        }
+        self.advance(&v, dt);
         contacts
     }
 

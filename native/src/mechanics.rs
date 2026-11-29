@@ -441,7 +441,11 @@ impl Field {
             if self.matter.time - self.woke > LONGEST {
                 slept.extend(self.matter.sleep());
             }
-            self.fell_asleep(slept);
+            // Shown when it is told, or when any falls asleep: till then the view has right what mechanics asks it,
+            // which is of sites not awake, and a cell that hops many times is shown once.
+            if !slept.is_empty() || self.due() {
+                self.fell_asleep(slept);
+            }
             let waking = self.matter.waking().into_iter();
             let waking: Vec<[i64; 3]> = waking.filter(|&w| self.view.asleep(w).is_some()).collect();
             if !waking.is_empty() && self.matter.cells.len() + waking.len() <= MOST {
@@ -449,7 +453,7 @@ impl Field {
             }
         }
         let awake = self.matter.awake();
-        if (self.matter.time - self.told >= EVERY || !awake) && !self.untold.is_empty() {
+        if (self.due() || !awake) && !self.untold.is_empty() {
             self.told = self.matter.time;
             self.changed += self.untold.len();
             tell(Told::Frame(self.matter.time, std::mem::take(&mut self.untold).into_iter().collect()));
@@ -470,6 +474,11 @@ impl Field {
             self.matter = Matter::new(self.matter.level, UNIT_SIZE);
         }
         awake
+    }
+
+    /** Whether what changed is to be told: EVERY since it was told last. */
+    fn due(&self) -> bool {
+        self.matter.time - self.told >= EVERY
     }
 
     /** What is awake shown as it is now, and `cells` fallen asleep with it: held still by the view from now on. */
@@ -514,13 +523,12 @@ impl Field {
             let view = &mut self.view;
             let mut bears = |zero: [i64; 3]| kind(&changes.get(&zero).map_or_else(|| view.held(zero), |h| h.0)) == Kind::Bearing;
             let site = c.site;
-            c.what.loose.retain(|l| !cube([site[0] + l[0], site[1] + l[1], site[2] + l[2]], s).any(&mut bears));
-            // What it carries is kept where it lies in its own cube, or with loose matter not crushed.
-            let loose = &c.what.loose;
-            c.what.sites.retain(|(d, ..)| {
-                let l = d.map(|v| v.div_euclid(s));
-                l == [0; 3] || loose.contains(&l)
-            });
+            let crushed: Vec<[i64; 3]> =
+                c.what.loose.extract_if(.., |l| cube([site[0] + l[0], site[1] + l[1], site[2] + l[2]], s).any(&mut bears)).collect();
+            // What it carries in the sites of loose matter crushed goes with it.
+            if !crushed.is_empty() {
+                c.what.sites.retain(|(d, ..)| !crushed.contains(&d.map(|v| v.div_euclid(s))));
+            }
             for (d, held, holds) in &mut c.what.sites {
                 let face = on_face(*d, s);
                 *holds &= !(face & !c.holds);
