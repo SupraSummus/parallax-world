@@ -494,12 +494,13 @@ Numbers are for the forest at 1280×800, as measured when written.
   sites reflect on each other, so the Lights would never let them go.
 - **Two ways to find one light**: Light's rounds, and `Settling` (relax.rs),
   which keeps it settled as it changes ([light.md](light.md), "Settling as it changes").
-  The rounds could go once `Settling`
-  finds light, not only lines, on the world's threads
-  (a neighbour's light a moment old still settles),
-  and finds what is near first.
-  Till then, finding light and taking lines found take most of its time, on one thread.
-  Settled, native holds the light of all the world's tiles around the camera,
+  The rounds could go once `Settling` finds what is near first.
+- **Settling takes the lines found on one thread** (`lined`):
+  walking, that is most of its time, and a brick asked for waits about a second.
+  Each line looks up the sites it reads by key, a hundred or so:
+  looked up on the threads first, as nothing is written meanwhile,
+  only the sites new to it would be left to the one.
+- **Settled, native holds the light of all the world's tiles around the camera**,
   a few kilobytes a site, not only of what is shown:
   the voxels engine tells which bricks it lacks, not which it reads.
 - **Light forgets by how many sites it began, not by what they hold** (`KEPT_SITES`),

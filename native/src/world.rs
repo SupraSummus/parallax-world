@@ -298,7 +298,7 @@ struct Settler {
 }
 
 impl Settler {
-    /** A settler of `world` lit by `shared`, finding lines on `threads` threads, telling the world by `send`. */
+    /** A settler of `world` lit by `shared`, working with `threads` threads more, telling the world by `send`. */
     fn spawn(world: Arc<worldgen::World>, shared: Shared, threads: usize, send: Sender<Done>) -> Settler {
         let settle = move |orders| settler::run(world, shared, threads, orders, move |told| _ = send.send(Done::Settled(told)));
         let orders = Post::spawn(|orders| vec![move || settle(orders)]);

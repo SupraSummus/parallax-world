@@ -367,8 +367,24 @@ Followed as if asked for, half as many sites again were, for a view no different
 each by its share of the four, under a roof was 7% too dark.
 
 Lines are found a batch at a time, on many threads,
-then taken on one, as a site's light is found:
+then taken on one:
 with four, the moor settles in two thirds of the time, its lines in a third.
+The light is found on them too, in parts
+(`settle`'s `spread`, native's settler.rs):
+each site's from its neighbours' as they were,
+then kept on the one, its readers queued.
+Native lights the bricks it shows on them as well.
+A part is a hundred sites or so:
+of a few, a thread no longer reads the tiles it just read.
+Tried, and not kept: the next batch's lines found while the one took the last.
+A few fewer bricks waited, for twice the code,
+and lines in flight that edits and sweeps waited for.
+A batch is the nearest due,
+and its sites are found at once, before the changes waiting:
+a site asked for shows once its own lines are found, not all it reaches;
+a voxel no light gets out of waits for none (`found_at`).
+Walking in the valley, half as many bricks waited for their light,
+and a still view settled in half the time.
 What it holds is packed as Light's rounds keep it,
 and a site's lines keep no list of what they read:
 the cubes read keep who read them, and since when.
@@ -379,7 +395,11 @@ from the sites asked for, each site's depth is found anew,
 and what none reaches is forgotten
 (`what_is_let_go_is_as_if_never_asked_for`).
 A sweep costs as much as all it keeps,
-so it waits till a quarter more is kept than after the last.
+so it waits till a quarter more is kept than after the last,
+and till a quarter as many as are asked for were let go:
+walking on, most of what is kept is new and still reached,
+and sweeps of over a million sites, seconds each,
+forgot a thousandth of them, no brick lit meanwhile.
 Native lets go of the bricks of the tiles the world lets go,
 so it still holds far more than is shown.
 

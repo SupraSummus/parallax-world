@@ -1,17 +1,18 @@
 //! The light kept settled on a thread of its own (light's relax.rs), for
-//! the voxels engine, its sites' lines found on as many as the world is
-//! made on (Finders). A brick is lit when asked for and again when its
-//! light changes, once its voxels' light was found, at most every AGAIN but
-//! when all is settled; those of tiles the world lets go, it lets go. The
-//! world puts what it lights in their tiles (World::update), so what is
-//! shown settles as the light does.
+//! the voxels engine, on as many more as the world is made on (Finders),
+//! which it works with. A brick is lit when asked for and again when its
+//! light changes, once its voxels' light was found, at most every AGAIN
+//! but when all is settled; those of tiles the world lets go, it lets go.
+//! The world puts what it lights in their tiles (World::update), so what
+//! is shown settles as the light does.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 
 use lattice::{BRICK, FastMap, FastSet, Grid};
 use light::Shared;
-use light::relax::{Finder, Lines, Settling};
+use light::relax::{Finder, Settling, Work, in_parts};
 use web_time::{Duration, Instant};
 use worldgen::grid::Box3;
 
@@ -19,7 +20,7 @@ use crate::engine::voxels;
 use crate::threads;
 use crate::world::{TILE, TileId, behind_drawing};
 
-/** Sites found between looks at the orders: a few milliseconds' worth. */
+/** Sites whose light is found again between looks at the orders: a few milliseconds' worth. */
 const BUDGET: usize = 4096;
 /** How often bricks are lit, at most, but when all has settled: each lit, its tile is replaced, and the engine uploads the light that changed. */
 const AGAIN: Duration = Duration::from_millis(200);
@@ -55,12 +56,11 @@ pub struct Lit {
 /** A brick, by level and where its sites start. */
 type Brick = (usize, [i32; 3]);
 
-/** Lights what `orders` say of `world`, lit as `shared` says, its lines found on `threads` threads, telling what it does by `tell`, till the orders are gone. */
+/** Lights what `orders` say of `world`, lit as `shared` says, with `threads` threads more, telling what it does by `tell`, till the orders are gone. */
 pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: Receiver<Order>, tell: impl Fn(Told)) {
     behind_drawing();
-    let finders = Finders::spawn(threads);
     let mut settling = Settling::new(world.clone(), shared);
-    finders.lend(&settling);
+    let mut finders = Finders::spawn(threads, &settling);
     // The bricks asked for, each with its tile's grid, and those to light.
     let (mut shown, mut due): (FastMap<Brick, Arc<Grid>>, FastSet<Brick>) = Default::default();
     let (mut read, mut lit_at) = (0, Instant::now());
@@ -110,7 +110,7 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
                 Err(TryRecvError::Disconnected) => return,
             }
         }
-        let found = settling.settle(BUDGET, |lines| finders.find(lines));
+        let found = settling.settle(BUDGET, |parts, work| finders.spread(parts, work));
         for (level, site) in settling.changed() {
             let brick = (level as usize, site.map(|v| v as i32 & !(BRICK - 1)));
             if shown.contains_key(&brick) {
@@ -119,7 +119,7 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
         }
         if !due.is_empty() && (lit_at.elapsed() >= AGAIN || settling.settled()) {
             lit_at = Instant::now();
-            for lit in light_bricks(&mut settling, &shown, &mut due) {
+            for lit in light_bricks(&settling, &mut finders, &shown, &mut due) {
                 tell(Told::Lit(lit));
             }
         }
@@ -130,33 +130,50 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
     }
 }
 
-/** Threads that find lines, each with a Finder of the Settling it was last lent (`lend`); dropped, they end. */
+/**
+ * Threads that work with the settler's, each with a Finder of the
+ * Settling it was last lent (`lend`), as the settler's has (`own`);
+ * dropped, they end. Each says when it is done with work (`done`).
+ */
 struct Finders {
     jobs: Vec<Sender<Job>>,
-    found: Receiver<(usize, Vec<Lines>)>,
+    done: Receiver<()>,
+    own: Finder,
 }
 
 enum Job {
     Lend(Box<Finder>),
-    Find(usize, Vec<Lines>),
+    /** Work for `spread`, which waits for it. */
+    Help(&'static (dyn Fn(&mut Finder) + Sync)),
+}
+
+/** Aborts the process if dropped, unwinding: from under threads that borrow what would be freed, or that wait for a thread that panicked. */
+struct Abort;
+
+impl Drop for Abort {
+    fn drop(&mut self) {
+        std::process::abort();
+    }
 }
 
 impl Finders {
-    /** As many threads, for the settler's life: a browser's do not end. */
-    fn spawn(threads: usize) -> Finders {
-        let (give, found) = channel();
+    /** As many threads, for the settler's life (a browser's do not end), lent `settling`. */
+    fn spawn(threads: usize, settling: &Settling) -> Finders {
+        let (said, done) = channel();
         let jobs = (0..threads)
             .map(|_| {
-                let ((jobs, taken), give) = (channel(), give.clone());
+                let ((jobs, taken), said) = (channel(), said.clone());
                 threads::spawn(move || {
                     behind_drawing();
                     let mut finder = None;
                     for job in taken {
                         match job {
                             Job::Lend(lent) => finder = Some(*lent),
-                            Job::Find(i, mut lines) => {
-                                lines.iter_mut().for_each(|lines| lines.find(finder.as_mut().expect("a Finder lent")));
-                                if give.send((i, lines)).is_err() {
+                            Job::Help(help) => {
+                                let abort = Abort;
+                                help(finder.as_mut().expect("a Finder lent"));
+                                std::mem::forget(abort);
+                                if said.send(()).is_err() {
                                     return;
                                 }
                             }
@@ -166,49 +183,70 @@ impl Finders {
                 jobs
             })
             .collect();
-        Finders { jobs, found }
+        let mut finders = Finders { jobs, done, own: settling.finder() };
+        finders.lend(settling);
+        finders
     }
 
-    /** Has its threads find `settling`'s lines from now on. */
-    fn lend(&self, settling: &Settling) {
+    /** Has its threads, and the settler's, work with `settling` from now on. */
+    fn lend(&mut self, settling: &Settling) {
         self.jobs.iter().for_each(|jobs| jobs.send(Job::Lend(Box::new(settling.finder()))).expect("finders"));
+        self.own = settling.finder();
     }
 
     /**
-     * `lines` found on its threads, given back in order: four runs a
-     * thread, each of sites near one another, which read the same tiles,
-     * and one message each way.
+     * Has `work` done for each of `parts` once, on its threads and this
+     * one, each taking the next part not taken; returns once all are, and
+     * no thread holds `work` (Settling::settle's `spread`).
      */
-    fn find(&self, lines: Vec<Lines>) -> Vec<Lines> {
-        let run = lines.len().div_ceil(4 * self.jobs.len());
-        let (mut lines, mut runs) = (lines.into_iter(), 0);
-        loop {
-            let some: Vec<Lines> = lines.by_ref().take(run).collect();
-            if some.is_empty() {
-                break;
+    fn spread(&mut self, parts: usize, work: &Work) {
+        let next = AtomicUsize::new(0);
+        let help = |finder: &mut Finder| {
+            loop {
+                let part = next.fetch_add(1, Ordering::Relaxed);
+                if part >= parts {
+                    return;
+                }
+                work(part, finder);
             }
-            self.jobs[runs % self.jobs.len()].send(Job::Find(runs, some)).expect("finders");
-            runs += 1;
-        }
-        let mut found: Vec<_> = self.found.iter().take(runs).collect();
-        found.sort_unstable_by_key(|&(i, _)| i);
-        found.into_iter().flat_map(|(_, lines)| lines).collect()
+        };
+        let help: &(dyn Fn(&mut Finder) + Sync) = &help;
+        // Should this thread, or one handed `help`, unwind before all said they are done, the process aborts.
+        let abort = Abort;
+        // SAFETY: `help` is borrowed till this returns, and it returns only once every thread it was handed to
+        // has said it is done with it.
+        let lent = unsafe { std::mem::transmute::<&(dyn Fn(&mut Finder) + Sync), &'static (dyn Fn(&mut Finder) + Sync)>(help) };
+        let helpers = self.jobs.len().min(parts.saturating_sub(1));
+        self.jobs[..helpers].iter().for_each(|jobs| jobs.send(Job::Help(lent)).expect("finders"));
+        help(&mut self.own);
+        (0..helpers).for_each(|_| self.done.recv().expect("finders"));
+        std::mem::forget(abort);
     }
 }
 
-/** Lights the bricks `due` whose voxels' light was found, by tile (and its grid: a tile made again is another), and lets them go. */
-fn light_bricks(settling: &mut Settling, shown: &FastMap<Brick, Arc<Grid>>, due: &mut FastSet<Brick>) -> Vec<Lit> {
-    let ready: Vec<Brick> = due
-        .iter()
-        .copied()
-        .filter(|&(level, corner)| voxels_of(&shown[&(level, corner)], corner).all(|site| settling.found_at(level as u32, site)))
-        .collect();
+/** Bricks lit at a time by a thread: about as long as a part of what Settling::settle does. */
+const BRICKS: usize = 4;
+
+/** Lights the bricks `due` whose voxels' light was found, with `finders`, by tile (and its grid: a tile made again is another), and lets them go. */
+fn light_bricks(settling: &Settling, finders: &mut Finders, shown: &FastMap<Brick, Arc<Grid>>, due: &mut FastSet<Brick>) -> Vec<Lit> {
+    let bricks: Vec<Brick> = due.iter().copied().collect();
+    let lit = in_parts(
+        &bricks,
+        BRICKS,
+        |parts, work| finders.spread(parts, work),
+        |&(level, corner), finder| {
+            let (grid, level) = (&shown[&(level, corner)], level as u32);
+            voxels_of(grid, corner)
+                .all(|site| settling.found_at(level, site))
+                .then(|| voxels::light(grid, corner, |at| finder.on_seen(settling, level, at)))
+        },
+    );
     let mut tiles: FastMap<(usize, TileId, usize), Lit> = FastMap::default();
-    for (level, corner) in ready {
+    for (&(level, corner), light) in bricks.iter().zip(lit) {
+        let Some(light) = light else { continue };
         due.remove(&(level, corner));
         let grid = shown[&(level, corner)].clone();
         let Ok(first) = usize::try_from(grid.brick(corner[0], corner[1], corner[2])) else { continue };
-        let light = voxels::light(&grid, corner, |at| settling.on_seen(level as u32, at).map(|on| (on, settling.glow(level as u32, at))));
         let id = corner.map(|v| v.div_euclid(TILE as i32));
         let key = (level, id, Arc::as_ptr(&grid) as usize);
         tiles.entry(key).or_insert_with(|| Lit { level, id, grid, bricks: Vec::new() }).bricks.push((corner, first, light));

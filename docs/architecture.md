@@ -231,9 +231,9 @@ The light goes to the GPU beside the bricks, two words a site (RGB9E5), in a poo
 Till a brick with voxels is lit, it is not on the GPU, as if no ray had asked for it:
 what is not lit yet shows coarser, lit, never shaded by another light.
 A tile never changes but for its bricks' light, each found once.
-Settled (`--settle`), one thread lights them instead (`native/src/settler.rs`),
+Settled (`--settle`), a thread of its own lights them instead (`native/src/settler.rs`),
 by light kept settled as it changes (light's `Settling`, [light.md](light.md)),
-its sites' lines found on as many threads as the world is made on:
+with as many threads more as the world is made on:
 a brick once each of its voxels' light was found,
 and again as that light changes,
 its tile replaced by one with the new light.

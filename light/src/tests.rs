@@ -431,8 +431,10 @@ fn settled_light_is_the_rounds_light() {
         let mut settling = relax::Settling::new(world, Shared::new(brightness));
         probes.iter().for_each(|&p| settling.ask(0, p));
         settle(&mut settling);
+        let mut finder = settling.finder();
         for &p in &probes {
-            let [rounds, settled] = [light.on_seen(0, p), settling.on_seen(0, p)].map(|l| l.expect("seen").iter().sum::<f32>());
+            let settled = finder.on_seen(&settling, 0, p).map(|(on, _)| on);
+            let [rounds, settled] = [light.on_seen(0, p), settled].map(|l| l.expect("seen").iter().sum::<f32>());
             assert!((settled / rounds - 1.0).abs() < 0.02, "{name}, {p:?}: settled {settled}, by rounds {rounds}");
         }
     }
@@ -456,20 +458,30 @@ fn settled(world: Arc<World>, brightness: Brightness, tolerance: f32) -> relax::
 /** How many times a site's light is found till `settling` settles: its lines found by another Light, as on another thread. */
 fn settle(settling: &mut relax::Settling) -> usize {
     let (before, mut finder) = (settling.found(), settling.finder());
-    let mut find = |mut lines: Vec<relax::Lines>| {
-        lines.iter_mut().for_each(|l| l.find(&mut finder));
-        lines
-    };
-    while settling.settle(usize::MAX, &mut find) > 0 {}
+    while settling.settle(usize::MAX, |parts, work| (0..parts).for_each(|part| work(part, &mut finder))) > 0 {}
     settling.found() - before
 }
 
+/** Settled in parts done in any order, as on threads, light is the same: each part reads only what was found before. */
+#[test]
+fn light_settled_in_parts_in_any_order_is_the_same() {
+    let settled = |order: fn(usize) -> Vec<usize>| {
+        let mut settling = relax::Settling::new(wall(), Shared::new(Brightness { sky: 1.0, sun: 1.0, glow: 0.0 }));
+        grounds().into_iter().for_each(|(level, site)| settling.ask(level, site));
+        let mut finder = settling.finder();
+        while settling.settle(64, |parts, work| order(parts).into_iter().for_each(|part| work(part, &mut finder))) > 0 {}
+        settling
+    };
+    let [forward, backward] = [|n| (0..n).collect(), |n| (0..n).rev().collect()].map(settled);
+    assert_eq!(off(&forward, &backward, &grounds()), 0.0);
+}
+
 /** How far the light on `grounds` is from `a`'s to `b`'s, at most, of the larger: all of it where one sees a ground the other does not. */
-fn off(a: &mut relax::Settling, b: &mut relax::Settling, grounds: &[(u32, [i64; 3])]) -> f32 {
-    let mut most = 0.0f32;
+fn off(a: &relax::Settling, b: &relax::Settling, grounds: &[(u32, [i64; 3])]) -> f32 {
+    let (mut most, mut fa, mut fb) = (0.0f32, a.finder(), b.finder());
     for &(level, site) in grounds {
-        match (a.on_seen(level, site), b.on_seen(level, site)) {
-            (Some(la), Some(lb)) => (0..3).for_each(|c| most = most.max((la[c] - lb[c]).abs() / (la[c].max(lb[c]) + 1e-4))),
+        match (fa.on_seen(a, level, site), fb.on_seen(b, level, site)) {
+            (Some((la, _)), Some((lb, _))) => (0..3).for_each(|c| most = most.max((la[c] - lb[c]).abs() / (la[c].max(lb[c]) + 1e-4))),
             (None, None) => {}
             _ => most = 1.0,
         }
@@ -518,21 +530,21 @@ fn closed(world: &World) -> Vec<([i64; 3], (Held, lattice::Holds))> {
 #[test]
 fn a_change_settles_as_lit_anew() {
     let (day, dusk) = (Brightness { sky: 1.0, sun: 1.0, glow: 0.0 }, Brightness { sky: 0.3, sun: 0.0, glow: 0.0 });
-    let mut before = settled(wall(), day, 1e-3);
+    let before = settled(wall(), day, 1e-3);
     let opened = wall();
     opened.edits.change(door());
-    let mut opened = settled(opened, day, 1e-3);
+    let opened = settled(opened, day, 1e-3);
     let world = wall();
     let mut settling = settled(world.clone(), day, 1e-3);
     let found = edit(&world, &mut settling, door());
-    assert!(off(&mut settling, &mut opened, &grounds()) < 5e-3, "the door cut, off by {}", off(&mut settling, &mut opened, &grounds()));
+    assert!(off(&settling, &opened, &grounds()) < 5e-3, "the door cut, off by {}", off(&settling, &opened, &grounds()));
     assert!(found * 5 < opened.found(), "the door cut, found {found}, lit anew {}", opened.found());
     edit(&world, &mut settling, closed(&world));
-    assert!(off(&mut settling, &mut before, &grounds()) < 5e-3, "the door closed, off by {}", off(&mut settling, &mut before, &grounds()));
+    assert!(off(&settling, &before, &grounds()) < 5e-3, "the door closed, off by {}", off(&settling, &before, &grounds()));
     settling.under(dusk);
     let found = settle(&mut settling);
-    let mut fresh = settled(wall(), dusk, 1e-3);
-    assert!(off(&mut settling, &mut fresh, &grounds()) < 5e-3, "at dusk, off by {}", off(&mut settling, &mut fresh, &grounds()));
+    let fresh = settled(wall(), dusk, 1e-3);
+    assert!(off(&settling, &fresh, &grounds()) < 5e-3, "at dusk, off by {}", off(&settling, &fresh, &grounds()));
     assert!(found < fresh.found(), "at dusk, found {found}, lit anew {}", fresh.found());
 }
 
@@ -558,6 +570,6 @@ fn what_is_let_go_is_as_if_never_asked_for() {
         east.iter().for_each(|&(level, site)| settling.forget(level, site));
         settle(&mut settling);
         assert_eq!(settling.sites(), alone.sites(), "{what}");
-        assert!(off(&mut settling, &mut alone, &west) < 5e-3, "{what}, off by {}", off(&mut settling, &mut alone, &west));
+        assert!(off(&settling, &alone, &west) < 5e-3, "{what}, off by {}", off(&settling, &alone, &west));
     }
 }
