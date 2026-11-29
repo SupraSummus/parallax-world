@@ -622,6 +622,16 @@ Numbers are for the forest at 1280×800, as measured when written.
   The changed sites could be written into the tiles' grids where they are,
   but a tile's buried rock is one brick for all (worldgen's `bury`),
   and what a cut lays bare of it is to be generated: not tried.
+- **A coarse tile is made again for each tile made below it** (`World`'s `halved`),
+  generated again where no halves cover it, and lit again:
+  a complete view of the forest took about twice the workers' time it did before.
+  Waiting for every tile below cost nothing extra,
+  but then almost no tile was made from below:
+  coarse tiles show past the finer level's reach, where only part of it is made.
+  Keeping a coarse tile's generated sites, to put the halves on,
+  would spare generating it again.
+  The settler (`--settle`) is not told a tile was made anew,
+  and keeps its lines through it as they were.
 - **Native's voxels, shaded, read each level as far as lit**,
   now that their pool holds only the bricks asked for:
   twice as far as when it held every brick around the eye,

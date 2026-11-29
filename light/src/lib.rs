@@ -411,8 +411,31 @@ impl Shared {
      * Light made them: so what is drawn and lit is made once.
      */
     pub fn make_tiles(&self, world: &World, level: u32, key: [i64; 3]) -> Vec<([i64; 3], Grid)> {
+        let sites = self.sites(world, level, key, false, || make_sites(world, level, key));
+        parted(sites.get().expect("made"), world, level, key)
+    }
+
+    /**
+     * The sites of tile `key` of `level` of `world` and those made with
+     * it, as the Lights read them: those made, else `make`'s; or, `anew`,
+     * `make`'s in place of those, and the light found at them forgotten,
+     * as a host makes them of what it holds finer (native's world.rs).
+     */
+    pub fn sites(
+        &self,
+        world: &World,
+        level: u32,
+        key: [i64; 3],
+        anew: bool,
+        make: impl FnOnce() -> VoxelGrid,
+    ) -> Arc<OnceLock<VoxelGrid>> {
+        if anew {
+            let tiles: Vec<[i64; 3]> = made_with(world, level, key).collect();
+            drop(self.edited(|l, key| l == level as usize && tiles.contains(&key)));
+        }
         let made = self.made(world, level, key);
-        parted(made.sites.get_or_init(|| make_sites(world, level, key)), world, level, key)
+        made.sites.get_or_init(make);
+        made.sites.clone()
     }
 
     /**

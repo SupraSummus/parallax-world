@@ -503,9 +503,16 @@ fn edit(world: &World, settling: &mut relax::Settling, changes: impl IntoIterato
     settle(settling)
 }
 
-/** A wall 2 sites thick, 32 high, on the ground. */
+/**
+ * A wall 2 sites thick at every level, 32 high, on the ground, its door's
+ * sites edited to what was generated there: the coarser levels over an
+ * edit are made from level 0 (worldgen's tiles.rs), so they are from the
+ * start, and cutting the door changes the door alone.
+ */
 fn wall() -> Arc<World> {
-    Arc::new(world(&[], |x, y, z, s| y < 0 || (0..2 * s).contains(&x) && y < 32 && z.abs() < 96))
+    let wall = world(&[], |x, y, z, s| y < 0 || (0..2 * s).contains(&x) && y < 32 && z.abs() < 96);
+    wall.edits.change(closed(&wall));
+    Arc::new(wall)
 }
 
 /** A door cut through `wall`'s middle, as worldgen's Edits take it. */
@@ -523,9 +530,10 @@ fn closed(world: &World) -> Vec<([i64; 3], (Held, lattice::Holds))> {
 /**
  * Settled again after a change, light is as if lit anew, within a few
  * times the tolerance: a door cut through a wall in the sun, finding
- * about a tenth of what lighting anew does; the door closed again, the
- * light as before it was cut, light taken away as it was added; the sun
- * set, every lit site found again, but less often than lit anew.
+ * less than lighting anew does (the door opens every level, so light from
+ * far changes too); the door closed again, the light as before it was
+ * cut, light taken away as it was added; the sun set, every lit site found
+ * again, but less often than lit anew.
  */
 #[test]
 fn a_change_settles_as_lit_anew() {
@@ -538,7 +546,7 @@ fn a_change_settles_as_lit_anew() {
     let mut settling = settled(world.clone(), day, 1e-3);
     let found = edit(&world, &mut settling, door());
     assert!(off(&settling, &opened, &grounds()) < 5e-3, "the door cut, off by {}", off(&settling, &opened, &grounds()));
-    assert!(found * 5 < opened.found(), "the door cut, found {found}, lit anew {}", opened.found());
+    assert!(found < opened.found(), "the door cut, found {found}, lit anew {}", opened.found());
     edit(&world, &mut settling, closed(&world));
     assert!(off(&settling, &before, &grounds()) < 5e-3, "the door closed, off by {}", off(&settling, &before, &grounds()));
     settling.under(dusk);

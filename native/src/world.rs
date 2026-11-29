@@ -25,6 +25,9 @@
 //! which in a world that is not flat is little of all a ball around the
 //! eye holds. Lit anew (relight), the tiles are kept, their light found again;
 //! kept settled (settler.rs), a tile is replaced as its bricks' light changes.
+//! A coarser tile is made of what the tiles made below it show of it
+//! (worldgen's Halves, kept in Below), where they stand for it, and made
+//! again when more come (`halved`).
 
 #[cfg(test)]
 use std::collections::HashMap;
@@ -37,7 +40,7 @@ pub use lattice::TileId;
 use lattice::{ALPHA, BRICK, BRICK_SITES, Blocks, FastMap, FastSet, Grid, Holds, Tiles, alpha_of, medium};
 use light::{Light, Shared};
 use worldgen::grid::{Box3, Held};
-use worldgen::tiles::{made_with, make_tiles};
+use worldgen::tiles::{Halves, below, halves, made_with, parted, sites_from};
 
 use crate::engine::voxels;
 use crate::settler;
@@ -264,10 +267,10 @@ enum Order {
     /**
      * Make or light `wanted`, most wanted first, in place of what was
      * wanted, but what is under way; into the light if `lit` (Wants's);
-     * free what is `gone`; and forget the light of `level` far from
-     * `camera`, past its `keep`.
+     * free what is `gone`, and forget the halves of tiles `unkept`; and
+     * forget the light of `level` far from `camera`, past its `keep`.
      */
-    Want { wanted: VecDeque<Job>, lit: bool, gone: Vec<Box<dyn Send>>, level: usize, camera: Vec3, keep: f64 },
+    Want { wanted: VecDeque<Job>, lit: bool, gone: Vec<Box<dyn Send>>, unkept: Vec<(usize, TileId)>, level: usize, camera: Vec3, keep: f64 },
     /** Light by this, from now on (World::relight). */
     Relight(Shared),
     /**
@@ -312,6 +315,19 @@ impl Settler {
 }
 
 /**
+ * What the tiles made show of themselves the level up (worldgen's
+ * Halves), by level and id, while the world keeps them: what a coarser
+ * tile is made of where they stand for it, not generated; and how many
+ * were put so far, for a coarser tile made before one was put to be made
+ * again (World's `halved`).
+ */
+#[derive(Default)]
+struct Below {
+    halves: FastMap<(usize, TileId), Arc<Halves>>,
+    put: u64,
+}
+
+/**
  * The workers' alone: the orders, and as they say, the pieces to make or
  * light, most wanted first, those being made or lit, the light, how many
  * times it changed, whether tiles are made into it (`lit`), what to free,
@@ -328,6 +344,8 @@ struct Queue {
     forget: Option<(usize, Vec3, f64)>,
     /** The last edit read (Order::Edited): a tile made from now on is made as of it. */
     edited: u64,
+    /** What the tiles made show the level up, shared with the workers, which lock it alone. */
+    below: Arc<Mutex<Below>>,
 }
 
 impl Queue {
@@ -340,9 +358,11 @@ impl Queue {
                 Err(TryRecvError::Disconnected) => return false,
             };
             match order {
-                Order::Want { mut wanted, lit, mut gone, level, camera, keep } => {
+                Order::Want { mut wanted, lit, mut gone, unkept, level, camera, keep } => {
                     wanted.retain(|job| !self.in_flight.contains(&(job.0, job.1)));
                     self.gone.append(&mut gone);
+                    let mut below = self.below.lock().expect("below");
+                    self.gone.extend(unkept.iter().filter_map(|tile| below.halves.remove(tile)).map(|h| Box::new(h) as Box<dyn Send>));
                     (self.wanted, self.lit, self.forget) = (wanted, lit, Some((level, camera, keep)));
                 }
                 Order::Relight(shared) => {
@@ -361,8 +381,17 @@ impl Queue {
     }
 }
 
-/** A piece done: a tile made, or a brick lit (its light in its tile); and the last edit it was made as of. */
-type Made = (usize, Piece, Option<Arc<Tile>>, u64);
+/** A piece done, of a level: a tile made, or a brick lit (its light in its tile). */
+struct Made {
+    level: usize,
+    piece: Piece,
+    tile: Option<Arc<Tile>>,
+    /** The last edit it was made as of. */
+    edited: u64,
+    /** A tile's: how many halves were put (Below) when it read them, and the count its own were put as. */
+    read: u64,
+    put: Option<u64>,
+}
 
 /**
  * The world's tiles as the thread that draws has them: it orders its
@@ -393,6 +422,10 @@ pub struct World {
     in_flight: FastSet<(usize, Piece)>,
     /** Tiles shown as they were before an edit that meets them, by level and id: the edit, which they are made again as of. */
     stale: FastMap<(usize, TileId), u64>,
+    /** How many halves were put (Below) when each tile shown read them, by level and id. */
+    read: FastMap<(usize, TileId), u64>,
+    /** Tiles shown as made before halves of tiles below them were put, by level and id: how many, which they are made again as of. */
+    halved: FastMap<(usize, TileId), u64>,
     /** Each worker's clock (own_clock), once it runs. */
     #[cfg(target_os = "linux")]
     clocks: Arc<[OnceLock<libc::clockid_t>]>,
@@ -446,14 +479,15 @@ struct Worker {
     world: Arc<worldgen::World>,
     /** Made once there are tiles to light, and again when the light changes. */
     light: Option<(u32, Light)>,
+    below: Arc<Mutex<Below>>,
 }
 
 /** A job taken off the queue, and what the queue said then: its light, how many times that changed, whether it is read, the last edit. */
 type Taken = (Job, Option<Shared>, u32, bool, u64);
 
 impl Worker {
-    fn new(world: Arc<worldgen::World>) -> Worker {
-        Worker { world, light: None }
+    fn new(world: Arc<worldgen::World>, below: Arc<Mutex<Below>>) -> Worker {
+        Worker { world, light: None, below }
     }
 
     /** The most wanted job, if any, now under way, with the tiles made with its own; and the pieces it took. */
@@ -479,20 +513,39 @@ impl Worker {
                     self.light.get_or_insert_with(|| (lighting, Light::new(world.clone(), shared.expect("light to light tiles with"))));
                 // A tile lit anew since (relight) is let go, and this light with it.
                 of.expect("the tile of a brick").lit(level as u32, corner, light);
-                vec![(level, piece, None, edited)]
+                vec![Made { level, piece, tile: None, edited, read: 0, put: None }]
             }
             Piece::Tile(id) => {
-                let key = id.map(i64::from);
-                // Read by light, its sites are the light's: made once.
-                let grids = match shared.filter(|_| lit) {
-                    Some(shared) => shared.make_tiles(&self.world, level as u32, key),
-                    None => make_tiles(&self.world, level as u32, key),
+                let (world, key) = (&self.world, id.map(i64::from));
+                let tiles: Vec<[i64; 3]> = made_with(world, level as u32, key).collect();
+                // What the tiles made below show of these, as kept from now: they are made of that where it stands for them.
+                let read = self.below.lock().expect("below").put;
+                let known = |level: u32, key: [i64; 3]| {
+                    let below = self.below.lock().expect("below");
+                    below.halves.get(&(level as usize, key.map(|v| v as i32))).cloned()
                 };
+                let anew = below(world, level as u32, key).into_iter().any(|k| known(level as u32 - 1, k).is_some());
+                let make = || sites_from(world, level as u32, key, &world.edits.sites(), &known);
+                // Read by light, its sites are the light's: made once, or anew of what is below.
+                let sites = match shared.filter(|_| lit) {
+                    Some(shared) => shared.sites(world, level as u32, key, anew, make),
+                    None => Arc::new(OnceLock::from(make())),
+                };
+                let sites = sites.get().expect("made");
+                let put = (level + 1 < GRID_LEVELS).then(|| {
+                    let halves = Arc::new(halves(world, level as u32, key, sites));
+                    let mut below = self.below.lock().expect("below");
+                    below.put += 1;
+                    for t in &tiles {
+                        below.halves.insert((level, t.map(|v| v as i32)), halves.clone());
+                    }
+                    below.put
+                });
                 let tile = |(key, grid): ([i64; 3], Grid)| {
-                    let id = key.map(|v| v as i32);
-                    (level, Piece::Tile(id), Some(Arc::new(Tile::new(Arc::new(grid)))), edited)
+                    let (piece, tile) = (Piece::Tile(key.map(|v| v as i32)), Some(Arc::new(Tile::new(Arc::new(grid)))));
+                    Made { level, piece, tile, edited, read, put }
                 };
-                grids.into_iter().map(tile).collect()
+                parted(sites, world, level as u32, key).into_iter().map(tile).collect()
             }
         }
     }
@@ -503,13 +556,9 @@ impl Worker {
  * wanted piece at a time; parked when there is none, till the world is gone.
  */
 fn work(worker: &mut Worker, queue: &Mutex<Queue>, send: &Sender<Done>) {
-    let mut done = Vec::new();
     loop {
         let (gone, forget, taken) = {
             let mut q = queue.lock().expect("queue");
-            for piece in done.drain(..) {
-                q.in_flight.remove(&piece);
-            }
             if !q.read() {
                 return;
             }
@@ -526,10 +575,16 @@ fn work(worker: &mut Worker, queue: &Mutex<Queue>, send: &Sender<Done>) {
         };
         // Taken, then done: so the thread that draws knows of each piece under way till it is done.
         _ = send.send(Done::Took(took.clone()));
-        for made in worker.make(taken) {
+        let made = worker.make(taken);
+        // Under way no more before it is told done: asked for again once told, it is not taken for under way still.
+        let mut q = queue.lock().expect("queue");
+        for piece in &took {
+            q.in_flight.remove(piece);
+        }
+        drop(q);
+        for made in made {
             _ = send.send(Done::Made(made));
         }
-        done = took;
     }
 }
 
@@ -556,11 +611,13 @@ impl World {
                 gone: Vec::new(),
                 forget: None,
                 edited: 0,
+                below: Arc::default(),
             };
+            let below = queue.below.clone();
             let queue = Arc::new(Mutex::new(queue));
             (0..threads)
                 .map(|i| {
-                    let (world, queue, send) = (world.clone(), queue.clone(), send.clone());
+                    let (world, queue, send, below) = (world.clone(), queue.clone(), send.clone(), below.clone());
                     #[cfg(target_os = "linux")]
                     let clocks = clocks.clone();
                     move || {
@@ -569,7 +626,7 @@ impl World {
                         clocks[i].set(own_clock()).expect("a clock once");
                         #[cfg(not(target_os = "linux"))]
                         let _ = i;
-                        work(&mut Worker::new(world), &queue, &send)
+                        work(&mut Worker::new(world, below), &queue, &send)
                     }
                 })
                 .collect()
@@ -589,6 +646,8 @@ impl World {
             wanted: FastSet::default(),
             in_flight: FastSet::default(),
             stale: FastMap::default(),
+            read: FastMap::default(),
+            halved: FastMap::default(),
             #[cfg(target_os = "linux")]
             clocks,
         }
@@ -704,9 +763,10 @@ impl World {
         self.wanted.len() + self.in_flight.len() + settling
     }
 
-    /** Whether it lacks a tile `wants` asks for, or shows one as it was before an edit. */
+    /** Whether it lacks a tile `wants` asks for, or shows one as it was before an edit, or before what is below it was made. */
     pub fn lacks(&self, wants: &Wants) -> bool {
         !self.stale.is_empty()
+            || !self.halved.is_empty()
             || wants.asked.iter().any(|&(level, piece)| matches!(piece, Piece::Tile(id) if self.levels[level].tiles.get(id).is_none()))
     }
 
@@ -774,7 +834,7 @@ impl World {
                     }
                 }
                 Done::Made(piece) => {
-                    self.in_flight.remove(&(piece.0, piece.1));
+                    self.in_flight.remove(&(piece.level, piece.piece));
                     made.push(piece);
                 }
                 Done::Settled(told) => changed |= self.settled(told),
@@ -782,23 +842,44 @@ impl World {
         }
         let far = |level: usize, id: TileId| far(level, camera, keep(level), id);
         let mut gone: Vec<Box<dyn Send>> = Vec::new();
-        for (level, piece, tile, edited) in made {
+        let mut unkept: Vec<(usize, TileId)> = Vec::new();
+        for Made { level, piece, tile, edited, read, put } in made {
             let (Piece::Tile(id), Some(tile)) = (piece, tile) else { continue };
             // Made with one asked for, a tile may be far, or here already: that one is kept, with its light; but
-            // one shown as it was before an edit gives way to one made as of it, and one made before it is made again.
-            let replaces = match self.stale.get(&(level, id)) {
-                Some(&edit) if edited >= edit => {
-                    self.stale.remove(&(level, id));
-                    true
-                }
-                Some(_) => false,
-                None => self.levels[level].tiles.get(id).is_none(),
+            // one shown as it was before an edit gives way to one made as of it, and one made before it is made again;
+            // and one made before halves below it were put, to one made after, as soon as it is no older.
+            let (stale, halved) = (self.stale.get(&(level, id)).copied(), self.halved.get(&(level, id)).copied());
+            let replaces = match (stale, halved) {
+                (Some(edit), _) if edited < edit => false,
+                (None, None) => self.levels[level].tiles.get(id).is_none(),
+                _ => true,
             };
             if far(level, id) || !replaces {
                 gone.push(Box::new(tile));
-            } else {
-                gone.extend(Arc::make_mut(&mut self.levels[level]).insert(id, tile).map(|was| Box::new(was) as Box<dyn Send>));
-                changed = true;
+                // Its halves put meanwhile go with it, if it is not shown.
+                if put.is_some() && self.levels[level].tiles.get(id).is_none() {
+                    unkept.push((level, id));
+                }
+                continue;
+            }
+            if stale.is_some() {
+                self.stale.remove(&(level, id));
+            }
+            if halved.is_some_and(|halves| read >= halves) {
+                self.halved.remove(&(level, id));
+            }
+            self.read.insert((level, id), read);
+            gone.extend(Arc::make_mut(&mut self.levels[level]).insert(id, tile).map(|was| Box::new(was) as Box<dyn Send>));
+            changed = true;
+            // The coarser tiles over it shown as made before its halves were put are made again.
+            if let Some(put) = put.filter(|_| level + 1 < GRID_LEVELS) {
+                let over = made_with(&self.world, level as u32 + 1, id.map(|v| i64::from(v.div_euclid(2))));
+                for o in over.map(|o| (level + 1, o.map(|v| v as i32))) {
+                    if self.levels[o.0].tiles.get(o.1).is_some() && self.read.get(&o).is_none_or(|&read| read < put) {
+                        let halves = self.halved.entry(o).or_insert(put);
+                        *halves = (*halves).max(put);
+                    }
+                }
             }
         }
         let level = self.sweeping;
@@ -807,6 +888,9 @@ impl World {
         if !dropped.is_empty() {
             for &id in &dropped {
                 self.stale.remove(&(level, id));
+                self.halved.remove(&(level, id));
+                self.read.remove(&(level, id));
+                unkept.push((level, id));
             }
             if let Some(settler) = &mut self.settler {
                 settler.pending.retain(|&(l, corner)| l != level || !dropped.contains(&corner.map(|v| v.div_euclid(TILE as i32))));
@@ -857,9 +941,28 @@ impl World {
         {
             settler.send(settler::Order::Bricks(settle));
         }
+        // Tiles shown as made before halves below them were put last, as they show what they are, if not all of it;
+        // and once no tile below is to be made, so that each is made again once for all of them.
+        let waits = |level: usize, id: TileId| {
+            let eight = (0..8).map(move |k: i32| (level - 1, [0, 1, 2].map(|a| 2 * id[a] + (k >> a & 1))));
+            eight.into_iter().any(|(l, child)| {
+                let piece = (l, Piece::Tile(child));
+                listed.contains(&piece)
+                    || self.in_flight.contains(&piece)
+                    || self.stale.contains_key(&(l, child))
+                    || self.halved.contains_key(&(l, child))
+            })
+        };
+        let halved: Vec<(usize, TileId)> = self.halved.keys().copied().filter(|&(level, id)| !waits(level, id)).collect();
+        for (level, id) in halved {
+            let piece = (level, Piece::Tile(id));
+            if !self.in_flight.contains(&piece) && listed.insert(piece) {
+                list.push_back((level, piece.1, None));
+            }
+        }
         // One taken and done since what was done was read above may be asked for and made again: the second is dropped.
         self.wanted = listed;
-        self.orders.send(Order::Want { wanted: list, lit: lit != Lit::Not, gone, level, camera, keep: keep(level) });
+        self.orders.send(Order::Want { wanted: list, lit: lit != Lit::Not, gone, unkept, level, camera, keep: keep(level) });
         changed
     }
 
@@ -919,7 +1022,8 @@ pub fn tiles_about(world: &worldgen::World, level: u32, centre: [i32; 3], reach:
     let mut tiles = HashMap::new();
     for id in within([centre.map(|v| tile(v - reach)), centre.map(|v| tile(v + reach - 1))]) {
         if !tiles.contains_key(&id) {
-            let made = make_tiles(world, level, id.map(i64::from)).into_iter().map(|(key, grid)| (key.map(|v| v as i32), grid));
+            let made =
+                worldgen::tiles::make_tiles(world, level, id.map(i64::from)).into_iter().map(|(key, grid)| (key.map(|v| v as i32), grid));
             tiles.extend(made.map(|(id, grid)| (id, Arc::new(Tile::new(Arc::new(grid))))));
         }
     }
@@ -1012,24 +1116,61 @@ mod tests {
         }
     }
 
+    /**
+     * Posts a site thick, at every other x and z: level 1, generated, reads
+     * its sites at even ones, so is whole; made where level 0 is made, it
+     * shows what level 0 does, half along the ground, lit or not.
+     */
     #[test]
-    fn a_site_taken_out_is_gone_from_the_tiles_of_every_level_that_reads_it() {
+    fn a_coarser_tile_shows_what_the_tiles_made_under_it_do() {
+        use light::Brightness;
+        use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
+        let posts = || {
+            let kinds =
+                vec![KindDef { name: "posts", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false }];
+            let posts =
+                Field::at("posts", 0.0, Op::Fill, |x, y, z| (y < 0 && x.rem_euclid(2) == 0 && z.rem_euclid(2) == 0).then_some((0, None)));
+            let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(posts)] };
+            worldgen::World { generator, spawn: [0; 3], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() }
+        };
+        let site = [3, -3, 3];
+        let generated = worldgen::tiles::make_sites(&posts(), 1, [0; 3]).alpha(site[0] as i64, site[1] as i64, site[2] as i64);
+        assert_eq!(generated, ALPHA, "whole as generated");
+        let day = Brightness { sky: 1.0, sun: 1.0, glow: 0.0 };
+        for (shared, lit) in [(None, Lit::Not), (Some(Shared::new(day)), Lit::Bricks)] {
+            let mut world = World::new(posts(), shared, 2);
+            made(&mut world, lit);
+            let alpha = alpha_of(world.level(1).grids.at(site[0], site[1], site[2]).expect("made"));
+            assert!((ALPHA / 2 - 1..=ALPHA / 2 + 1).contains(&alpha), "{lit:?}: half, as level 0 shows it: {alpha}");
+        }
+    }
+
+    /**
+     * A pit taken out of the ground, a cube of level 2, is gone from the
+     * tiles of every level; a site taken out beside it, from level 0
+     * only, as the rows through the site of level 1 holding it are each
+     * stopped whole still.
+     */
+    #[test]
+    fn a_pit_taken_out_is_gone_from_the_tiles_of_every_level() {
         use light::Brightness;
         let day = Brightness { sky: 1.0, sun: 1.0, glow: 0.0 };
         for (shared, lit) in [(None, Lit::Not), (Some(Shared::new(day)), Lit::Bricks)] {
             let mut world = World::new(ground(), shared, 2);
             made(&mut world, lit);
             let at = |world: &World, level: usize, [x, y, z]: [i32; 3]| world.level(level).grids.at(x, y, z).expect("made");
-            // Level 1 reads its sites at even ones, level 2 at 4p + 1: [5, -3, 5] for [1, -1, 1].
-            let (site, at_2) = ([5, -3, 5], [1, -1, 1]);
-            assert!(at(&world, 0, site) != 0 && at(&world, 2, at_2) != 0, "ground");
-            assert!(world.take_out([site.map(i64::from)]));
+            let pit: Vec<[i64; 3]> = (0..64).map(|k| [4 + k % 4, -4 + k / 16, 4 + k / 4 % 4]).collect();
+            let site = [9, -2, 9];
+            assert!(at(&world, 0, site) != 0 && at(&world, 2, [1, -1, 1]) != 0, "ground");
+            assert!(world.take_out(pit.iter().copied().chain([site.map(i64::from)])));
             assert!(!world.take_out([site.map(i64::from)]), "taken out already");
             made(&mut world, lit);
-            assert_eq!(at(&world, 0, site), 0, "{lit:?}: cut at level 0");
-            assert!(at(&world, 1, [2, -2, 2]) != 0 && at(&world, 1, [3, -2, 3]) != 0, "{lit:?}: level 1 reads it for none");
-            assert_eq!(at(&world, 2, at_2), 0, "{lit:?}: cut at level 2");
-            assert!(at(&world, 0, [5, -3, 6]) != 0, "{lit:?}: its neighbour kept");
+            assert_eq!(at(&world, 0, [5, -3, 5]), 0, "{lit:?}: the pit at level 0");
+            assert_eq!(at(&world, 1, [2, -2, 3]), 0, "{lit:?}: the pit at level 1");
+            assert_eq!(at(&world, 2, [1, -1, 1]), 0, "{lit:?}: the pit at level 2");
+            assert_eq!(at(&world, 0, site), 0, "{lit:?}: the site at level 0");
+            assert!(at(&world, 1, [4, -1, 4]) != 0, "{lit:?}: the site's at level 1 stops its rows still");
+            assert!(at(&world, 0, [9, -2, 10]) != 0, "{lit:?}: its neighbour kept");
         }
     }
 

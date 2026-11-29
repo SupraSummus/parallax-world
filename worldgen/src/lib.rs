@@ -7,6 +7,7 @@
 
 pub mod build;
 pub mod checks;
+pub mod coarser;
 pub mod cost;
 pub mod curve;
 pub mod edits;

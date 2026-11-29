@@ -146,8 +146,10 @@ Linear, as a coarse site averages finer ones;
 with no sky behind, as over any sky
 it differs by no more than its colour and how much it stops do.
 A cell's rays run along the rows of the finer level's sites,
-each crossing of a finer site filled in part counted as `CROSSING` (3/2):
-through a row's middles a ray crosses fewer sites, by longer chords, than one at any offset.
+each crossed whole (`seen_through` in `worldgen/src/coarser.rs`):
+what a coarser site is made of where the finer level is known
+(an edit, or a host's tiles; architecture.md, section 1),
+so a site made so keeps the contract one level up.
 At its own level a cell is one site, which each of its rays crosses whole.
 A site holds what it looks like, not what it is made of:
 how much of a ray it stops, what that shows and what it glows,

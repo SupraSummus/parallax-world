@@ -554,6 +554,17 @@ impl VoxelGrid {
         }
     }
 
+    /** Whether any brick that holds sites meets box `b`. */
+    pub fn stores_any(&self, b: &Box3) -> bool {
+        let b = b.intersect(&self.clip());
+        if (0..3).any(|a| b.min[a] >= b.max[a]) {
+            return false;
+        }
+        let [lo, hi] = [b.min, b.max.map(|v| v - 1)].map(|p| [0, 1, 2].map(|a| (p[a] - self.min[a]) >> 3));
+        (lo[2]..=hi[2])
+            .any(|k| (lo[1]..=hi[1]).any(|j| (lo[0]..=hi[0]).any(|i| self.bricks[((k * self.by + j) * self.bx + i) as usize] >= 0)))
+    }
+
     /** What the voxel at (x, y, z) looks like to hosts through face `kind` (of lattice's VOXEL_FACES); 0 if none, outside the box or not a site. */
     pub fn face(&self, x: i64, y: i64, z: i64, kind: usize) -> Look {
         match self.slot(x, y, z) {
@@ -957,6 +968,17 @@ impl Site {
         let (medium, of) = self.medium;
         ((pieces, colour.map(u32::from)), (medium.map(|a| rest(a as u32) as u8), of.map(|c| rest(c as u32) as u32)))
     }
+}
+
+/** How light entering a site that holds `held` by face `kind` sees it, as VoxelGrid's `light` has it of a site of its own. */
+pub fn lit_through(held: &Held, kind: usize) -> (Stops<u8>, Stops<[u8; 3]>, [u32; 3]) {
+    let (site, views, glows) = (Site { pieces: held.0, medium: held.1 }, held.4, held.5);
+    let (pieces, glow) = match views {
+        Some(views) => (views.get(kind), glows.map_or([0; 3], |g| g[kind])),
+        None => (site.pieces, held.3),
+    };
+    let (pieces, medium) = site.with_medium(pieces);
+    (pieces, medium, glow)
 }
 
 /** Of what a medium stops of each channel, the least: its alpha, to what takes one. */
