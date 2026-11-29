@@ -1,5 +1,5 @@
 use super::*;
-use lattice::HOLDS_ALL;
+use lattice::{GRID_LEVELS, HOLDS_ALL};
 
 /** Ground under y = 0; two posts of wood half a metre square and 6 m high, 5 m apart; leaves about the first's top. */
 fn grove() -> worldgen::World {
@@ -132,8 +132,8 @@ fn leaves_carried_onto_what_bears_are_crushed_and_leave_it_whole() {
 /**
  * A tree of the forest, notched 0.75 m over its foot on the side it
  * leans to, then cut through under the notch, falls towards it, its
- * leaves with it. Cut flat through, its weight over its stump, it would
- * stand on it, as a tree does.
+ * leaves with it, at every level: none left where it stood. Cut flat
+ * through, its weight over its stump, it would stand on it, as a tree does.
  */
 #[test]
 fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
@@ -185,6 +185,18 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     assert!(top(&came) < top(&left), "lower than it stood: {found}");
     let mean = |sites: &[[i64; 3]]| sites.iter().map(lean).sum::<f64>() / sites.len() as f64;
     assert!(mean(&came) > mean(&left) + 8.0, "towards the notch: {} to {}; {found}", mean(&left), mean(&came));
+    // Every level draws nothing where level 0 holds nothing now: no leaves left in the air where it stood.
+    let mut drawn = View::new(&world, &world.edits.sites(), 0);
+    let mut tiles: FastMap<(u32, [i64; 3]), VoxelGrid> = FastMap::default();
+    for level in 1..GRID_LEVELS as u32 {
+        drawn.set_level(level);
+        let coarse: FastSet<[i64; 3]> = changed.keys().map(|z| z.map(|v| v >> level)).collect();
+        for p in coarse.into_iter().filter(|&p| drawn.kind(p) == Kind::Empty) {
+            let key = p.map(|v| v.div_euclid(TILE));
+            let tile = tiles.entry((level, key)).or_insert_with(|| sites_as(&world, level, key, &world.edits.sites()));
+            assert_eq!(kind(&tile.held(p[0], p[1], p[2])), Kind::Empty, "level {level}, site {p:?}: {found}");
+        }
+    }
 }
 
 /**

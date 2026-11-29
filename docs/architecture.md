@@ -75,9 +75,18 @@ A tile never changes once made; it may be replaced.
 A world's edits (`worldgen/src/edits.rs`) are what its level-0 sites hold
 since it was generated: nothing where something was cut, matter where it fell,
 and across which faces that holds on ([mechanics.md](mechanics.md)).
-A coarser site holds what the level-0 site it is read at holds,
-and every level's sites are made with the edits in (`make_sites`),
-for what draws them and what lights them alike.
+A coarser level is what the finer one shows of it wherever the finer is known,
+as rays see a cube's eight (`worldgen/src/coarser.rs`),
+and generated only where it is not (`sites_from` in `tiles.rs`).
+The finer is known where a host made its tiles,
+and where they hold an edit: then they are made so too, down to level 0.
+Each tile made leaves what it shows the level up (`Halves`).
+So what draws and what lights read the same sites, edits in (`make_sites`).
+A host's coarser tile made before the tiles below it is made again once they are,
+after the tiles an engine asks for (`World`'s `halved`).
+Lit, its sites are those the light reads (light's `Shared::sites`),
+so what is lit is what is drawn: how much a coarse site stops and glows
+comes from the finer, how light goes from site to site is as it was.
 An edit has the tiles it meets made again, at every level,
 shown as they were till they are, then replaced
 (`World::change` in `native/src/world.rs`);

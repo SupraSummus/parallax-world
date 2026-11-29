@@ -61,6 +61,7 @@ worldgen/                    # The world-generation engine, no direction up in i
 │   ├── build.rs             # Short forms to write worlds with
 │   ├── grid.rs              # Voxel storage in bricks, each site's look
 │   ├── edits.rs             # What a world's sites hold since it was generated, at every level
+│   ├── coarser.rs           # A coarser site from the eight finer in it, as rays see them
 │   ├── noise.rs             # Integer hashes, fixed point (Fx), noise; seeds by name (Scope)
 │   ├── units.rs             # Metres per lattice unit
 │   ├── sites.rs             # The sites a layer reads for: their spacing
