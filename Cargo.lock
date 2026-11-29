@@ -1870,21 +1870,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "particles"
-version = "0.0.0"
-dependencies = [
- "bytemuck",
- "clap",
- "egui",
- "egui-wgpu",
- "egui-winit",
- "pollster",
- "wgpu",
- "winit",
- "worldgen",
-]
-
-[[package]]
 name = "peniko"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
