@@ -272,6 +272,10 @@ writing down the see-through voxels it crosses,
 then the voxel that stops it and the light that voxel is drawn under;
 the window finds their looks in their tiles.
 
+Where the wind sways matter (`native/src/sway.rs`),
+rays go through it as it rests, each as far out the other way
+([sway.md](sway.md), "Drawn").
+
 ## 3. The flat engine (`bake/`, `native/src/engine/chunks/`)
 
 The flat engine draws cells of the octree,

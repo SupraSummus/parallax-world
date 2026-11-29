@@ -27,9 +27,9 @@ use crate::threads::Post;
 use crate::world::World;
 
 /** What bears is all of one material: the worlds give none. */
-const MATTER: Material = WOOD;
+pub const MATTER: Material = WOOD;
 /** How heavy loose matter is, kg/m³: leaves, not wood. */
-const LIGHT: f64 = 60.0;
+pub const LIGHT: f64 = 60.0;
 /** How far across from a cut matter is woken, each way, and how far over it, lattice units. */
 const REGION: i64 = m(10.0);
 const ABOVE: i64 = m(30.0);
@@ -658,4 +658,4 @@ impl Mechanics {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

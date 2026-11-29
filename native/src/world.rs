@@ -401,6 +401,8 @@ struct Made {
 pub struct World {
     /** Per level, the tiles made so far, as engines read them. */
     levels: Vec<Arc<Level>>,
+    /** How far out of its rest matter about the camera is, if any sways (sway.rs): engines that can draw it there. */
+    pub swayed: Option<Arc<crate::sway::Swayed>>,
     /** The level whose far tiles the next update drops: one each, in turn. */
     sweeping: usize,
     pub heights: Heights,
@@ -633,6 +635,7 @@ impl World {
         });
         World {
             levels: (0..GRID_LEVELS).map(|_| Arc::new(Level::new([]))).collect(),
+            swayed: None,
             sweeping: 0,
             heights,
             threads,

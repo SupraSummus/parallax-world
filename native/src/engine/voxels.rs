@@ -58,6 +58,7 @@ use lattice::light::{rgb9e5, srgb_to_linear};
 use super::{Engine, Frame, Look, Painter, Picture};
 use crate::eye::{self, Adapted, BINS};
 use crate::gpu::Easel;
+use crate::sway::{SIDE, Swayed};
 use crate::threads::Post;
 use crate::view::{Vec3, focal_length, view_basis};
 use crate::world::{Level, Lit, Piece, TILE, Tile, TileId, Wants, World};
@@ -306,7 +307,7 @@ impl Engine for Voxels {
         self.shown = (levels.clone(), look.camera);
         let (asked, painted) = (self.asked.0.clone(), self.busy.clone());
         Frame {
-            picture: Box::new(Scene { levels, look: *look, asked, busy: painted }),
+            picture: Box::new(Scene { levels, look: *look, asked, busy: painted, swayed: world.swayed.clone() }),
             wants: Wants { reach, lit, asked: self.pieces.clone() },
             busy: busy || !same,
             stats: format!("{tiles} tiles"),
@@ -318,12 +319,13 @@ impl Engine for Voxels {
     }
 }
 
-/** What to draw: each level's tiles, as `look` sees them; where to tell what rays ask for, and whether frames to come are busy. */
+/** What to draw: each level's tiles, as `look` sees them, their matter as far out of its rest as `swayed` has it; where to tell what rays ask for, and whether frames to come are busy. */
 struct Scene {
     levels: Vec<Arc<Level>>,
     look: Look,
     asked: Sender<Asked>,
     busy: Arc<AtomicBool>,
+    swayed: Option<Arc<Swayed>>,
 }
 
 impl Picture for Scene {
@@ -363,10 +365,12 @@ struct Globals {
     apart: f32,
     /** The pixel whose ray to probe (Probe), negative if none. */
     pointer: [f32; 2],
+    /** The least corner of the cube whose matter sways, and one over its side, 0 if nothing sways. */
+    sway: [f32; 4],
 }
 
 impl Globals {
-    fn of(look: &Look, pixels: [u32; 2], marks: [f32; 2]) -> Globals {
+    fn of(look: &Look, pixels: [u32; 2], marks: [f32; 2], swayed: Option<&Swayed>) -> Globals {
         let [width, height] = pixels.map(f64::from);
         let focal = focal_length(look.fov, width, height);
         let column = |v: Vec3| [v[0] as f32, v[1] as f32, v[2] as f32, 0.0];
@@ -393,6 +397,10 @@ impl Globals {
             pointer: look
                 .pointer
                 .map_or([-1.0; 2], |p| std::array::from_fn(|d| (p[d] * f64::from(pixels[d])).floor().min(f64::from(pixels[d] - 1)) as f32)),
+            sway: swayed.map_or([0.0; 4], |s| {
+                let [x, y, z] = s.corner.map(|v| v as f32);
+                [x, y, z, 1.0 / (s.cell * SIDE as i64) as f32]
+            }),
         }
     }
 }
@@ -1439,6 +1447,10 @@ pub struct Marcher {
     /** What the eye adapted to, as the meter last read back says. */
     adapted: Adapted,
     reading: Reading,
+    /** How far out of its rest matter is (voxels.wgsl's `swayed`), and what the texture holds: the scene's, as last drawn. */
+    swaying: wgpu::Texture,
+    swayed: Option<Arc<Swayed>>,
+    between: wgpu::Sampler,
     layouts: [wgpu::BindGroupLayout; 3],
     pipelines: [wgpu::RenderPipeline; 3],
     probing: wgpu::ComputePipeline,
@@ -1530,6 +1542,15 @@ impl Marcher {
             entry(9, uint),
             entry(11, write),
             entry(12, write),
+            entry(
+                13,
+                wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D3,
+                    multisampled: false,
+                },
+            ),
+            entry(14, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
         ];
         let samples = [&all[..8], &all[10..]].concat();
         let shown = [entry(10, texture(wgpu::TextureSampleType::Float { filterable: false }))];
@@ -1584,6 +1605,21 @@ impl Marcher {
             compilation_options: Default::default(),
             cache: None,
         });
+        let swaying = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("swayed"),
+            size: wgpu::Extent3d { width: SIDE as u32, height: SIDE as u32, depth_or_array_layers: SIDE as u32 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D3,
+            format: wgpu::TextureFormat::Rgba16Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let between = device.create_sampler(&wgpu::SamplerDescriptor {
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
         let windows = Windows::new(pool as usize, lit);
         let (shapes, held, radius) = (std::array::from_fn(|l| windows.windows[l].shape()), [0, pool as usize], windows.radius);
         let (keeper, reading, heard) = (Keeper::new(windows), Reading::Idle, None);
@@ -1594,6 +1630,9 @@ impl Marcher {
             probed: None,
             adapted: Adapted::default(),
             reading,
+            swaying,
+            swayed: None,
+            between,
             layouts,
             pipelines,
             probing,
@@ -1655,7 +1694,22 @@ impl Marcher {
         }
         queue.write_buffer(&self.buffers[1], 0, bytemuck::cast_slice(&levels));
         self.adapted.adapt(still);
-        queue.write_buffer(&self.buffers[0], 0, bytemuck::bytes_of(&Globals::of(look, pixels, self.adapted.marks())));
+        if let Some(swayed) = scene.swayed.as_ref().filter(|s| !self.swayed.as_ref().is_some_and(|held| Arc::ptr_eq(held, s))) {
+            let texels: Vec<[u16; 4]> = swayed.out.iter().map(|&[x, y, z]| [half(x), half(y), half(z), 0]).collect();
+            let side = SIDE as u32;
+            queue.write_texture(
+                self.swaying.as_image_copy(),
+                bytemuck::cast_slice(&texels),
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 8), rows_per_image: Some(side) },
+                wgpu::Extent3d { width: side, height: side, depth_or_array_layers: side },
+            );
+        }
+        self.swayed = scene.swayed.clone();
+        queue.write_buffer(
+            &self.buffers[0],
+            0,
+            bytemuck::bytes_of(&Globals::of(look, pixels, self.adapted.marks(), scene.swayed.as_deref())),
+        );
         let eye = look.camera.map(|v| v as f32);
         queue.write_buffer(&self.buffers[4], 0, bytemuck::cast_slice(&[eye[0], eye[1], eye[2], 0.0]));
         let apart = apart(look, pixels);
@@ -1768,6 +1822,9 @@ impl Marcher {
         for (k, buffer) in self.buffers[8..].iter().enumerate() {
             entries.push(wgpu::BindGroupEntry { binding: 11 + k as u32, resource: buffer.as_entire_binding() });
         }
+        let swayed = self.swaying.create_view(&Default::default());
+        entries.push(wgpu::BindGroupEntry { binding: 13, resource: wgpu::BindingResource::TextureView(&swayed) });
+        entries.push(wgpu::BindGroupEntry { binding: 14, resource: wgpu::BindingResource::Sampler(&self.between) });
         let shown = [wgpu::BindGroupEntry { binding: 10, resource: wgpu::BindingResource::TextureView(&picture_view) }];
         let group = |layout, entries: &[wgpu::BindGroupEntry]| {
             device.create_bind_group(&wgpu::BindGroupDescriptor { label: None, layout, entries })
@@ -1776,6 +1833,17 @@ impl Marcher {
         let groups = [group(&self.layouts[0], &sampling), group(&self.layouts[1], &entries), group(&self.layouts[2], &shown)];
         Targets { pixels, apart, samples, picture, groups }
     }
+}
+
+/** `v` as a half float, rounded down: what is as small as matter sways, well within its range. */
+fn half(v: f32) -> u16 {
+    let bits = v.to_bits();
+    let (sign, exponent, mantissa) = ((bits >> 16) & 0x8000, ((bits >> 23) & 0xff) as i32 - 112, (bits >> 13) & 0x3ff);
+    (match exponent {
+        ..=0 => sign,
+        31.. => sign | 0x7bff,
+        e => sign | (e as u32) << 10 | mantissa,
+    }) as u16
 }
 
 /**

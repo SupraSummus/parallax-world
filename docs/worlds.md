@@ -58,6 +58,10 @@ the same options the native frontend takes on its command line.
 the lighting, walking, the flying speed,
 and where each frame's time went.
 
+**Wind** (`--wind`, or the panel; the voxels engine) –
+what stands about the camera sways in it, in gusts:
+trunks lean, crowns more than their feet ([sway.md](sway.md)).
+
 **The voxel under the pointer** (I, or the panel; the voxels engine) –
 what the ray through the pointer meets, told beside it:
 the voxel that stops it, where, how far, its look and the light on it;

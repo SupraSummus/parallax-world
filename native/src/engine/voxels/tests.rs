@@ -518,7 +518,7 @@ fn the_shader_is_valid_and_lays_out_what_this_file_writes() {
     wgsl::assert_layout!(
         &module,
         "Globals",
-        Globals { resolution, extent, fog, sky_fog, lit, exposure, sky_top, horizon, view, white, apart, pointer }
+        Globals { resolution, extent, fog, sky_fog, lit, exposure, sky_top, horizon, view, white, apart, pointer, sway }
     );
     wgsl::assert_layout!(&module, "Level", GpuLevel { min, offset, corner, reach, low, filled, high });
     wgsl::assert_layout!(&module, "Told", Told { metered, probe });

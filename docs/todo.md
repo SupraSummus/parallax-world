@@ -849,6 +849,40 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **A cell partly full bends as a full one** of its stiffness ([mechanics.md](mechanics.md)).
   Its bending from where in its cube what bears lies would make levels agree.
 
+## Sway
+
+- **It has not been seen moving**: only in pictures of a view (`pnpm shot --wind`).
+  Whether it looks like wind, and what `SPEED` and the gusts should be,
+  is for a window to show.
+- **In the world it has one level**, a cube about the camera (`native/src/sway.rs`):
+  past its faces trees stand still.
+  Cubes of as many cells of each coarser level, one about another
+  as the voxels' windows are, would sway the far forest for as much again each;
+  a finer one's faces would then move as the coarser has them.
+- **A step in the forest takes most of a frame**, on its thread
+  (slower, it takes longer steps),
+  on one thread: a level's cells, by colour, could share the cores.
+  The forest's floor, loose and deep, is most of its cells.
+- **What stays at rest in the world is a rule of thumb**: what bears amid what bears.
+- **Wind is given, not a field** (`gusts`): a tree behind a house sways as one before it.
+  A flow through the sites that hold nothing, coarse as air is smooth,
+  would be sheltered by what it meets.
+- **Leaves deep in a crown catch the wind as its rim does**, at a coarser level:
+  a cell's faces are open by what is open in it.
+- **What is cut or falls sways as it stood**, till the camera moves on:
+  the field is of the world as it was when its cube was made.
+- **Matter a site or more out of its rest may be cut off by a ray**
+  that comes to it across cells holding nothing, where it is taken to rest.
+- **Only the voxels engine draws it**, and light sees matter at rest.
+- **Nothing wakes.** Strained past what it bears,
+  matter is to let go and be mechanics' to move:
+  one threshold, alike at every level, not another mechanism.
+- **It is linear**: a willow in a storm turns, and here it would shear.
+- A world's sites of a level are read three times over
+  (`View` in `native/src/mechanics.rs`, `kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
+  one reader would do.
+- Water by the same rule: the height of its surface, its volume kept.
+
 ## Ideas
 
 - Mechanics at several levels at once (`mechanics/`):
