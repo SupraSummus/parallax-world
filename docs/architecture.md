@@ -132,8 +132,15 @@ short of slots, all shrink, every level read less far,
 and with room to spare they grow back.
 The pool is bounded; what does not fit shows coarser, sooner.
 Tiles never change once made (an edit replaces them), and are packed for the GPU where they are made,
-so a brick is uploaded once (its light again as that settles: below),
+so a brick is uploaded once (again as an edit changes it, its light as that settles: below),
 and bricks of a tile holding the same sites (its buried rock) share a slot.
+A tile replaced, the same tile made again or lit anew,
+is taken at once by every window holding it (`Window::renew`),
+and each brick of it shows what it did till it can show what it is now:
+the pool knows what each slot shows (`Pool::shows`),
+so a brick alike stays in its slot, and one that changed is placed again.
+Nothing shows coarser meanwhile,
+and what mechanics moves shows at every level as soon as its tiles are made (and lit).
 A brick is unknown, not empty, till its tile is made,
 and, with voxels, till a ray asks for it (and, lit, it is lit: below):
 rays take the next coarser level there,
@@ -238,8 +245,10 @@ a brick once each of its voxels' light was found,
 and again as that light changes,
 its tile replaced by one with the new light.
 The engine keeps such a tile's bricks where they are,
-uploading only the light that changed into the slots they hold (`Held::relit`):
+uploading only the light that changed into the slots they hold:
 nothing shows coarser while light settles.
+A brick whose light is to find again (an edit near it)
+shows as it was till it is lit, and is asked for as rays ask (`dim` in `voxels.rs`).
 Another light (the sliders) settles where it is: no tile is lit anew.
 
 Lit, the voxels show light as an eye adapting to it would (`native/src/eye.rs`):

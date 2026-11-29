@@ -614,14 +614,14 @@ Numbers are for the forest at 1280×800, as measured when written.
   (lit and turning, an eighth fewer bricks asked for a frame; shaded, none),
   for many times the tiles: not kept.
   The light takes twice the bricks' memory, so the pool holds a third as many.
-- **Native's voxels show tiles beside a cut coarser for a moment**, lit:
-  an edit leaves their light to find again (`World::change`),
-  so the engine lets their bricks go till rays ask for them again.
-  Settled, the old light could stay on the GPU till the settler sends the new
-  (`Held::relit`, as light settling does);
-  unsettled, nothing would light those bricks again, as no ray asks for them.
-  And `AGAIN` (settler.rs) was chosen when every brick lit sent its tile's bricks
-  to the GPU again; only its light goes now, so it may be shorter: not measured.
+- **`AGAIN` (settler.rs) may be shorter**: it was chosen when every brick lit
+  sent its tile's bricks to the GPU again; only its light goes now: not measured.
+- **Native's voxels show what moves late by as long as its tiles take to make**:
+  each change mechanics tells makes the tiles it meets again, whole, at every level
+  (`World::change`), though the engine then uploads only the bricks that changed.
+  The changed sites could be written into the tiles' grids where they are,
+  but a tile's buried rock is one brick for all (worldgen's `bury`),
+  and what a cut lays bare of it is to be generated: not tried.
 - **Native's voxels, shaded, read each level as far as lit**,
   now that their pool holds only the bricks asked for:
   twice as far as when it held every brick around the eye,
