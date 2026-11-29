@@ -870,18 +870,21 @@ Numbers are for the forest at 1280×800, as measured when written.
   the finer near the cut or the eye, the coarser beyond,
   a coarser cell taking its parts' stiffness, as the solver's levels already do.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
-- Mechanics by local rules (`local/`, [mechanics.md](mechanics.md)) in place of `mechanics/`,
-  once it is fast enough: it has nothing written back, locking or co-rotated,
-  but its rounds are as short as sound takes to cross a cell.
-  On threads it is still tens of times slower.
-  Its time is the springs' arithmetic, and a round a fifth longer is unstable,
-  so what is left is fewer rounds, or cheaper ones, each rule kept local:
-  implicit steps relaxed round by round over the levels, as light is settled,
-  so that what spans more than a few cells is carried by the levels, not by sound;
-  a coarser level, sixteen times less work a level up;
-  a compute shader, a cell reading only its neighbours, as the threads do.
-  Its contacts too: cubes across faces, held by a spring till they slip,
-  would stand a face on a face, and hold it without creeping
+- Mechanics by local rules (`local/`, [mechanics.md](mechanics.md)) in place of `mechanics/`.
+  It passes the same tests about as fast, with nothing written back, locking or co-rotated.
+  Before it takes that place it is to be seen, a tree cut in the window:
+  nothing cuts headless, so `pnpm shot` cannot show a fall.
+  Then `Cell`, `Lattice` and `Material`, still `mechanics/`'s, move to it.
+- `local/` faster.
+  What a step's rounds read is made anew each step (`frame_of`),
+  about a third of a post's time,
+  though it changes only as matter hops, breaks or meets.
+  Each level's round goes over all cells, to weigh their groups.
+  A group is rigid, so bending settles slowly:
+  groups that bend, or a level's groups moved in turns, by colour, not all at once.
+  A compute shader, a cell reading only its neighbours and its groups.
+- `local/`'s contacts as cubes across faces, held by a spring till they slip:
+  a face would stand on a face
   ([mechanics.md](mechanics.md), "By local rules").
   Then every spring would sit on a face, and what falls asleep could keep
   each spring's strain instead of where its matter lies (`still`):
