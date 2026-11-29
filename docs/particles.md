@@ -13,7 +13,9 @@ cargo run --release -p particles
 cargo run --release -p particles -- --world forest --shot out.png --fell --seconds 6 --shots 4
 ```
 
-Controls and options are in `particles/src/main.rs`.
+Its options are in `particles/src/main.rs`.
+The window is like native's, and its panel lists the keys
+(`particles/src/window.rs`).
 
 ## The model
 
