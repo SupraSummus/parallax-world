@@ -16,6 +16,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that moves, bends and breaks, at a level of detail | Touching `mechanics/` or `native/src/mechanics.rs` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
+| [docs/particles.md](docs/particles.md) | Particles, an experiment: a world of particles alone, its tree of matter, its generators, the valley | Touching `particles/` |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
 
 Each concept has one home:
@@ -131,6 +132,18 @@ statics/                     # Statics, an experiment (docs/statics.md): what st
 ├── src/                     # Faces and beams (model.rs) on the octree 2^l·Z³ (lattice.rs);
 │                            # a level measured from the one below (gather.rs); the forces (bodies.rs)
 └── examples/statics.rs      # The experiments
+particles/src/               # Particles, an experiment (docs/particles.md): a world of particles alone
+├── lib.rs                   # Particles in fixed point, bonds; waking binds them as their pieces say
+├── sim.rs                   # XPBD, Jacobi's gathered, on threads; contacts; sleep; chops and pushes
+├── sim/coarse.rs            # Groups of particles moved together, coarse to fine: a multigrid for stiffness
+├── lod.rs                   # The tree of matter: pieces split near the eye, weighed, merged far; pinned once changed
+├── generator.rs             # Pieces: what a generator says, an estimate
+├── ground.rs, thing.rs      # Layers from a plan, the ground and water; things on lattices of their own, squares holding them
+├── noise.rs                 # Hashes and noise
+├── forest.rs                # Trees; the forest world
+├── valley.rs, buildings.rs  # The valley: its plan; houses, a church, a bridge, haystacks, boulders
+├── main.rs                  # A walk in it, in a window or headless
+└── render.rs, render.wgsl   # Particles as their boxes
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)
 ├── main.rs                  # The camera, the panel, the command line
