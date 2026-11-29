@@ -1,8 +1,8 @@
 //! The world of particles: places exact far away; the contract its
 //! generators keep (a node is what its way down makes it, its parts weigh
 //! what it does, as its generator estimated near enough); a post that
-//! stands and falls once cut, a tree woken that stands, and falls the same
-//! on any number of threads.
+//! stands and falls once cut, a tree woken that stands and wakes whole
+//! again, and falls the same on any number of threads.
 
 use std::sync::Arc;
 
@@ -194,6 +194,9 @@ fn a_tree_woken_stands_as_it_was_generated() {
     assert!(moved(Material::Wood) < 0.05, "its trunk stands: {:.3} m", moved(Material::Wood));
     assert!(moved(Material::Leaves) < 1.0, "its leaves hang: {:.3} m", moved(Material::Leaves));
     assert_eq!(world.awake.len(), 1, "and it sleeps again");
+    // Woken again, its hanging leaves too: one asleep would be fixed, holding it up.
+    world.wake(wood as u32);
+    assert_eq!(world.awake.len(), 1 + after.len(), "all of it wakes again");
 }
 
 #[test]

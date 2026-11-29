@@ -11,7 +11,7 @@
 
 mod coarse;
 
-use crate::{FINEST, Material, NONE, Pos, ROOT, World, delta, moved, size};
+use crate::{FINEST, Material, NONE, Pos, ROOT, World, delta, moved, outside, size};
 
 const GRAVITY: f32 = 9.81;
 /** How much the air holds a particle back, kg/(m² s): by how wide it is, for how heavy. */
@@ -26,9 +26,10 @@ const DROWSE: f32 = 1.0;
 const MARGIN: f32 = 0.1;
 /** How fast moving matter wakes what it strikes, m/s. */
 const STRIKES: f32 = 1.0;
-/** How far the walker reaches, how much a chop takes away, m. */
+/** How far the walker reaches, m. */
 pub const REACH: f32 = 6.0;
-const CHOP: f32 = 0.2;
+/** How near where a chop strikes the boxes it takes away come, m. */
+const CHOP: f32 = 0.1;
 
 fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -441,8 +442,9 @@ impl World {
 
     /**
      * A chop where the walker looks from `eye` along `dir`: the finest
-     * matter within CHOP of where it strikes taken away, and what it
-     * strikes woken, with what holds to it: what holds it up may no longer.
+     * matter within CHOP of where it strikes taken away, what it strikes
+     * too; and what it strikes woken, with what holds to it: what holds it
+     * up may no longer.
      * Whether it struck.
      */
     pub fn chop(&mut self, eye: Pos, dir: [f32; 3]) -> bool {
@@ -456,7 +458,7 @@ impl World {
         let mut take = |q: u32, world: &World| {
             let p = world.particle(q);
             let d = delta(p.pos, at);
-            if q != world.player && world.whole(q) && p.material != Material::Rock && dot(d, d) < CHOP * CHOP {
+            if q != world.player && world.whole(q) && p.material != Material::Rock && outside(d, p.half) < CHOP {
                 taken.push(q);
             }
         };
