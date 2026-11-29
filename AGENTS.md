@@ -143,6 +143,7 @@ particles/src/               # Particles, an experiment (docs/particles.md): a w
 ├── forest.rs                # Trees; the forest world
 ├── valley.rs, buildings.rs  # The valley: its plan; houses, a church, a bridge, haystacks, boulders
 ├── main.rs                  # A walk in it, in a window or headless
+├── window.rs                # The window, like native's: a panel, the picture beside it
 └── render.rs, render.wgsl   # Particles as their boxes
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)

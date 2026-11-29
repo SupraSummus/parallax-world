@@ -27,11 +27,12 @@ struct ViewUniform {
 const SKY: [f32; 3] = [0.42, 0.58, 0.82];
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/** Where the eye is and which way it looks. */
+/** Where the eye is, which way it looks, and how wide: radians the picture's longer side spans. */
 pub struct Eye {
     pub at: Pos,
     pub yaw: f32,
     pub pitch: f32,
+    pub fov: f32,
 }
 
 impl Eye {
@@ -42,6 +43,22 @@ impl Eye {
         let right = [cy, 0.0, -sy];
         let up = [-sy * sp, cp, -cy * sp];
         [right, up, forward]
+    }
+
+    /** Focal lengths across and up, for a picture `aspect` wide to high. */
+    fn lens(&self, aspect: f32) -> [f32; 2] {
+        let f = aspect.max(1.0) / (self.fov / 2.0).tan();
+        [f / aspect, f]
+    }
+
+    /** The way through a point of a picture `aspect` wide to high, as shares of its sides from the top left. */
+    pub fn ray(&self, at: [f32; 2], aspect: f32) -> [f32; 3] {
+        let [right, up, forward] = self.basis();
+        let [fx, fy] = self.lens(aspect);
+        let (a, b) = ((2.0 * at[0] - 1.0) / fx, (1.0 - 2.0 * at[1]) / fy);
+        let d: [f32; 3] = std::array::from_fn(|i| forward[i] + right[i] * a + up[i] * b);
+        let l = d.iter().map(|v| v * v).sum::<f32>().sqrt();
+        d.map(|v| v / l)
     }
 }
 
@@ -57,6 +74,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
+    /** For targets of `format`, drawn into seen as sRGB. */
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Renderer {
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("particles"),
@@ -106,7 +124,7 @@ impl Renderer {
                 module: &shader,
                 entry_point: Some("fragment"),
                 compilation_options: Default::default(),
-                targets: &[Some(format.into())],
+                targets: &[Some(format.add_srgb_suffix().into())],
             }),
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleList, ..Default::default() },
             depth_stencil: Some(wgpu::DepthStencilState {
@@ -134,18 +152,10 @@ impl Renderer {
         })
     }
 
-    /** Draws `world` as `eye` sees it into `target`, of `pixels`. */
-    pub fn draw(
-        &mut self,
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        target: &wgpu::TextureView,
-        pixels: [u32; 2],
-        world: &World,
-        eye: &Eye,
-    ) {
+    /** Draws `world` as `eye` sees it into `target`, within `area` of it (left, top, width, height), the rest the sky. */
+    pub fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, target: &wgpu::Texture, area: [u32; 4], world: &World, eye: &Eye) {
         let [right, up, forward] = eye.basis();
-        let mut instances: Vec<Instance> = Vec::with_capacity(world.count() + 1);
+        let mut instances: Vec<Instance> = Vec::with_capacity(world.count());
         for (i, p) in world.particles.iter().enumerate() {
             let Some(p) = p else { continue };
             if i as u32 == world.player {
@@ -162,17 +172,13 @@ impl Renderer {
             let c = |v: u8| (v as f32 * k).min(255.0) as u32;
             instances.push(Instance { at, half: p.half, color: c(r) | c(g) << 8 | c(b) << 16 | 255 << 24 });
         }
-        // The cross hairs: a speck before the eye.
-        let speck = 0.4;
-        instances.push(Instance { at: forward.map(|f| f * speck), half: [0.0012; 3], color: 0xffff_ffff });
         self.drawn = instances.len();
         if instances.len() > self.capacity {
             self.capacity = instances.len().next_power_of_two();
             self.instances = Renderer::buffer(device, self.capacity);
         }
         queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&instances));
-        let focal = 1.0 / (35f32.to_radians()).tan();
-        let aspect = pixels[0] as f32 / pixels[1] as f32;
+        let [fx, fy] = eye.lens(area[2] as f32 / area[3] as f32);
         let sun = {
             let s = [0.45f32, 0.8, 0.35];
             let l = (s[0] * s[0] + s[1] * s[1] + s[2] * s[2]).sqrt();
@@ -184,10 +190,11 @@ impl Renderer {
             up: w(up),
             forward: w(forward),
             sun: w(sun),
-            lens: [focal / aspect, focal, FINEST as f32 / 20.0, 0.0012],
+            lens: [fx, fy, FINEST as f32 / 20.0, 0.0012],
             sky: w(SKY),
         };
         queue.write_buffer(&self.uniform, 0, bytemuck::bytes_of(&uniform));
+        let pixels = [target.width(), target.height()];
         if self.depth.as_ref().is_none_or(|(_, size)| *size != pixels) {
             let texture = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
@@ -202,13 +209,15 @@ impl Renderer {
             self.depth = Some((texture.create_view(&Default::default()), pixels));
         }
         let depth = &self.depth.as_ref().expect("depth").0;
+        let view =
+            target.create_view(&wgpu::TextureViewDescriptor { format: Some(target.format().add_srgb_suffix()), ..Default::default() });
         let mut encoder = device.create_command_encoder(&Default::default());
         {
             let sky = wgpu::Color { r: SKY[0] as f64, g: SKY[1] as f64, b: SKY[2] as f64, a: 1.0 };
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: None,
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
+                    view: &view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(sky), store: wgpu::StoreOp::Store },
@@ -222,6 +231,7 @@ impl Renderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
+            pass.set_viewport(area[0] as f32, area[1] as f32, area[2] as f32, area[3] as f32, 0.0, 1.0);
             pass.set_pipeline(&self.pipeline);
             pass.set_bind_group(0, &self.bind, &[]);
             pass.set_vertex_buffer(0, self.instances.slice(..));

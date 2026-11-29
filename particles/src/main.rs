@@ -1,25 +1,16 @@
 //! A walk in a world of particles (docs/particles.md): the valley or the
 //! forest, split around the eye, drawn as boxes; trees and houses to
-//! chop and push over.
-//!
-//! In a window: click to take the mouse, Esc to let it go; W/A/S/D to
-//! walk, Shift to run, Space to jump; F to fly (Space and C up and down);
-//! the left button chops, the right pushes. Headless (`--shot`): a picture
-//! after `--seconds`, a tree felled before if `--fell`.
+//! chop and push over. In a window like native's (window.rs, its panel
+//! lists the keys), or headless (`--shot`): a picture after `--seconds`,
+//! a tree felled before if `--fell`.
 
-use std::collections::HashSet;
-use std::sync::Arc;
 use std::time::Instant;
 
 use clap::Parser;
 use particles::{FINEST, World, fixed, forest, metres, moved, valley};
-use winit::application::ApplicationHandler;
-use winit::event::{DeviceEvent, ElementState, MouseButton, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
-use winit::keyboard::{KeyCode, PhysicalKey};
-use winit::window::{CursorGrabMode, Window, WindowId};
 
 mod render;
+mod window;
 use render::{Eye, Renderer};
 
 #[derive(Parser)]
@@ -40,6 +31,9 @@ struct Args {
     /** Which way it looks, yaw,pitch in degrees. */
     #[arg(long, allow_hyphen_values = true, default_value = "0,-10")]
     look: String,
+    /** The field of view, in degrees: what the picture's longer side spans. */
+    #[arg(long, default_value_t = 90.0)]
+    fov: f32,
     /** Headless: how long the world runs before the shot. */
     #[arg(long, default_value_t = 0.0)]
     seconds: f32,
@@ -55,6 +49,8 @@ const DT: f32 = 1.0 / 60.0;
 const SUBSTEPS: usize = 10;
 /** Splits and merges a frame. */
 const BUDGET: usize = 6000;
+/** Metres a second the walker walks at. */
+const WALK: f32 = 4.0;
 /** How high the eye is over the walker's centre, m. */
 const EYE: f64 = 1.3;
 
@@ -65,9 +61,12 @@ fn pair<T: std::str::FromStr>(s: &str) -> Vec<T> {
 /** The world and the walker in it. */
 struct Game {
     world: World,
+    /** Degrees, as the options and the panel say them; Eye's are radians. */
     yaw: f32,
     pitch: f32,
-    keys: HashSet<KeyCode>,
+    fov: f32,
+    /** Metres a second the walker flies at. */
+    speed: f32,
     /** Where the eye is, if not over the walker. */
     camera: Option<[f64; 3]>,
     /** The forest's, to find its trees by. */
@@ -75,6 +74,8 @@ struct Game {
     /** Where the eye was when the world was last split all around it. */
     refined: Option<[f64; 3]>,
     stats: Stats,
+    /** What the stats said last. */
+    told: String,
 }
 
 #[derive(Default)]
@@ -106,13 +107,15 @@ impl Game {
         });
         let mut game = Game {
             world,
-            yaw: look[0].to_radians(),
-            pitch: look[1].to_radians(),
-            keys: HashSet::new(),
+            yaw: look[0],
+            pitch: look[1],
+            fov: args.fov,
+            speed: 15.0,
             camera,
             forest,
             refined: None,
             stats: Stats::default(),
+            told: String::new(),
         };
         let start = Instant::now();
         while game.world.refine(game.eye_metres(), usize::MAX) > 0 {}
@@ -128,34 +131,26 @@ impl Game {
     }
 
     fn eye(&self) -> Eye {
-        Eye { at: fixed(self.eye_metres()), yaw: self.yaw, pitch: self.pitch }
+        let [yaw, pitch, fov] = [self.yaw, self.pitch, self.fov].map(f32::to_radians);
+        Eye { at: fixed(self.eye_metres()), yaw, pitch, fov }
     }
 
-    fn forward(&self) -> [f32; 3] {
-        self.eye().basis()[2]
-    }
-
-    /** The walker goes as the keys say, the world a step on, split anew around the eye. */
-    fn update(&mut self) {
-        let held = |k| self.keys.contains(&k);
-        let axis = |a, b| if held(a) { 1.0 } else { 0.0 } - if held(b) { 1.0 } else { 0.0 };
-        let (forward, right) = (axis(KeyCode::KeyW, KeyCode::KeyS), axis(KeyCode::KeyD, KeyCode::KeyA));
-        let (sy, cy) = (self.yaw.sin(), self.yaw.cos());
+    /**
+     * The walker goes as keys held say, each -1 to 1: forward, right, up
+     * (walking, up jumps); the world a step on, split anew around the eye.
+     */
+    fn update(&mut self, [forward, right, up]: [f32; 3]) {
+        let (sy, cy) = self.yaw.to_radians().sin_cos();
         let flying = self.world.flying;
-        let speed = match (flying, held(KeyCode::ShiftLeft)) {
-            (true, false) => 15.0,
-            (true, true) => 60.0,
-            (false, false) => 4.0,
-            (false, true) => 9.0,
-        };
+        let speed = if flying { self.speed } else { WALK };
         let grounded = self.world.grounded;
         let player = self.world.player;
         let p = self.world.particle_mut(player);
         p.vel[0] = (sy * forward + cy * right) * speed;
         p.vel[2] = (cy * forward - sy * right) * speed;
         if flying {
-            p.vel[1] = axis(KeyCode::Space, KeyCode::KeyC) * speed;
-        } else if grounded && held(KeyCode::Space) {
+            p.vel[1] = up * speed;
+        } else if grounded && up > 0.0 {
             p.vel[1] = 5.0;
         }
         let start = Instant::now();
@@ -173,7 +168,8 @@ impl Game {
         self.stats.refine += stepped.elapsed().as_secs_f64();
     }
 
-    fn report(&mut self) -> Option<String> {
+    /** The stats over the last second, once it is over. */
+    fn report(&mut self) -> Option<&str> {
         self.stats.frames += 1;
         let since = *self.stats.since.get_or_insert_with(Instant::now);
         let seconds = since.elapsed().as_secs_f64();
@@ -183,7 +179,7 @@ impl Game {
         let n = self.stats.frames as f64;
         let per = |t: f64| t / n * 1000.0;
         let s = &self.stats;
-        let line = format!(
+        self.told = format!(
             "{:.0} fps, step {:.1} ms, detail {:.1} ms, draw {:.1} ms; {} particles, {} awake, {} bonds{}",
             n / seconds,
             per(s.step),
@@ -195,7 +191,7 @@ impl Game {
             if self.world.flying { ", flying" } else { "" },
         );
         self.stats = Stats { since: Some(Instant::now()), ..Stats::default() };
-        Some(line)
+        Some(&self.told)
     }
 
     /**
@@ -231,8 +227,8 @@ impl Game {
         if self.camera.is_none() {
             let back = [-side[0] as f64 * 14.0 - dir[0] as f64 * 4.0, 0.0, -side[2] as f64 * 14.0 - dir[2] as f64 * 4.0];
             self.camera = Some([x + back[0], y + 3.0, z + back[2]]);
-            self.yaw = (-back[0]).atan2(-back[2]) as f32;
-            self.pitch = 0.05;
+            self.yaw = (-back[0]).atan2(-back[2]).to_degrees() as f32;
+            self.pitch = 3.0;
         }
     }
 }
@@ -261,20 +257,19 @@ fn headless(args: &Args, path: &str) {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     });
-    let view = texture.create_view(&Default::default());
     let frames = (args.seconds / DT).round() as usize;
     let shots = args.shots.max(1);
     let mut frame = 0;
     for shot in 0..shots {
         let until = if shots == 1 { frames } else { frames * shot / (shots - 1) };
         while frame < until {
-            game.update();
+            game.update([0.0; 3]);
             frame += 1;
             if let Some(line) = game.report() {
                 eprintln!("{line}");
             }
         }
-        renderer.draw(&device, &queue, &view, pixels, &game.world, &game.eye());
+        renderer.draw(&device, &queue, &texture, [0, 0, pixels[0], pixels[1]], &game.world, &game.eye());
         let row = (pixels[0] * 4).div_ceil(256) * 256;
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -296,154 +291,10 @@ fn headless(args: &Args, path: &str) {
     }
 }
 
-/** A window's GPU. */
-struct Gpu {
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
-    config: wgpu::SurfaceConfiguration,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
-    renderer: Renderer,
-}
-
-struct App {
-    game: Game,
-    gpu: Option<Gpu>,
-    grabbed: bool,
-}
-
-impl App {
-    fn grab(&mut self, grab: bool) {
-        let Some(gpu) = &self.gpu else { return };
-        if grab {
-            let locked = gpu.window.set_cursor_grab(CursorGrabMode::Locked);
-            if locked.is_err() {
-                let _ = gpu.window.set_cursor_grab(CursorGrabMode::Confined);
-            }
-        } else {
-            let _ = gpu.window.set_cursor_grab(CursorGrabMode::None);
-        }
-        gpu.window.set_cursor_visible(!grab);
-        self.grabbed = grab;
-    }
-
-    fn redraw(&mut self) {
-        self.game.update();
-        let Some(gpu) = &mut self.gpu else { return };
-        let texture = match gpu.surface.get_current_texture() {
-            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
-            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                gpu.surface.configure(&gpu.device, &gpu.config);
-                return;
-            }
-            _ => return,
-        };
-        let start = Instant::now();
-        let view = texture.texture.create_view(&Default::default());
-        let pixels = [gpu.config.width, gpu.config.height];
-        gpu.renderer.draw(&gpu.device, &gpu.queue, &view, pixels, &self.game.world, &self.game.eye());
-        gpu.window.pre_present_notify();
-        gpu.queue.present(texture);
-        self.game.stats.draw += start.elapsed().as_secs_f64();
-        if let Some(line) = self.game.report() {
-            gpu.window.set_title(&format!("Particles: {line}"));
-        }
-    }
-}
-
-impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.gpu.is_some() {
-            return;
-        }
-        let attributes = Window::default_attributes().with_title("Particles").with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0));
-        let window = Arc::new(event_loop.create_window(attributes).expect("a window"));
-        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let surface = instance.create_surface(window.clone()).expect("a surface");
-        let options = wgpu::RequestAdapterOptions { compatible_surface: Some(&surface), ..Default::default() };
-        let adapter = pollster::block_on(instance.request_adapter(&options)).expect("an adapter");
-        let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).expect("a device");
-        let size = window.inner_size();
-        let caps = surface.get_capabilities(&adapter);
-        let format = caps.formats.iter().copied().find(|f| f.is_srgb()).unwrap_or(caps.formats[0]);
-        let config = wgpu::SurfaceConfiguration {
-            format,
-            present_mode: wgpu::PresentMode::AutoVsync,
-            ..surface.get_default_config(&adapter, size.width.max(1), size.height.max(1)).expect("a surface config")
-        };
-        surface.configure(&device, &config);
-        let renderer = Renderer::new(&device, format);
-        self.gpu = Some(Gpu { window, surface, config, device, queue, renderer });
-    }
-
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _: WindowId, event: WindowEvent) {
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(gpu) = &mut self.gpu
-                    && size.width > 0
-                    && size.height > 0
-                {
-                    (gpu.config.width, gpu.config.height) = (size.width, size.height);
-                    gpu.surface.configure(&gpu.device, &gpu.config);
-                }
-            }
-            WindowEvent::RedrawRequested => self.redraw(),
-            WindowEvent::Focused(false) => {
-                self.game.keys.clear();
-                self.grab(false);
-            }
-            WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(code) = event.physical_key else { return };
-                if event.state == ElementState::Pressed {
-                    match code {
-                        KeyCode::Escape => self.grab(false),
-                        KeyCode::KeyF if !event.repeat => self.game.world.flying ^= true,
-                        _ => {}
-                    }
-                    self.game.keys.insert(code);
-                } else {
-                    self.game.keys.remove(&code);
-                }
-            }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button, .. } => {
-                if !self.grabbed {
-                    return self.grab(true);
-                }
-                let (eye, dir) = (self.game.eye().at, self.game.forward());
-                match button {
-                    MouseButton::Left => _ = self.game.world.chop(eye, dir),
-                    MouseButton::Right => _ = self.game.world.push(eye, dir, 4.0),
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn device_event(&mut self, _: &ActiveEventLoop, _: winit::event::DeviceId, event: DeviceEvent) {
-        if let DeviceEvent::MouseMotion { delta } = event
-            && self.grabbed
-        {
-            self.game.yaw += delta.0 as f32 * 0.0025;
-            self.game.pitch = (self.game.pitch - delta.1 as f32 * 0.0025).clamp(-1.55, 1.55);
-        }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        event_loop.set_control_flow(ControlFlow::Poll);
-        if let Some(gpu) = &self.gpu {
-            gpu.window.request_redraw();
-        }
-    }
-}
-
 fn main() {
     let args = Args::parse();
     if let Some(path) = &args.shot {
         return headless(&args, path);
     }
-    let game = Game::new(&args);
-    let event_loop = EventLoop::new().expect("an event loop");
-    event_loop.run_app(&mut App { game, gpu: None, grabbed: false }).expect("the event loop");
+    window::run(Game::new(&args));
 }

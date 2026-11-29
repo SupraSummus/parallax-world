@@ -845,6 +845,8 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **Groups are made anew each step** (`particles/src/sim/coarse.rs`),
   though while matter settles they hardly change;
   kept while no bond breaks and nothing moves far, a step would cost less.
+- **The world goes 1/60 s a frame** (`DT` in `particles/src/main.rs`),
+  however long the frame took: on a slow GPU all of it slows down.
 
 ## Ideas
 
