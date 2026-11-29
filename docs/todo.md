@@ -870,11 +870,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   the finer near the cut or the eye, the coarser beyond,
   a coarser cell taking its parts' stiffness, as the solver's levels already do.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
-- Mechanics by local rules (`local/`, [mechanics.md](mechanics.md)) in place of `mechanics/`.
-  It passes the same tests about as fast, with nothing written back, locking or co-rotated.
-  Before it takes that place it is to be seen, a tree cut in the window:
+- Mechanics by local rules (`local/`, [mechanics.md](mechanics.md)) drives native in place of `mechanics/`.
+  It is yet to be seen, a tree cut in the window:
   nothing cuts headless, so `pnpm shot` cannot show a fall.
-  Then `Cell`, `Lattice` and `Material`, still `mechanics/`'s, move to it.
+  Then `Cell`, `Lattice` and `Material`, still `mechanics/`'s, move to it,
+  and `mechanics/` goes.
 - `local/` faster.
   What a step's rounds read is made anew each step (`frame_of`),
   about a third of a post's time,
