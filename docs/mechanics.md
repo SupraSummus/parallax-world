@@ -137,45 +137,62 @@ not each step: mechanics asks the world only of sites not awake.
 ## By local rules
 
 `local/` has this model's interface (`native/src/mechanics.rs` takes it by changing one import),
-and is to take its place once it is fast enough.
-In it, a cell's matter moves by rules that read it and its neighbours only.
-Its tests take minutes, so pnpm leaves them out (`cargo test --release -p local`).
-Of `native/src/mechanics.rs`'s tests it fails that of two cuts in a row;
-that of a tree of the forest is too slow to run on it.
+and is to take its place ([todo.md](todo.md), "Ideas").
+In it nothing is solved over all cells at once:
+matter moves by rules that read a cell, its neighbours and its groups.
+It passes this model's tests and `native/src/mechanics.rs`'s,
+about as fast as this model, a tree of the forest somewhat slower.
 
 Every site holding matter is a cell: a rigid cube,
 where its matter lies and how it is turned its own.
 A cell asleep is as heavy as the world and holds still where its matter lies,
 so falling asleep and waking change nothing its neighbours feel.
-Between two cells is a spring.
+Between two cells is a spring, acting half way between them.
 Two that hold on across a face are bonded by a beam through it, a cell long,
 its section as large as the share of the face that holds on,
 anchored in each cell's own frame:
 so a line of cells bends as beam theory has it, a block as its material,
 and what turns as a whole strains nothing.
-Two that do not hold on push apart as balls a cell across, with friction,
-no faster than `PUSH_APART`: contacts are not elastic.
-A contact acts where the balls meet, half way between the cells, as a bond does,
-so what slides on something is turned by it.
-Every spring is damped alike and has a strength:
-past it, a bond breaks and a contact gives, as what crushes does.
+It is damped as this model is, and breaks past its strength.
+Two that do not hold on push apart as balls a cell across,
+and hold against sliding as far as friction lets them.
 
-What it gets wrong comes from those contacts and that damping.
-A flat face stands on the tops of its balls:
-a nudge slides it half a cell into the hollows between them,
-a third of a cell lower, tilted where what it stands on is no wider.
-Friction only drags against sliding, so what is pushed creeps.
-Damped as a cell's swing is, what is many cells long rings for seconds.
-So a post dropped onto its stump bounces and comes to rest leaning,
-and, written back so, falls when the next cut wakes it.
+A step is implicit, as this model's:
+its end is where the springs, as the cells are then, leave nothing unbalanced.
+The cells are grouped as the octree has them:
+at each level, those of one cube that bonds join,
+till a group is all that is joined.
+First each group, coarse to fine, carries its cells as one rigid body, exactly:
+each cell carried along a line of its own,
+what turns would be strained by its turn squared, each step.
+Then the end is found in rounds of two phases, on threads:
+each spring works out what it does from its cells as they would be,
+then each group of one level moves, as a rigid body, by what is unbalanced on it.
+A round for each level, coarse to fine,
+so what spans many cells is moved by a group as large, not a cell a round;
+and again while much is unbalanced, lest a bond break by what is unsettled.
+Most steps go over the levels once.
 
-A step is explicit, in rounds of two phases, on threads (`local/src/crew.rs`):
-each spring works out what it does from its cells as they are,
-then each cell moves by its springs.
+One rule keeps the rounds from fighting:
+a group takes no spring softer than it is over its move.
+Were springs straight lines, it would stop short of where it balances, never past it,
+and what the rounds leave unsettled would move as if heavier, never faster.
+So a spring between two groups is twice as stiff to each,
+as the other moves in the same round;
+and a contact apart that the move would close holds, as stiff as it is once closed.
 The motion is the same on any number of threads.
-Explicit, a round carries a push only a cell, at the speed of sound,
-so it is as short as sound takes to cross a cell, microseconds in wood:
-on four cores, a post cut through takes 45 times as long as with this model
-([todo.md](todo.md), "Ideas").
-Positional steps (XPBD), each spring put right in turn, take long steps,
-but a beam out of a wall sagged a hundred times too far.
+
+What it gets wrong:
+a flat face stands on the tops of the balls its contacts are,
+and a nudge slides it into the hollows between them;
+a group is rigid, so what is long and thin bends only where groups meet,
+settles in more rounds than what is stout, and sways as if heavier;
+and what spins is carried round whole, so it does not pull on itself.
+
+Tried before, and not kept.
+Explicit steps, each spring pushing its cells for a round:
+a round carries a push only a cell, at the speed of sound,
+so it is microseconds long in wood,
+and a post cut through took tens of times as long.
+Positional steps (XPBD), each spring put right in turn:
+a beam out of a wall sagged a hundred times too far.

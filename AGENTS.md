@@ -126,7 +126,8 @@ mechanics/src/               # Mechanics on the voxels (docs/mechanics.md), driv
 ├── solve.rs                 # Conjugate gradients, V-cycles over the octree
 └── tests.rs                 # Posts dropped, toppling, holding on or not; beams out of a wall, spinning
 local/src/                   # Mechanics by local rules, to take mechanics/'s place (docs/mechanics.md, "By local rules")
-├── lib.rs                   # Cells as rigid cubes, beams across the faces they hold on across; explicit steps
+├── lib.rs                   # Cells as rigid cubes, beams across the faces they hold on across; implicit steps,
+│                            # found in rounds over the octree's groups, each moved as a rigid body
 ├── crew.rs                  # Threads that work a step's rounds together, a barrier between phases
 └── tests.rs                 # mechanics/'s tests, on it; the same on one thread and on several
 statics/                     # Statics, an experiment (docs/statics.md): what stands

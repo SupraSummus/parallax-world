@@ -122,10 +122,11 @@ fn a_post_over_the_edge_of_another_stands_if_they_hold_on_and_topples_off_if_not
 
 /**
  * A beam spinning in the air, end over end, stays as long as it is and
- * whole: each end of a bond is fixed in its cell's own frame.
+ * whole, and spins as fast: each end of a bond is fixed in its cell's own
+ * frame, and what turns is carried round whole.
  */
 #[test]
-fn a_beam_spinning_in_the_air_keeps_its_length() {
+fn a_beam_spinning_in_the_air_keeps_its_length_and_its_spin() {
     let nothing = |_: [i64; 3]| false;
     let (mut world, mut matter) = wake(block([0, 0, 0], [16, 1, 1]), &nothing, 0);
     let middle = matter.body.iter().fold([0.0; 3], |m, b| add(m, scale(b.x, 1.0 / matter.body.len() as f64)));
@@ -143,6 +144,8 @@ fn a_beam_spinning_in_the_air_keeps_its_length() {
     assert_eq!(matter.broke, 0, "whole");
     let after = length(&matter);
     assert!((after / before - 1.0).abs() < 1e-4, "as long: {before} m, then {after} m");
+    let slowest = matter.body.iter().map(|b| b.w[2] / spin[2]).fold(1.0, f64::min);
+    assert!(slowest > 0.99, "as fast: its slowest cell turns {slowest} as fast");
 }
 
 /**
