@@ -80,7 +80,7 @@ jobs:
 
       # Only Cargo, which the runner has.
       - name: Test the worlds' contract, but the valley's
-        run: cargo test --release -p worlds -p cheese --test checks keeps_the_contract:: -- --skip keeps_the_contract::valley
+        run: cargo test -p worlds -p cheese --test checks keeps_the_contract:: -- --skip keeps_the_contract::valley
 
   valley-contract:
     runs-on: ubuntu-latest
@@ -90,7 +90,7 @@ jobs:
 
       # Only Cargo, which the runner has.
       - name: Test the valley's contract
-        run: cargo test --release -p worlds --test checks keeps_the_contract::valley
+        run: cargo test -p worlds --test checks keeps_the_contract::valley
 
   # The native frontend's GPU half, which the other jobs do not run,
   # on Mesa's software Vulkan: its tests that draw, and a view drawn.
@@ -119,7 +119,7 @@ jobs:
           vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverInfo|apiVersion' || true
 
       - name: Test what draws
-        run: cargo test --release --no-fail-fast -p parallax-native -- --ignored
+        run: cargo test --no-fail-fast -p parallax-native -- --ignored
 
       - name: Draw a view
         run: cargo run --release -p parallax-native -- --headless --world moor --seed 1 --look 30,-10 --size 320x200 --shot shot.png

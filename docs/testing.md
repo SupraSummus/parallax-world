@@ -6,7 +6,7 @@ Commands are in `package.json`:
 ```bash
 pnpm test                       # every crate's tests, but the worlds' checks over seeds
 pnpm test:worlds                # every world's contract, directions, places and cost
-cargo test --release -p parallax-native world::   # one crate's, by name
+cargo test -p parallax-native world::             # one crate's, by name
 ```
 
 `pnpm test` leaves out the worlds' checks over seeds
@@ -14,7 +14,7 @@ cargo test --release -p parallax-native world::   # one crate's, by name
 most of the time testing takes;
 only `worldgen/`, `ground/`, `worlds/` and `lattice/` change what they check.
 `pnpm test:worlds` runs them, as CI always does;
-one world's: `cargo test --release -p worlds --test checks valley`.
+one world's: `cargo test -p worlds --test checks valley`.
 
 ## Layout
 
@@ -55,7 +55,7 @@ one world's: `cargo test --release -p worlds --test checks valley`.
 - Pixels are checked only by `native/`'s tests that draw on the GPU.
   They need Vulkan (Mesa's software one will do),
   so `pnpm test` skips them (`#[ignore]`) and CI's `native-gpu` job runs them
-  (`cargo test --release -p parallax-native -- --ignored`).
+  (`cargo test -p parallax-native -- --ignored`).
   With Mesa 26 (LLVM 21) on a CPU with AVX-512,
   give them `GALLIUM_OVERRIDE_CPU_CAPS=avx`, as CI does
   ([docs/todo.md](todo.md)).

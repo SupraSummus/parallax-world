@@ -122,7 +122,7 @@ A test fails on a break not in it,
 and on one further apart or more spread, or nearer or less, by more than `SLACK`,
 or kept now: the baseline goes with the code it measures.
 `CONTRACT_BLESS=1` writes the baselines anew
-(`cargo test --release --test checks keeps_the_contract::` in a world's crate,
+(`cargo test --test checks keeps_the_contract::` in a world's crate,
 or `--test contract --test shapes` in `worldgen/`).
 Breaks of the rules that hold exactly have no baseline.
 The worst case is each solid's alone (`shapes.rs`),
@@ -311,7 +311,7 @@ to its baseline, `data/cost/<world>.txt` in its crate:
 it fails when a count rises or falls by more than a quarter
 and the change weighs a hundredth of its tile or more.
 When the change is meant,
-`COST_BLESS=1 cargo test --release --test checks cost::` in its crate
+`COST_BLESS=1 cargo test --test checks cost::` in its crate
 writes the baselines anew, and their diff shows it.
 It also fails when a tile's estimate is over the budget (`cost::BUDGET`),
 unless its entry knows it is (`Known::OverBudget`),

@@ -12,7 +12,8 @@ default-members = ["lattice", "bake", "worldgen", "ground", "light", "worlds", "
 debug = "line-tables-only"
 
 # The tests bake whole cells and generate whole tiles, several times faster
-# optimised. Debug assertions stay on.
+# optimised. Debug assertions stay on. Built incrementally, as release is not:
+# after a change in native/, its tests are built again in seconds, not minutes.
 [profile.test]
 opt-level = 2
 
