@@ -29,7 +29,7 @@ use std::sync::{Arc, OnceLock};
 use worldgen::World;
 use worldgen::grid::Box3;
 
-use super::{Beyond, Brightness, CUBE, F, Light, Line, Map, N, Packed, Reflects, Rgb, Shared, TILE_SHIFT, Touches, pack, sky, unpack};
+use super::{Beyond, Brightness, CUBE, F, Light, Map, N, Packed, Rgb, Shared, TILE_SHIFT, Touches, pack, sky, unpack};
 
 /** A site's light as found (Settling::relaxed): from each direction, on each face, and whether it changed. */
 type Relaxed = ([Packed; N], [Packed; F], bool);
@@ -55,8 +55,9 @@ const WATCH: u32 = CUBE.trailing_zeros();
 #[derive(Default)]
 struct Site {
     key: Key,
-    /** Whether a host asked for it (`ask`), and has not let it go since (`forget`). */
+    /** Whether a host asked for it (`ask`), and has not let it go since (`forget`); whether it let it go since the last `sweep`, and has not asked for it again. */
     asked: bool,
+    let_go: bool,
     /** How many times its light is halved on its way to one asked for, at least (`ways`); u8::MAX till reached. */
     depth: u8,
     /** Whether its lines are to be found, as of its depth. */
@@ -108,7 +109,7 @@ pub struct Settling {
     /** The sites whose light changed, since last taken (`changed`). */
     changed: Vec<Key>,
     found: usize,
-    /** How many sites it kept after the last `sweep`; how many are asked for, and how many of those were let go since. */
+    /** How many sites it kept after the last `sweep`; how many are asked for, and how many were let go since, and not asked for again. */
     kept: usize,
     asking: usize,
     let_go: usize,
@@ -120,11 +121,18 @@ pub struct Finder(Light);
 /** Work a host's threads do (`settle`'s `spread`): a part of it, given the part and the thread's Finder. */
 pub type Work<'a> = dyn Fn(usize, &mut Finder) + Sync + 'a;
 
-/** A site's lines as found: what comes along them, what it touches, the sites met that reflect, and the cubes of the world read. */
+/** A site as lines read it, found on many threads: by key, with its id if begun by then. */
+type Known = (Key, Option<Id>);
+
+/** A site's lines as found (`find`), as a Site keeps them but for the sites they read, Known; and the cubes of the world read. */
 struct Found {
-    lines: [Line; N],
+    glow: Option<Box<[Packed; N]>>,
+    through: [Packed; N],
+    skies: u32,
+    coarser: Vec<(u8, Known, f32)>,
+    /** All the sites met that reflect, however deep the site: it may come nearer before its lines are taken (`lined`). */
+    reflects: Vec<(u8, u8, Known, Packed)>,
     touches: Touches,
-    met: Vec<Reflects>,
     reads: Vec<Key>,
 }
 
@@ -194,10 +202,18 @@ impl Settling {
         }
     }
 
-    /** Asks for the light of the voxel at `site` of `level` (Finder::on_seen), if light gets out of it, till it is let go (`forget`): its lines are found as the light is (`settle`). */
-    pub fn ask(&mut self, level: u32, site: [i64; 3]) {
-        if self.light.lets_out(level as usize, site) {
-            self.asked((level as usize, site));
+    /**
+     * Asks for the light of each voxel of `sites`, by level, that light
+     * gets out of (Finder::on_seen), till it is let go (`forget`): which
+     * those are is found on the threads of `spread` (`settle`'s), as it
+     * reads the tiles; their lines, as the light is (`settle`).
+     */
+    pub fn ask(&mut self, sites: &[(u32, [i64; 3])], spread: impl FnOnce(usize, &Work)) {
+        let out = in_parts(sites, PART, spread, |&(level, site), finder| finder.0.lets_out(level as usize, site));
+        for (&(level, site), out) in sites.iter().zip(out) {
+            if out {
+                self.asked((level as usize, site));
+            }
         }
     }
 
@@ -206,6 +222,7 @@ impl Settling {
         if let Some(&id) = self.ids.get(&(level as usize, site))
             && std::mem::take(&mut self.sites[id as usize].asked)
         {
+            self.sites[id as usize].let_go = true;
             (self.asking, self.let_go) = (self.asking - 1, self.let_go + 1);
         }
     }
@@ -239,7 +256,8 @@ impl Settling {
         }
         let due = self.nearest();
         let keys: Vec<Key> = due.iter().map(|&id| self.sites[id as usize].key).collect();
-        let found = in_parts(&keys, PART, &mut spread, |&key, finder| find(&mut finder.0, key));
+        let ids = &self.ids;
+        let found = in_parts(&keys, PART, &mut spread, |&key, finder| find(&mut finder.0, ids, key));
         for (id, found) in due.into_iter().zip(found) {
             self.lined(id, found);
         }
@@ -336,14 +354,17 @@ impl Settling {
         }
     }
 
-    /** The id of `key`, asked for. */
-    fn asked(&mut self, key: Key) -> Id {
+    /** Has `key` asked for: a site let go and asked for again is let go no more. */
+    fn asked(&mut self, key: Key) {
         let id = self.id(key);
         self.reach(id, 0);
-        if !std::mem::replace(&mut self.sites[id as usize].asked, true) {
+        let site = &mut self.sites[id as usize];
+        if !std::mem::replace(&mut site.asked, true) {
             self.asking += 1;
         }
-        id
+        if std::mem::take(&mut site.let_go) {
+            self.let_go -= 1;
+        }
     }
 
     /** The id of `key`: begun if new, reached by none yet. */
@@ -415,32 +436,15 @@ impl Settling {
         Vec::new()
     }
 
-    /** Takes site `id`'s lines as `found`, due: the sites they read and those whose light they read; and queues it. */
-    fn lined(&mut self, id: Id, Found { lines, touches, met, reads }: Found) {
-        let ((level, p), depth) = (self.sites[id as usize].key, self.sites[id as usize].depth);
-        let (mut glow, mut through, mut skies, mut coarser) = (None::<Box<[Packed; N]>>, [[0; 3]; N], 0, Vec::new());
-        for (d, line) in lines.iter().enumerate() {
-            if line.glow.iter().any(|&g| g > 0.0) {
-                glow.get_or_insert_with(|| Box::new([[0; 3]; N]))[d] = pack(line.glow);
-            }
-            through[d] = pack(line.through);
-            match line.beyond {
-                Beyond::Nothing => {}
-                Beyond::Sky => skies |= 1 << d,
-                Beyond::Coarser { sites, total } => {
-                    for (site, w) in sites.into_iter().filter(|&(_, w)| w > 0.0) {
-                        coarser.push((d as u8, self.id((level + 1, site)), w / total));
-                    }
-                }
-            }
-        }
-        let mut reflects = Vec::new();
-        if depth < self.deepest {
-            for r in met {
-                let (q, d, face) = r.site(p);
-                reflects.push((d as u8, face as u8, self.id((level, q)), r.share));
-            }
-        }
+    /** Takes site `id`'s lines as `found`, due: the sites they read, begun if new, and those whose light they read; and queues it. */
+    fn lined(&mut self, id: Id, Found { glow, through, skies, coarser, reflects, touches, reads }: Found) {
+        let (depth, deepest) = (self.sites[id as usize].depth, self.deepest);
+        let mut id_of = |(key, id): Known| id.unwrap_or_else(|| self.id(key));
+        let coarser: Vec<_> = coarser.into_iter().map(|(d, q, share)| (d, id_of(q), share)).collect();
+        let reflects: Vec<_> = match depth < deepest {
+            true => reflects.into_iter().map(|(d, face, q, share)| (d, face, id_of(q), share)).collect(),
+            false => Vec::new(),
+        };
         let built = self.sites[id as usize].built + 1;
         for key in reads {
             self.watching.entry(key).or_default().push((id, built));
@@ -481,7 +485,7 @@ impl Settling {
                 site.reflects = Box::default();
                 again.push(self.sites.len() as Id);
             }
-            site.depth = depth;
+            (site.depth, site.let_go) = (depth, false);
             site.coarser.iter_mut().for_each(|c| c.1 = ids[c.1 as usize]);
             site.reflects.iter_mut().for_each(|r| r.2 = ids[r.2 as usize]);
             site.readers.clear();
@@ -584,18 +588,47 @@ impl Settling {
     }
 }
 
-/** The lines of the site `key` as the world is now (Light's `lines`), by `light`, sharing the Settling's tiles. */
-fn find(light: &mut Light, (level, p): Key) -> Found {
+/**
+ * The lines of the site `key` as the world is now (Light's `lines`), by
+ * `light`, sharing the Settling's tiles; the sites they read with their
+ * ids in `ids`, if there. Many threads find lines at once, so all a site
+ * takes from them is found here, but beginning sites.
+ */
+fn find(light: &mut Light, ids: &Map<Key, Id>, (level, p): Key) -> Found {
     light.reads = Some(Vec::new());
     let mut work = light.work.pop().unwrap_or_default();
     let (lines, touches) = light.lines(level, p, &mut work);
-    let met = work.reflects.clone();
+    let known = |key: Key| -> Known { (key, ids.get(&key).copied()) };
+    let reflects = work
+        .reflects
+        .iter()
+        .map(|&r| {
+            let (q, d, face) = r.site(p);
+            (d as u8, face as u8, known((level, q)), r.share)
+        })
+        .collect();
     light.work.push(work);
+    let (mut glow, mut through, mut skies, mut coarser) = (None::<Box<[Packed; N]>>, [[0; 3]; N], 0, Vec::new());
+    for (d, line) in lines.iter().enumerate() {
+        if line.glow.iter().any(|&g| g > 0.0) {
+            glow.get_or_insert_with(|| Box::new([[0; 3]; N]))[d] = pack(line.glow);
+        }
+        through[d] = pack(line.through);
+        match line.beyond {
+            Beyond::Nothing => {}
+            Beyond::Sky => skies |= 1 << d,
+            Beyond::Coarser { sites, total } => {
+                for (site, w) in sites.into_iter().filter(|&(_, w)| w > 0.0) {
+                    coarser.push((d as u8, known((level + 1, site)), w / total));
+                }
+            }
+        }
+    }
     let mut reads: Vec<Key> = light.reads.take().expect("kept").into_iter().map(|(l, s)| (l, s.map(|v| v >> WATCH))).collect();
     reads.sort_unstable();
     reads.dedup();
     reads.shrink_to_fit();
-    Found { lines, touches, met, reads }
+    Found { glow, through, skies, coarser, reflects, touches, reads }
 }
 
 /** How many times halving 1 takes to reach `share`, so little as it is. */

@@ -369,6 +369,11 @@ each by its share of the four, under a roof was 7% too dark.
 Lines are found a batch at a time, on many threads,
 then taken on one:
 with four, the moor settles in two thirds of the time, its lines in a third.
+The many also take them apart as a site keeps them
+and look up the sites they read;
+the one only begins new sites and follows what the lines reach.
+Done on the one, that took twice as long as finding the lines.
+So is which of the voxels asked for let light out.
 The light is found on them too, in parts
 (`settle`'s `spread`, native's settler.rs):
 each site's from its neighbours' as they were,
@@ -400,6 +405,9 @@ and till a quarter as many as are asked for were let go:
 walking on, most of what is kept is new and still reached,
 and sweeps of over a million sites, seconds each,
 forgot a thousandth of them, no brick lit meanwhile.
+A site let go and asked for again is not counted:
+a tile made again lets go of its voxels and asks for them again,
+and counted, they set off sweeps that forgot nothing.
 Native lets go of the bricks of the tiles the world lets go,
 so it still holds far more than is shown.
 

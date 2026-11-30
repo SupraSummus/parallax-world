@@ -61,8 +61,8 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
     behind_drawing();
     let mut settling = Settling::new(world.clone(), shared);
     let mut finders = Finders::spawn(threads, &settling);
-    // The bricks asked for, each with its tile's grid, and those to light.
-    let (mut shown, mut due): (FastMap<Brick, Arc<Grid>>, FastSet<Brick>) = Default::default();
+    // The bricks asked for, each with its tile's grid, those to light, and those whose voxels are to be asked for, once the orders are read.
+    let (mut shown, mut due, mut asking): (FastMap<Brick, Arc<Grid>>, FastSet<Brick>, FastSet<Brick>) = Default::default();
     let (mut read, mut lit_at) = (0, Instant::now());
     loop {
         loop {
@@ -73,10 +73,10 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
                         Order::Bricks(bricks) => {
                             for (level, corner, grid) in bricks {
                                 // A tile made again: its voxels as they were are let go, and asked for as they are.
-                                if let Some(was) = shown.insert((level, corner), grid.clone()) {
+                                if let Some(was) = shown.insert((level, corner), grid) {
                                     voxels_of(&was, corner).for_each(|site| settling.forget(level as u32, site));
                                 }
-                                voxels_of(&grid, corner).for_each(|site| settling.ask(level as u32, site));
+                                asking.insert((level, corner));
                                 due.insert((level, corner));
                             }
                         }
@@ -87,9 +87,7 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
                         Order::Light(shared) => {
                             settling = Settling::new(world.clone(), shared);
                             finders.lend(&settling);
-                            for (&(level, corner), grid) in &shown {
-                                voxels_of(grid, corner).for_each(|site| settling.ask(level as u32, site));
-                            }
+                            asking.extend(shown.keys());
                             due.extend(shown.keys());
                         }
                         Order::Edited(b) => settling.edited(b),
@@ -110,6 +108,10 @@ pub fn run(world: Arc<worldgen::World>, shared: Shared, threads: usize, orders: 
                 Err(TryRecvError::Disconnected) => return,
             }
         }
+        let asked = asking.drain().filter_map(|brick| Some((brick, shown.get(&brick)?)));
+        let sites: Vec<_> =
+            asked.flat_map(|((level, corner), grid)| voxels_of(grid, corner).map(move |site| (level as u32, site))).collect();
+        settling.ask(&sites, |parts, work| finders.spread(parts, work));
         let found = settling.settle(BUDGET, |parts, work| finders.spread(parts, work));
         for (level, site) in settling.changed() {
             let brick = (level as usize, site.map(|v| v as i32 & !(BRICK - 1)));

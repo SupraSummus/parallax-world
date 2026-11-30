@@ -429,7 +429,7 @@ fn settled_light_is_the_rounds_light() {
         let world = Arc::new(world);
         let mut light = Light::new(world.clone(), Shared::new(brightness));
         let mut settling = relax::Settling::new(world, Shared::new(brightness));
-        probes.iter().for_each(|&p| settling.ask(0, p));
+        ask(&mut settling, &probes.iter().map(|&p| (0, p)).collect::<Vec<_>>());
         settle(&mut settling);
         let mut finder = settling.finder();
         for &p in &probes {
@@ -448,11 +448,15 @@ fn grounds() -> Vec<(u32, [i64; 3])> {
 /** `world` under `brightness`, settled to `tolerance`: `grounds` and all they read. */
 fn settled(world: Arc<World>, brightness: Brightness, tolerance: f32) -> relax::Settling {
     let mut settling = relax::Settling::new(world, Shared::new(brightness).settling(tolerance));
-    for (level, site) in grounds() {
-        settling.ask(level, site);
-    }
+    ask(&mut settling, &grounds());
     settle(&mut settling);
     settling
+}
+
+/** Asks `settling` for the light of `sites`, light getting out of them found by another Light, as on another thread. */
+fn ask(settling: &mut relax::Settling, sites: &[(u32, [i64; 3])]) {
+    let mut finder = settling.finder();
+    settling.ask(sites, |parts, work| (0..parts).for_each(|part| work(part, &mut finder)));
 }
 
 /** How many times a site's light is found till `settling` settles: its lines found by another Light, as on another thread. */
@@ -467,7 +471,7 @@ fn settle(settling: &mut relax::Settling) -> usize {
 fn light_settled_in_parts_in_any_order_is_the_same() {
     let settled = |order: fn(usize) -> Vec<usize>| {
         let mut settling = relax::Settling::new(wall(), Shared::new(Brightness { sky: 1.0, sun: 1.0, glow: 0.0 }));
-        grounds().into_iter().for_each(|(level, site)| settling.ask(level, site));
+        ask(&mut settling, &grounds());
         let mut finder = settling.finder();
         while settling.settle(64, |parts, work| order(parts).into_iter().for_each(|part| work(part, &mut finder))) > 0 {}
         settling
@@ -497,9 +501,7 @@ fn off(a: &relax::Settling, b: &relax::Settling, grounds: &[(u32, [i64; 3])]) ->
 fn edit(world: &World, settling: &mut relax::Settling, changes: impl IntoIterator<Item = ([i64; 3], (Held, lattice::Holds))>) -> usize {
     let (_, b) = world.edits.change(changes).expect("an edit");
     settling.edited(b);
-    for (level, site) in grounds() {
-        settling.ask(level, site);
-    }
+    ask(settling, &grounds());
     settle(settling)
 }
 
@@ -567,7 +569,7 @@ fn what_is_let_go_is_as_if_never_asked_for() {
     let day = Brightness { sky: 1.0, sun: 1.0, glow: 0.0 };
     let (west, east): (Vec<_>, Vec<_>) = grounds().into_iter().partition(|&(_, [x, ..])| x < 0);
     let mut alone = relax::Settling::new(wall(), Shared::new(day).settling(1e-3));
-    west.iter().for_each(|&(level, site)| alone.ask(level, site));
+    ask(&mut alone, &west);
     settle(&mut alone);
     let world = wall();
     let mut settling = settled(world.clone(), day, 1e-3);

@@ -849,7 +849,7 @@ impl VoxelGrid {
         // once. A brick is kept if any site shows or glows.
         let mut looks: Vec<Look> = vec![0; self.sites()];
         let mut keep = Vec::with_capacity(self.sites() / BRICK_SITES);
-        for (at, looks) in looks.chunks_exact_mut(BRICK_SITES).enumerate() {
+        for (at, looks) in looks.as_chunks_mut::<BRICK_SITES>().0.iter_mut().enumerate() {
             let (pieces, medium) = (self.pieces.brick(at), self.medium.brick(at));
             let mut last = (Site::default(), 0);
             for (k, look) in looks.iter_mut().enumerate() {
