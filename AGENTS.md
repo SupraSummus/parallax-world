@@ -14,7 +14,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/generators.md](docs/generators.md) | Generating worlds in pieces: layers, things, rules | Writing or changing a world generator |
 | [docs/checks.md](docs/checks.md) | The contract worlds keep, checks of places and directions, what generating costs | A world's check or cost fails |
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
-| [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that moves, bends and breaks, at a level of detail | Touching `mechanics/`, `local/` or `native/src/mechanics.rs` |
+| [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that moves, bends and breaks, at a level of detail | Touching `mechanics/` or `native/src/mechanics.rs` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
 | [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
@@ -120,16 +120,14 @@ worlds/                      # The worlds, on worldgen's and ground's public API
 │                            # scenes/ is not in git (docs/generators.md, "Scenes")
 ├── tests/                   # Its worlds keep the contract and their cost baselines (checks.rs); scenes
 └── examples/                # map, look, places, check, cost, bench: a world looked at, checked, measured
-mechanics/src/               # Mechanics on the voxels (docs/mechanics.md), what local/ is measured against
-├── lib.rs                   # Matter: cells welded across faces where both hold on, contacts; a step; hops
-├── element.rs               # A cell as a finite element: a co-rotated cube of eight nodes
-├── solve.rs                 # Conjugate gradients, V-cycles over the octree
-└── tests.rs                 # Posts dropped, toppling, holding on or not; beams out of a wall, spinning
-local/src/                   # Mechanics by local rules, driven by native/src/mechanics.rs (docs/mechanics.md, "By local rules")
-├── lib.rs                   # Cells as rigid cubes, beams across the faces they hold on across; implicit steps,
-│                            # found in rounds over the octree's groups, each moved as a rigid body
+mechanics/src/               # Mechanics on the voxels, by local rules, driven by native/src/mechanics.rs (docs/mechanics.md)
+├── lib.rs                   # Cells as rigid cubes, beams across the faces they hold on across; the octree's groups of them,
+│                            # one tree, up to some level rigid pieces; implicit steps, found in rounds over the groups,
+│                            # each moved as a rigid body
+├── cell.rs                  # What it is told of the world: materials, the lattice asleep, cells
 ├── crew.rs                  # Threads that work a step's rounds together, a barrier between phases
-└── tests.rs                 # mechanics/'s tests, on it; the same on one thread and on several
+└── tests.rs                 # Posts dropped, toppling, holding on or not; beams out of a wall, spinning;
+                             # the same on one thread and on several, alike at any level
 statics/                     # Statics, an experiment (docs/statics.md): what stands
 ├── src/                     # Faces and beams (model.rs) on the octree 2^l·Z³ (lattice.rs);
 │                            # a level measured from the one below (gather.rs); the forces (bodies.rs)

@@ -1,459 +1,683 @@
-//! Mechanics on the voxels (docs/mechanics.md): matter that moves, bends
-//! and breaks, and never leaves the lattice. Statics is its rest.
+//! Mechanics on the voxels, by local rules (docs/mechanics.md): matter
+//! that moves, bends and breaks, and never leaves the lattice. Every site holding matter is a
+//! cell, a rigid cube; between two cells is a spring, a bond if they hold on
+//! to each other, a contact if not, either acting half way between them.
 //!
-//! The world is one lattice of sites at a level; mechanics knows nothing
-//! but it. Its sites awake that hold matter are cells (`Matter`), each a
-//! finite element (element.rs); the rest are asleep, and what bears among
-//! them holds still (`Lattice`). Sites sharing a face are welded by as much
-//! of it as holds on; cells that meet unwelded push apart (`Contact`). A
-//! step is implicit, all nodes at once (solve.rs); matter hops between
-//! sites (`hops`); what rests falls asleep, and a site asleep borne on
-//! hard is asked to wake (`waking`).
+//! The cells are grouped as the octree has them, in one tree
+//! (`Matter::gathered`): at each level, those of one cube that bonds join,
+//! till a group is all that is joined. A group moves as one rigid body. Up
+//! to some level a group is not looked into: a piece (`Matter::gather`),
+//! rigid from step to step, its mass, middle and inertia its cells' summed;
+//! a cell is the least piece. The bonds between two pieces are one beam
+//! between their middles, its section the patch they hold on across
+//! (`Section`), a cell's own bond the least of those. Contacts are not
+//! summed: a contact only pushes, so each stays its two cells'.
+//!
+//! A step is implicit: where the pieces are at its end is where their
+//! springs, as the pieces are then, leave nothing unbalanced on them. First
+//! each group, coarse to fine, carries its pieces as one rigid body, exactly,
+//! as nothing held it (`carried`). Then that end is found in rounds, of two
+//! phases: each spring works out what it does from its pieces as they would
+//! be; then each group of a level moves, as one rigid body, by what is
+//! unbalanced on it (`Round::settle`). A round for each level, coarse to
+//! fine, so what is large moves at once, and again till little is unbalanced.
 
 // Small matrices and vectors by index read as the algebra does.
 #![allow(clippy::needless_range_loop)]
 
-mod element;
-mod solve;
+use std::sync::atomic::{AtomicU64, Ordering};
 
-use element::{CORNERS, Element, matrix, turn};
-use lattice::{FastMap, FastSet, Holds, opposite};
-use solve::{M3, Solver, System, V3, add, cross, dot, find, scale, sets, sub, times, union};
+pub use cell::{Cell, Lattice, Material, WOOD, about, faces};
+use crew::Shared;
+use lattice::{FastMap, FastSet};
 
-const GRAVITY: f64 = 9.81;
+pub type V3 = [f64; 3];
+type Q = [f64; 4];
+type V6 = [f64; 6];
+type M6 = [[f64; 6]; 6];
 
-/** A material: density in kg/m³; stiffness, strength in tension, compression and shear, in pascals. */
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Material {
-    pub rho: f64,
-    pub e: f64,
-    pub tension: f64,
-    pub compression: f64,
-    pub shear: f64,
+/** Up is +y, as the hosts keep it. */
+const GRAVITY: V3 = [0.0, -9.81, 0.0];
+/** Of every material: its Poisson's ratio. */
+const NU: f64 = 0.3;
+const FRICTION: f64 = 0.6;
+/** Seconds a step is, at most: what is told of, cells asleep and hops, are as of a step. */
+const FRAME: f64 = 1.0 / 120.0;
+/**
+ * A step goes over the levels till what that finds unbalanced on each
+ * group is less than TOLERANCE of what its cells bear across a face, lest
+ * a bond break by what the rounds left unsettled; MOST times at most.
+ */
+const TOLERANCE: f64 = 0.05;
+const MOST: usize = 12;
+/** Of a cell, the most anything moves a step: what a cell may meet is looked for as far, each way, and no farther. */
+const REACH: f64 = 0.1;
+/** Of what bends, how long its motion takes to die away, s: a bond holds against straining as against strain DAMPING s of it. */
+const DAMPING: f64 = 0.3;
+const SLOW: f64 = 0.005;
+const REST: f64 = 0.5;
+/** A cell asleep wakes where what bears on it uses more than WAKE of its strength. */
+const WAKE: f64 = 0.5;
+const HOP: f64 = 0.6;
+const ID: Q = [1.0, 0.0, 0.0, 0.0];
+/** Springs a thread works, at least: fewer, and it waits at the barriers longer than it works. */
+const SPRINGS_A_THREAD: usize = 256;
+
+fn add(a: V3, b: V3) -> V3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn scale(a: V3, s: f64) -> V3 {
+    a.map(|v| v * s)
+}
+fn dot(a: V3, b: V3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross(a: V3, b: V3) -> V3 {
+    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
+}
+fn len(a: V3) -> f64 {
+    dot(a, a).sqrt()
 }
 
-pub const WOOD: Material = Material { rho: 600.0, e: 10e9, tension: 40e6, compression: 30e6, shear: 6e6 };
+fn qmul(a: Q, b: Q) -> Q {
+    [
+        a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
+        a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
+        a[0] * b[2] - a[1] * b[3] + a[2] * b[0] + a[3] * b[1],
+        a[0] * b[3] + a[1] * b[2] - a[2] * b[1] + a[3] * b[0],
+    ]
+}
+fn conj(q: Q) -> Q {
+    [q[0], -q[1], -q[2], -q[3]]
+}
+fn normal(q: Q) -> Q {
+    let n = q.iter().map(|v| v * v).sum::<f64>().sqrt();
+    q.map(|v| v / n)
+}
+/** The turn by `w`, about it by as many radians as it is long. */
+fn exp(w: V3) -> Q {
+    let a = len(w);
+    let s = if a > 1e-12 { (a / 2.0).sin() / a } else { 0.5 };
+    [(a / 2.0).cos(), w[0] * s, w[1] * s, w[2] * s]
+}
+/** A unit quaternion as a matrix. */
+fn matrix([w, x, y, z]: Q) -> [V3; 3] {
+    [
+        [1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y - w * z), 2.0 * (x * z + w * y)],
+        [2.0 * (x * y + w * z), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z - w * x)],
+        [2.0 * (x * z - w * y), 2.0 * (y * z + w * x), 1.0 - 2.0 * (x * x + y * y)],
+    ]
+}
+fn times(m: &[V3; 3], v: V3) -> V3 {
+    [dot(m[0], v), dot(m[1], v), dot(m[2], v)]
+}
+/** `v` turned by `q`. */
+fn rot(q: Q, v: V3) -> V3 {
+    times(&matrix(q), v)
+}
 
-impl Material {
-    /** Where two meet, the weaker of each. */
-    pub fn meet(self, o: Material) -> Material {
-        let min = |a: f64, b: f64| a.min(b);
-        Material {
-            rho: min(self.rho, o.rho),
-            e: min(self.e, o.e),
-            tension: min(self.tension, o.tension),
-            compression: min(self.compression, o.compression),
-            shear: min(self.shear, o.shear),
-        }
+fn times_t(m: &[V3; 3], v: V3) -> V3 {
+    std::array::from_fn(|c| m[0][c] * v[0] + m[1][c] * v[1] + m[2][c] * v[2])
+}
+/** `m j mᵀ`: `j`, of a frame, in the frame `m` turns that to. */
+fn turned(m: &[V3; 3], j: &[V3; 3]) -> [V3; 3] {
+    std::array::from_fn(|r| std::array::from_fn(|c| (0..3).map(|a| dot(j[a], m[c]) * m[r][a]).sum()))
+}
+
+/** A piece's matter: where its middle is, how it is turned, as a quaternion and as a matrix, and how it moves. */
+#[derive(Clone, Copy, Debug)]
+struct Body {
+    x: V3,
+    q: Q,
+    turn: [V3; 3],
+    v: V3,
+    w: V3,
+}
+
+impl Body {
+    fn at(x: V3, q: Q) -> Body {
+        Body { x, q, turn: matrix(q), v: [0.0; 3], w: [0.0; 3] }
     }
 }
 
-/** Of a contact: how much it holds against sliding, of what pushes it. */
-const FRICTION: f64 = 0.6;
-/** Rounds of contacts let go or let slide a step. */
-const CONTACT_ROUNDS: usize = 3;
-/** The longest step, s; the most a step lets a node move, of a cell. */
-const LONGEST_STEP: f64 = 1.0 / 60.0;
-const MOVE: f64 = 0.3;
-/**
- * Of what bends, how long its motion takes to die away, s (Rayleigh's β:
- * a force −β K v). It slows nothing moving as a whole, which bends
- * nothing; a tree swaying stills within a second or so.
- */
-const DAMPING: f64 = 0.3;
-/** How far off its site, of a cell, matter moves to the next: past half, so that it does not move back for a little. */
-const HOP: f64 = 0.6;
-/** How small a step's residual is enough, of its right-hand side's. */
-const TOLERANCE: f64 = 1e-3;
-/** What making the solver's levels anew costs, about, in rounds of the solve. */
-const REMAKE: usize = 10;
-/** How fast cells that overlap are pushed apart, at most, m/s: what overlap gives no speed past it. */
-const PUSH_APART: f64 = 0.5;
-/**
- * A cell whose corners are all slower than SLOW m/s for REST seconds, as
- * are all cells about it, is at rest: slow enough that what starts to
- * topple from near its balance is not.
- */
-const SLOW: f64 = 0.005;
-const REST: f64 = 0.5;
-/** A site asleep wakes where what bears on it, welded or touching, uses more than WAKE of what it bears. */
-const WAKE: f64 = 0.5;
-/** No unknown, no slot; a slot whose block is turned. */
-const NONE: u32 = u32::MAX;
-const TURNED: u32 = 1 << 31;
-/**
- * Of its strength over a cell's face, the most a contact pushes: in
- * compression, and in shear as friction bears on it, so that what it
- * pushes and holds against sliding never breaks what it is welded to.
- */
-const CRUSH: f64 = 0.5;
-/** Cells side by side touch; they are taken to meet a little before, so that resting on something is a contact. */
-const TOUCH: f64 = 1.01;
-
-/**
- * The world as mechanics asks it: a lattice of sites at a level, of which
- * a Matter's cells are awake and the rest asleep. Neither is asked of a
- * site awake.
- */
-pub trait Lattice {
-    /** The material of a site asleep, if it bears: it holds still. */
-    fn asleep(&mut self, site: [i64; 3]) -> Option<Material>;
-    /** How much of the face across face `f` (of VOXEL_FACES) of `site` holds on, of its area: 0 none of it, 1 all. */
-    fn joined(&mut self, site: [i64; 3], f: usize) -> f64;
+/** Where a cell lies in its piece, and how it is turned, in the piece's own frame. */
+#[derive(Clone, Copy, Debug)]
+struct Pose {
+    x: V3,
+    q: Q,
 }
 
 /**
- * A cell holding matter: its site, its mass, its material, the share of
- * its cube that bears (its stiffness that share of its material's, more
- * than none), across which faces it is welded (Matter keeps it), what it
- * is.
- */
-#[derive(Clone, Debug)]
-pub struct Cell<T> {
-    pub site: [i64; 3],
-    pub mass: f64,
-    pub material: Material,
-    pub fill: f64,
-    pub holds: Holds,
-    pub what: T,
-}
-
-/** The other cell of a weld or contact: one awake, or a site asleep. */
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-enum Other {
-    Cell(u32),
-    Still([i64; 3]),
-}
-
-/**
- * Two cells that share a face, and so its corners: each as a corner of
- * `i` and of `j`; the way from i to j, as they lay; the material where
- * they meet; how much of the face holds on.
- */
-#[derive(Clone, Debug)]
-struct Weld {
-    i: u32,
-    j: Other,
-    corners: Vec<(u8, u8)>,
-    n: V3,
-    material: Material,
-    area: f64,
-}
-
-/**
- * A node: a corner, or corners welded, of cells: where it is, how fast it
- * moves, how fast that changed over the last step, its mass (an eighth of
- * each cell's), whether a site asleep holds it.
+ * A piece's mass; how hard it is to turn about its middle, in its own
+ * frame; how far from its middle it reaches; what its cells bear across a
+ * face.
  */
 #[derive(Clone, Copy, Debug)]
-struct Node {
-    x: V3,
-    v: V3,
-    a: V3,
+struct Solid {
     mass: f64,
-    held: bool,
+    inertia: [V3; 3],
+    reach: f64,
+    bears: f64,
+}
+
+impl Solid {
+    /** A cell alone: a cube `h` across, of `material`. */
+    fn cube(mass: f64, h: f64, material: &Material) -> Solid {
+        let own = mass * h * h / 6.0;
+        let bears = material.tension.min(material.compression).min(material.shear) * h * h;
+        Solid { mass, inertia: [[own, 0.0, 0.0], [0.0, own, 0.0], [0.0, 0.0, own]], reach: h, bears }
+    }
+}
+
+/** A cell: awake, by its index, or asleep, by its site. */
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Site {
+    Awake(u32),
+    Asleep([i64; 3]),
+}
+
+/** Where a spring holds a cell and the spring's frame at rest, both in the cell's own frame. */
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    a: V3,
+    c: Q,
 }
 
 /**
- * A contact a step: its cells, the way from i to j, how much the two
- * overlap, its stiffness along that way and across it, the most it
- * pushes, and the share of that it was asked to.
+ * Two cells held on to each other across a face, by a beam through it:
+ * its anchors, which at rest are at one point with one frame; the way from
+ * the first to the second in that frame; the material where they meet;
+ * whether it holds still, or has let go.
  */
-struct Contact {
-    i: u32,
-    j: Other,
+#[derive(Clone, Debug)]
+struct Bond {
+    at: [Site; 2],
+    anchors: [Anchor; 2],
     n: V3,
-    overlap: f64,
+    material: Material,
+    holds: bool,
+}
+
+/**
+ * A beam's section, the patch of faces its bonds hold on across, by its
+ * moments, as a piece's matter is by its: its area, and its second
+ * moments about its middle, in the beam's frame.
+ */
+#[derive(Clone, Copy, Debug)]
+struct Section {
+    area: f64,
+    second: [V3; 3],
+}
+
+impl Section {
+    /** A square of side `s` across `n`. */
+    fn square(s: f64, n: V3) -> Section {
+        let a = s * s;
+        Section {
+            area: a,
+            second: std::array::from_fn(|r| std::array::from_fn(|c| a * a / 12.0 * (f64::from(u8::from(r == c)) - n[r] * n[c]))),
+        }
+    }
+
+    /** `parts`, each with where its middle is, as one section. */
+    fn sum(parts: impl Iterator<Item = (Section, V3)> + Clone) -> Section {
+        let area: f64 = parts.clone().map(|(p, _)| p.area).sum();
+        let middle = parts.clone().fold([0.0; 3], |m, (p, at)| add(m, scale(at, p.area / area)));
+        let mut second = [[0.0; 3]; 3];
+        for (p, at) in parts {
+            let d = sub(at, middle);
+            for r in 0..3 {
+                for c in 0..3 {
+                    second[r][c] += p.second[r][c] + p.area * d[r] * d[c];
+                }
+            }
+        }
+        Section { area, second }
+    }
+}
+
+/**
+ * The bonds between two pieces as one beam from middle to middle: its
+ * pieces, one awake by its index, a cell asleep by its site; its
+ * anchors, each the mean of its bonds' in that piece's frame: the
+ * middle of the patch they hold on across, and their strain as a whole; the way from the first to the second; the
+ * weakest of their materials; its length, as far as the middles are
+ * apart; how stiff it is along and across, and against turning, in its
+ * frame; and how far out along each axis it is strained most, bent: as
+ * far as a rectangle of its section's moments reaches.
+ */
+struct Beam {
+    at: [Site; 2],
+    anchors: [Anchor; 2],
+    n: V3,
+    material: Material,
+    length: f64,
+    k: [f64; 2],
+    turn: [V3; 3],
+    reach: V3,
+}
+
+/** A contact's stiffness, and what it bears: pushed past WAKE of that, a cell asleep wakes. */
+#[derive(Clone, Copy)]
+struct Touch {
     k: f64,
-    t: f64,
-    most: f64,
+    strength: f64,
+}
+
+/** What a spring is, for a step: a beam, or a contact, of the frame's. */
+#[derive(Clone, Copy)]
+enum Law {
+    Bond(u32),
+    Touch(u32),
+}
+
+/**
+ * What a spring does, its pieces as they would be as the step ends: the
+ * force on its first piece at `p`, and the moment on it; on its second, the
+ * opposite of both. How it holds a piece against moving there: how much a
+ * unit of speed changes them, along its axis `n` and across it, and how
+ * much a unit of spin changes the moment (`turn`). The share of its
+ * strength it uses. And of a contact,
+ * how far apart its cells are, less than nothing where they overlap:
+ * apart, it does nothing, and all this is as if it held them from where
+ * they meet.
+ */
+#[derive(Clone, Copy, Default)]
+struct Pull {
+    f: V3,
+    m: V3,
+    p: V3,
+    n: V3,
+    k: [f64; 2],
+    turn: [V3; 3],
+    gap: f64,
     used: f64,
 }
 
 /**
- * The solver's levels, kept from step to step: made for the nodes as they
- * are, while the contacts a step finds are those it found (`touching`)
- * and none lets go, and till the rounds each step's first solve takes
- * past the `first` they served add up to making them anew (`REMAKE`).
+ * A spring between the pieces at two slots, by its law; the levels, from
+ * the finest, at which its pieces are of two groups, where it pulls a group
+ * and not within one; and what it does, as of the round.
  */
-struct Kept {
-    solver: Solver,
-    touching: Vec<(u32, Other)>,
-    first: usize,
-    past: usize,
+#[derive(Clone, Copy)]
+struct Spring {
+    at: [u32; 2],
+    law: Law,
+    across: u8,
+    pull: Pull,
 }
 
-/** The sites about a site, across its faces, edges and corners: what it may meet. */
-pub fn about(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
-    (0..27).filter(|&d| d != 13).map(move |d| [s[0] + d % 3 - 1, s[1] + d / 3 % 3 - 1, s[2] + d / 9 - 1])
+/**
+ * What a step's rounds read and move. The pieces, by slot: those awake, then
+ * the cells asleep that a spring reaches, as heavy as the world. The springs,
+ * in the order of the lower slot of their two, so a thread's are of its
+ * pieces mostly; and each piece awake's springs, by which end it is of each.
+ */
+struct Frame {
+    body: Vec<Body>,
+    mass: Vec<f64>,
+    /** How hard each piece awake is to turn: in its own frame, then, in a step's rounds, as it is carried. */
+    inertia: Vec<[V3; 3]>,
+    /** What each piece awake's cells bear across a face. */
+    bears: Vec<f64>,
+    /** Of each slot asleep, from the first after those awake, its site. */
+    asleep: Vec<[i64; 3]>,
+    springs: Vec<Spring>,
+    /** The contacts: each as stiff as it is, and where its two cells lie in their pieces. */
+    touches: Vec<(Touch, [V3; 2])>,
+    start: Vec<usize>,
+    ends: Vec<(u32, usize)>,
 }
 
-/** The sites across a site's faces: what it is welded to. */
-pub fn faces(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
-    lattice::VOXEL_FACES.into_iter().map(move |f| [s[0] + i64::from(f[0]), s[1] + i64::from(f[1]), s[2] + i64::from(f[2])])
-}
-
-/** The face of `a` that `b` is across, if it is. */
 fn face_to(a: [i64; 3], b: [i64; 3]) -> Option<usize> {
     faces(a).position(|s| s == b)
 }
 
-/** A corner of a site: the lattice point it is at. */
-fn corner(site: [i64; 3], c: usize) -> [i64; 3] {
-    let b = CORNERS[c];
-    [site[0] + b[0], site[1] + b[1], site[2] + b[2]]
-}
-
-/** k n nᵀ + t (I − n nᵀ). */
-fn block(n: V3, k: f64, t: f64) -> M3 {
-    std::array::from_fn(|r| std::array::from_fn(|c| (k - t) * n[r] * n[c] + if r == c { t } else { 0.0 }))
-}
-
-fn scaled(m: &M3, s: f64) -> M3 {
-    m.map(|row| row.map(|x| x * s))
-}
-
-/** The part of a world's lattice awake, at one level, and how it is welded. */
 pub struct Matter<T> {
-    pub level: u32,
-    /** A cell's size, metres. */
     h: f64,
+    /** What is so: the cells awake, each by its site, and the bonds between them, and to cells asleep. */
     pub cells: Vec<Cell<T>>,
     at: FastMap<[i64; 3], u32>,
-    welds: Vec<Weld>,
-    welded: FastSet<(u32, Other)>,
-    /** Each cell's corners, as nodes; each cell as an element; how long each has been slow, s. */
-    corners: Vec<[u32; 8]>,
-    nodes: Vec<Node>,
-    elements: Vec<Element>,
-    slow: Vec<f64>,
+    bonds: Vec<Bond>,
     /**
-     * Each node's unknown, NONE if a site asleep holds it; the pairs of
-     * unknowns the elements join; each element's pair of corners a < c
-     * there (at 8 a + c): its index, TURNED if c's unknown is the first.
+     * What a step moves, made of that (`gathered`): the tree of groups.
+     * Its levels, the finest first: of each, where each of its groups
+     * starts among the pieces, and where the last ends; the finest's
+     * groups are the pieces, in the order of the tree. Each piece's
+     * matter, what it is as a solid, how long it has been slow; of each
+     * cell, its piece, and where it lies in it; the beams, and of each
+     * bond, its beam, none if it is within a piece. The level each site's
+     * cells are gathered at; and whether cells or bonds have changed
+     * since, so that this is to be made anew.
      */
-    free: Vec<u32>,
-    pattern: Vec<(u32, u32)>,
-    slots: Vec<[u32; 64]>,
-    /** Sites asleep asked to wake. */
+    levels: Vec<Vec<usize>>,
+    body: Vec<Body>,
+    solid: Vec<Solid>,
+    slow: Vec<f64>,
+    of: Vec<u32>,
+    pose: Vec<Pose>,
+    beams: Vec<Beam>,
+    beam_of: Vec<u32>,
+    level: Box<dyn Fn([i64; 3]) -> u32 + Send>,
+    stale: bool,
+    /** Where the matter of cells that fell asleep lies, while any of it is awake: elsewhere a cell asleep lies at its site's middle. */
+    still: FastMap<[i64; 3], Body>,
     waking: FastSet<[i64; 3]>,
-    /** The solver's levels, kept from step to step while they serve (`Kept`). */
-    kept: Option<Kept>,
-    /** Seconds simulated. */
     pub time: f64,
-    /** Rounds of the solve, all steps; welds broken. */
+    /** Rounds worked; bonds broken. */
     pub rounds: usize,
     pub broke: usize,
+    /** Threads a step's rounds are worked on, at most. */
+    pub threads: usize,
 }
 
 impl<T> Matter<T> {
-    /** None of the lattice of `level` awake, its sites `unit` metres across at level 0. */
-    pub fn new(level: u32, unit: f64) -> Matter<T> {
+    pub fn new(unit: f64) -> Matter<T> {
         Matter {
-            level,
-            h: unit * f64::from(1u32 << level),
+            h: unit,
             cells: Vec::new(),
             at: FastMap::default(),
-            welds: Vec::new(),
-            welded: FastSet::default(),
-            corners: Vec::new(),
-            nodes: Vec::new(),
-            elements: Vec::new(),
+            bonds: Vec::new(),
+            levels: vec![vec![0]],
+            body: Vec::new(),
+            solid: Vec::new(),
             slow: Vec::new(),
-            free: Vec::new(),
-            pattern: Vec::new(),
-            slots: Vec::new(),
+            of: Vec::new(),
+            pose: Vec::new(),
+            beams: Vec::new(),
+            beam_of: Vec::new(),
+            level: Box::new(|_| 0),
+            stale: false,
+            still: FastMap::default(),
             waking: FastSet::default(),
-            kept: None,
             time: 0.0,
             rounds: 0,
             broke: 0,
+            threads: crew::cores(),
         }
     }
 
-    /** Whether any of it is awake. */
     pub fn awake(&self) -> bool {
         !self.cells.is_empty()
     }
 
-    /** The cell at `site`, if it is awake. */
     pub fn at(&self, site: [i64; 3]) -> Option<usize> {
         self.at.get(&site).map(|&i| i as usize)
     }
 
+    fn site_middle(&self, s: [i64; 3]) -> V3 {
+        s.map(|v| (v as f64 + 0.5) * self.h)
+    }
+
+    /** Where cell `i`'s matter is, metres. */
+    pub fn middle(&self, i: usize) -> V3 {
+        let b = &self.body[self.of[i] as usize];
+        add(b.x, times(&b.turn, self.pose[i].x))
+    }
+
+    /** Cell `i`'s matter, as its piece has it: where it is, how it is turned, how it moves. */
+    fn place(&self, i: usize) -> Body {
+        let (b, p) = (&self.body[self.of[i] as usize], &self.pose[i]);
+        let (arm, q) = (times(&b.turn, p.x), qmul(b.q, p.q));
+        Body { x: add(b.x, arm), q, turn: matrix(q), v: add(b.v, cross(b.w, arm)), w: b.w }
+    }
+
+    /** Where the matter of the cell asleep at `site` lies, still. */
+    fn still(&self, site: [i64; 3]) -> Body {
+        self.still.get(&site).copied().unwrap_or_else(|| Body::at(self.site_middle(site), ID))
+    }
+
+    fn body_of(&self, s: Site) -> Body {
+        match s {
+            Site::Awake(i) => self.place(i as usize),
+            Site::Asleep(s) => self.still(s),
+        }
+    }
+
+    fn site_of(&self, s: Site) -> [i64; 3] {
+        match s {
+            Site::Awake(i) => self.cells[i as usize].site,
+            Site::Asleep(s) => s,
+        }
+    }
+
     /**
-     * Wakes `cells`, sites asleep till now, at rest where they are: welded
-     * where the lattice says their faces hold on, to each other and to
-     * sites asleep, and to cells awake as those were welded to them asleep.
+     * Wakes `cells`, asleep till now, at rest where their matter lies,
+     * each a piece till they are gathered: held on where the lattice
+     * says, to each other and to cells asleep; what held on to them
+     * asleep holds on to them awake.
      */
     pub fn wake(&mut self, cells: Vec<Cell<T>>, lattice: &mut dyn Lattice) {
         let first = self.cells.len();
         for c in cells {
             assert!(self.at.insert(c.site, self.cells.len() as u32).is_none(), "{:?} awake already", c.site);
-            self.cells.push(c);
-            self.elements.push(Element::default());
+            self.of.push(self.body.len() as u32);
+            self.pose.push(Pose { x: [0.0; 3], q: ID });
+            self.body.push(self.still(c.site));
+            self.solid.push(Solid::cube(c.mass, self.h, &c.material));
             self.slow.push(0.0);
+            self.cells.push(c);
         }
-        let new = |at: &FastMap<[i64; 3], u32>, s: [i64; 3]| at.get(&s).filter(|&&j| j as usize >= first).copied();
-        for w in &mut self.welds {
-            if let Other::Still(s) = w.j
-                && let Some(j) = new(&self.at, s)
-            {
-                w.j = Other::Cell(j);
+        for b in &mut self.bonds {
+            for s in &mut b.at {
+                if let Site::Asleep(site) = *s
+                    && let Some(&i) = self.at.get(&site)
+                {
+                    *s = Site::Awake(i);
+                }
             }
         }
         for i in first..self.cells.len() {
-            let c = &self.cells[i];
-            for (f, s) in faces(c.site).enumerate() {
-                let (j, material) = match self.at.get(&s) {
-                    Some(&j) if j as usize > i => (Other::Cell(j), self.cells[j as usize].material),
+            let site = self.cells[i].site;
+            for (f, s) in faces(site).enumerate() {
+                let (other, material) = match self.at.get(&s) {
+                    Some(&j) if j as usize > i => (Site::Awake(j), self.cells[j as usize].material),
                     Some(_) => continue,
                     None => match lattice.asleep(s) {
-                        Some(m) => (Other::Still(s), m),
+                        Some(m) => (Site::Asleep(s), m),
                         None => continue,
                     },
                 };
-                let area = lattice.joined(c.site, f);
-                if area > 0.0 {
-                    self.welds.push(weld(i, c.site, j, s, c.material.meet(material), area));
+                if lattice.joined(site, f) {
+                    let bond = self.bond([Site::Awake(i as u32), other], self.cells[i].material.meet(material));
+                    self.bonds.push(bond);
                 }
             }
         }
         let at = &self.at;
         self.waking.retain(|s| !at.contains_key(s));
-        let before = self.corners.clone();
-        let old = std::mem::take(&mut self.nodes);
-        self.join(&before, &old);
-        self.strain();
-    }
-
-    /**
-     * The lattice changed at `sites` (cut), where cells awake may be, and
-     * the host has had those cells hold what they do now: a cell bearing
-     * nothing (`fill` 0) goes, as asleep; each weld of a cell at one of
-     * them, or to one, holds by as much as the lattice says now, if any.
-     * The cells gone.
-     */
-    pub fn changed(&mut self, sites: &FastSet<[i64; 3]>, lattice: &mut dyn Lattice) -> Vec<Cell<T>> {
-        let gone: Vec<bool> = self.cells.iter().map(|c| c.fill == 0.0).collect();
-        let gone = if gone.contains(&true) { self.remove(&gone) } else { Vec::new() };
-        let cells = &self.cells;
-        let site = |j: Other| match j {
-            Other::Cell(j) => cells[j as usize].site,
-            Other::Still(s) => s,
-        };
-        self.welds.retain_mut(|w| {
-            let (a, b) = (cells[w.i as usize].site, site(w.j));
-            if !sites.contains(&a) && !sites.contains(&b) {
-                return true;
-            }
-            // A weld not across a face of its cells' sites, as they have moved, holds as it did.
-            if let Some(f) = face_to(a, b) {
-                w.area = lattice.joined(a, f);
-            }
-            w.area > 0.0
-        });
-        let before = self.corners.clone();
-        let old = std::mem::take(&mut self.nodes);
-        self.join(&before, &old);
-        gone
-    }
-
-    /**
-     * The nodes: each cell's corners, joined where welds share them, held
-     * where a site asleep welds them; each where `before` had it (each
-     * cell's corners there, `old` its nodes), or at its lattice point.
-     */
-    fn join(&mut self, before: &[[u32; 8]], old: &[Node]) {
-        self.kept = None;
-        let n = self.cells.len();
-        let mut up: Vec<usize> = (0..8 * n).collect();
-        let mut held = vec![false; 8 * n];
-        for w in &self.welds {
-            for &(a, b) in &w.corners {
-                let p = 8 * w.i as usize + a as usize;
-                match w.j {
-                    Other::Cell(j) => union(&mut up, p, 8 * j as usize + b as usize),
-                    Other::Still(_) => held[p] = true,
-                }
-            }
-        }
-        let mut node = vec![u32::MAX; 8 * n];
-        self.nodes.clear();
-        self.corners = vec![[0; 8]; n];
-        for p in 0..8 * n {
-            let root = find(&mut up, p);
-            if node[root] == u32::MAX {
-                node[root] = self.nodes.len() as u32;
-                let (i, c) = (root / 8, root % 8);
-                let x = match before.get(i) {
-                    Some(b) => old[b[c] as usize],
-                    None => Node {
-                        x: corner(self.cells[i].site, c).map(|v| v as f64 * self.h),
-                        v: [0.0; 3],
-                        a: [0.0; 3],
-                        mass: 0.0,
-                        held: false,
-                    },
-                };
-                self.nodes.push(Node { mass: 0.0, held: false, ..x });
-            }
-            let k = node[root] as usize;
-            self.corners[p / 8][p % 8] = k as u32;
-            self.nodes[k].mass += self.cells[p / 8].mass / 8.0;
-            self.nodes[k].held |= held[p];
-        }
-        let mut count = 0;
-        self.free = Vec::with_capacity(self.nodes.len());
-        for n in &self.nodes {
-            self.free.push(if n.held { NONE } else { count });
-            count += u32::from(!n.held);
-        }
-        let mut index: FastMap<(u32, u32), u32> = FastMap::default();
-        self.pattern.clear();
-        self.slots = self
-            .corners
-            .iter()
-            .map(|nodes| {
-                let mut slots = [NONE; 64];
-                for a in 0..8 {
-                    for c in a + 1..8 {
-                        let (p, q) = (self.free[nodes[a] as usize], self.free[nodes[c] as usize]);
-                        if p == NONE || q == NONE {
-                            continue;
-                        }
-                        let key = (p.min(q), p.max(q));
-                        let pattern = &mut self.pattern;
-                        let k = *index.entry(key).or_insert_with(|| {
-                            pattern.push(key);
-                            pattern.len() as u32 - 1
-                        });
-                        slots[8 * a + c] = k | if p > q { TURNED } else { 0 };
-                    }
-                }
-                slots
-            })
-            .collect();
-        self.welded = self.welds.iter().flat_map(|w| [(w.i, w.j)].into_iter().chain(cell_of(w.j).map(|j| (j, Other::Cell(w.i))))).collect();
+        self.stale = true;
         self.hold_on();
     }
 
+    /** A bond between two cells at rest as they lie: anchored half way between them, in the frame half way between theirs. */
+    fn bond(&self, at: [Site; 2], material: Material) -> Bond {
+        let p = at.map(|s| self.body_of(s));
+        let point = scale(add(p[0].x, p[1].x), 0.5);
+        let frame = normal(add4(p[0].q, aligned(p[1].q, p[0].q)));
+        let anchors = p.map(|p| Anchor { a: rot(conj(p.q), sub(point, p.x)), c: qmul(conj(p.q), frame) });
+        let d = rot(conj(frame), sub(p[1].x, p[0].x));
+        Bond { at, anchors, n: scale(d, 1.0 / len(d)), material, holds: true }
+    }
+
     /**
-     * Each cell holding on across the faces its welds lie across now: the
-     * way from it to what it is welded to, as they lie, nearest a face's.
-     * So what turned holds on to whichever neighbours its welds now face,
-     * and a weld holds on while one of its cells has hopped and the other
-     * not yet.
+     * Bonds at `sites` hold as the lattice says now; cells that bear
+     * no longer fall asleep, and are given back.
      */
+    pub fn changed(&mut self, sites: &FastSet<[i64; 3]>, lattice: &mut dyn Lattice) -> Vec<Cell<T>> {
+        for k in 0..self.bonds.len() {
+            let [a, c] = self.bonds[k].at.map(|s| self.site_of(s));
+            // A bond not across a face of its cells' sites, as they have moved, holds as it did.
+            if (sites.contains(&a) || sites.contains(&c))
+                && let Some(f) = face_to(a, c)
+            {
+                self.bonds[k].holds = lattice.joined(a, f);
+            }
+        }
+        self.bonds.retain(|b| b.holds);
+        let gone: Vec<bool> = self.cells.iter().map(|c| !c.bears).collect();
+        self.remove(&gone)
+    }
+
+    /** Puts the cells `gone` says to sleep where their matter lies: what held on to them holds on to them asleep. */
+    fn remove(&mut self, gone: &[bool]) -> Vec<Cell<T>> {
+        let mut index = vec![u32::MAX; self.cells.len()];
+        for (kept, i) in (0..self.cells.len()).filter(|&i| !gone[i]).enumerate() {
+            index[i] = kept as u32;
+        }
+        let cells = &self.cells;
+        let asleep = |s: Site| match s {
+            Site::Awake(i) if gone[i as usize] => Site::Asleep(cells[i as usize].site),
+            Site::Awake(i) => Site::Awake(index[i as usize]),
+            s => s,
+        };
+        for b in &mut self.bonds {
+            b.at = b.at.map(asleep);
+        }
+        self.bonds.retain(|b| b.at.iter().any(|s| matches!(s, Site::Awake(_))));
+        let places: Vec<Body> = (0..self.cells.len()).map(|i| self.place(i)).collect();
+        let mut taken = Vec::new();
+        let all = std::mem::take(&mut self.cells).into_iter().zip(std::mem::take(&mut self.of)).zip(std::mem::take(&mut self.pose));
+        for (i, ((c, of), pose)) in all.enumerate() {
+            if gone[i] {
+                self.still.insert(c.site, Body::at(places[i].x, places[i].q));
+                taken.push(c);
+            } else {
+                self.cells.push(c);
+                self.of.push(of);
+                self.pose.push(pose);
+            }
+        }
+        if self.cells.is_empty() {
+            self.still.clear();
+        }
+        self.at = self.cells.iter().enumerate().map(|(i, c)| (c.site, i as u32)).collect();
+        self.stale = true;
+        self.hold_on();
+        taken
+    }
+
+    /**
+     * Has the cells gathered, from now on, at the level `level` gives for
+     * their sites: 0, each by itself; coarser, with the others of its
+     * group there, a group not looked into.
+     */
+    pub fn gather(&mut self, level: impl Fn([i64; 3]) -> u32 + Send + 'static) {
+        self.level = Box::new(level);
+        self.gathered();
+    }
+
+    /**
+     * What a step moves, anew, of the cells and bonds as they are: the
+     * tree of groups. A group of a level is the cells of one cube of the
+     * octree there that bonds join, a cube twice as wide a level up, till
+     * a group is all that is joined (`level_of`). A piece is the group at
+     * the level its cells are gathered at, moving as its matter does now
+     * and keeping its shape as its cells lie, strained or not: its mass,
+     * its middle, its momentum and its angular momentum are its cells',
+     * summed. The pieces are in the order of the tree, by a Z-order curve
+     * within it, so a group at any level is a range of them, and a
+     * thread's part of them is near each other. And the beams, one for
+     * the bonds between each two pieces.
+     */
+    fn gathered(&mut self) {
+        let n = self.cells.len();
+        // Each bond between cells awake joins their groups at the level a cube first holds both: within a piece, the first of all.
+        let mut joins: Vec<(u32, [u32; 2])> = Vec::new();
+        for b in &self.bonds {
+            if let [Site::Awake(i), Site::Awake(j)] = b.at {
+                let [s, t] = [i, j].map(|i| self.cells[i as usize].site);
+                let level = level_of(z_order(s), z_order(t));
+                joins.push((if level <= (self.level)(s).min((self.level)(t)) { 0 } else { level }, [i, j]));
+            }
+        }
+        joins.sort_by_key(|&(level, _)| level);
+        let within = joins.partition_point(|&(level, _)| level == 0);
+        // Of each cell, a cell of its group, level by level, the pieces first.
+        let mut class: Vec<u32> = (0..n as u32).collect();
+        let mut groups: Vec<Vec<u32>> = Vec::new();
+        for joined in std::iter::once(&joins[..within]).chain(joins[within..].chunk_by(|a, b| a.0 == b.0)) {
+            let mut fewer = groups.is_empty();
+            for &(_, [i, j]) in joined {
+                let (a, b) = (found(&mut class, i), found(&mut class, j));
+                class[a.max(b) as usize] = a.min(b);
+                fewer |= a != b;
+            }
+            if fewer {
+                groups.push((0..n as u32).map(|i| found(&mut class, i)).collect());
+            }
+        }
+        let z: Vec<u64> = self.cells.iter().map(|c| z_order(c.site)).collect();
+        let (z, groups) = (&z, &groups);
+        let coarse_first = |i: u32| groups.iter().rev().map(move |of| z[of[i as usize] as usize]);
+        let mut order: Vec<u32> = (0..n as u32).filter(|&i| groups[0][i as usize] == i).collect();
+        order.sort_by(|&i, &j| coarse_first(i).cmp(coarse_first(j)));
+        let pieces = order.len();
+        self.levels = groups
+            .iter()
+            .map(|of| (0..=pieces).filter(|&s| s == 0 || s == pieces || of[order[s] as usize] != of[order[s - 1] as usize]).collect())
+            .collect();
+        let mut rank = vec![0; n];
+        for (s, &i) in order.iter().enumerate() {
+            rank[i as usize] = s as u32;
+        }
+        let places: Vec<Body> = (0..n).map(|i| self.place(i)).collect();
+        let slow: Vec<f64> = self.of.iter().map(|&p| self.slow[p as usize]).collect();
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); pieces];
+        for i in 0..n {
+            self.of[i] = rank[groups[0][i] as usize];
+            members[self.of[i] as usize].push(i);
+        }
+        (self.body, self.solid, self.slow) = (Vec::new(), Vec::new(), Vec::new());
+        for cells in members {
+            self.slow.push(cells.iter().map(|&i| slow[i]).fold(f64::INFINITY, f64::min));
+            let mass: f64 = cells.iter().map(|&i| self.cells[i].mass).sum();
+            let mean =
+                |of: &dyn Fn(&Body) -> V3| cells.iter().fold([0.0; 3], |m, &i| add(m, scale(of(&places[i]), self.cells[i].mass / mass)));
+            let (x, v) = (mean(&|b| b.x), mean(&|b| b.v));
+            let (mut inertia, mut l, mut reach, mut bears) = ([[0.0; 3]; 3], [0.0; 3], 0.0, 0.0);
+            for &i in &cells {
+                let (m, arm) = (self.cells[i].mass, sub(places[i].x, x));
+                let own = Solid::cube(m, self.h, &self.cells[i].material);
+                l = add(l, add(cross(arm, scale(places[i].v, m)), times(&own.inertia, places[i].w)));
+                turning(&mut inertia, arm, m, &own.inertia);
+                reach = f64::max(reach, len(arm) + self.h);
+                bears += own.bears;
+                self.pose[i] = Pose { x: arm, q: places[i].q };
+            }
+            self.body.push(Body { v, w: solve(inertia, l), ..Body::at(x, ID) });
+            self.solid.push(Solid { mass, inertia, reach, bears });
+        }
+        self.span();
+        self.stale = false;
+    }
+
+    pub fn sleep(&mut self) -> Vec<Cell<T>> {
+        let gone = vec![true; self.cells.len()];
+        self.remove(&gone)
+    }
+
+    pub fn waking(&mut self) -> Vec<[i64; 3]> {
+        self.waking.drain().collect()
+    }
+
+    /** Each cell awake holding on across the faces its bonds lie across now. */
     fn hold_on(&mut self) {
         let mut holds = vec![0; self.cells.len()];
-        for w in &self.welds {
-            let d = sub(self.other(w.j), self.middle(w.i as usize));
-            let axis = (0..3).max_by(|&a, &b| d[a].abs().total_cmp(&d[b].abs())).expect("an axis");
-            let f = 2 * axis + usize::from(d[axis] > 0.0);
-            holds[w.i as usize] |= 1 << f;
-            if let Other::Cell(j) = w.j {
-                holds[j as usize] |= 1 << opposite(f);
+        for b in &self.bonds {
+            let x = b.at.map(|s| match s {
+                Site::Awake(i) => self.middle(i as usize),
+                Site::Asleep(s) => self.still(s).x,
+            });
+            for (k, s) in b.at.iter().enumerate() {
+                if let Site::Awake(i) = *s {
+                    let d = sub(x[1 - k], x[k]);
+                    let axis = (0..3).max_by(|&a, &c| d[a].abs().total_cmp(&d[c].abs())).expect("an axis");
+                    holds[i as usize] |= 1 << (2 * axis + usize::from(d[axis] > 0.0));
+                }
             }
         }
         for (c, h) in self.cells.iter_mut().zip(holds) {
@@ -461,464 +685,379 @@ impl<T> Matter<T> {
         }
     }
 
-    /**
-     * Takes the cells `gone` says out, asleep: cells welded to them are
-     * welded to their sites instead, which hold still. The cells taken out.
-     */
-    fn remove(&mut self, gone: &[bool]) -> Vec<Cell<T>> {
-        let mut index = vec![u32::MAX; self.cells.len()];
-        let mut kept = 0;
-        for i in 0..self.cells.len() {
-            if !gone[i] {
-                index[i] = kept;
-                kept += 1;
-            }
-        }
-        let cells = &self.cells;
-        self.welds = std::mem::take(&mut self.welds)
-            .into_iter()
-            .filter_map(|w| {
-                let i = w.i as usize;
-                match (gone[i], w.j) {
-                    (false, Other::Cell(j)) if gone[j as usize] => Some(Weld { i: index[i], j: Other::Still(cells[j as usize].site), ..w }),
-                    (false, Other::Cell(j)) => Some(Weld { i: index[i], j: Other::Cell(index[j as usize]), ..w }),
-                    (false, Other::Still(_)) => Some(Weld { i: index[i], ..w }),
-                    (true, Other::Cell(j)) if !gone[j as usize] => Some(Weld {
-                        i: index[j as usize],
-                        j: Other::Still(cells[i].site),
-                        corners: w.corners.iter().map(|&(a, b)| (b, a)).collect(),
-                        n: scale(w.n, -1.0),
-                        ..w
-                    }),
-                    (true, _) => None,
-                }
-            })
-            .collect();
-        let before: Vec<[u32; 8]> = (0..self.cells.len()).filter(|&i| !gone[i]).map(|i| self.corners[i]).collect();
-        let mut taken = Vec::new();
-        let (mut cells, mut elements, mut slow) = (Vec::new(), Vec::new(), Vec::new());
-        let all = std::mem::take(&mut self.cells).into_iter().zip(std::mem::take(&mut self.elements)).zip(std::mem::take(&mut self.slow));
-        for (i, ((c, e), s)) in all.enumerate() {
-            if gone[i] {
-                taken.push(c);
-            } else {
-                cells.push(c);
-                elements.push(e);
-                slow.push(s);
-            }
-        }
-        (self.cells, self.elements, self.slow) = (cells, elements, slow);
-        self.at = self.cells.iter().enumerate().map(|(i, c)| (c.site, i as u32)).collect();
-        let old = std::mem::take(&mut self.nodes);
-        self.join(&before, &old);
-        taken
+    /** A contact of `material`: as stiff as a bond along; it bears what a face does in compression or, held against sliding, in shear. */
+    fn touch(&self, material: Material) -> Touch {
+        Touch { k: material.e * self.h, strength: material.compression.min(material.shear / FRICTION) * self.h * self.h }
     }
 
-    /** Puts all of it to sleep where it is: the cells, holding on as they are welded. */
-    pub fn sleep(&mut self) -> Vec<Cell<T>> {
-        let gone = vec![true; self.cells.len()];
-        self.remove(&gone)
-    }
-
-    /** The sites asleep asked to wake since this was asked last. */
-    pub fn waking(&mut self) -> Vec<[i64; 3]> {
-        self.waking.drain().collect()
-    }
-
-    /** Where a cell's matter is, metres: its corners' middle. */
-    fn middle(&self, i: usize) -> V3 {
-        self.corners[i].iter().fold([0.0; 3], |m, &k| add(m, scale(self.nodes[k as usize].x, 0.125)))
-    }
-
-    /** How fast a cell moves, with `v` its nodes' speeds. */
-    fn velocity(&self, j: Other, v: &[V3]) -> V3 {
-        match j {
-            Other::Cell(j) => self.corners[j as usize].iter().fold([0.0; 3], |m, &k| add(m, scale(v[k as usize], 0.125))),
-            Other::Still(_) => [0.0; 3],
-        }
-    }
-
-    fn site_middle(&self, site: [i64; 3]) -> V3 {
-        site.map(|v| (v as f64 + 0.5) * self.h)
-    }
-
-    fn other(&self, j: Other) -> V3 {
-        match j {
-            Other::Cell(j) => self.middle(j as usize),
-            Other::Still(s) => self.site_middle(s),
-        }
-    }
-
-    /** A cell's stiffness, Pa: its material's over its share of its cube that bears. */
-    fn e(&self, i: usize) -> f64 {
-        self.cells[i].material.e * self.cells[i].fill
-    }
-
-    /** Each cell's turn and strain, as its corners are now: what a step's system and a weld's stress are of. */
-    fn strain(&mut self) {
-        for i in 0..self.cells.len() {
-            let x = self.corners[i].map(|k| self.nodes[k as usize].x);
-            self.elements[i].follow(&x, self.h);
-        }
-    }
-
-    /**
-     * The share of its strength each weld uses, as either of its cells
-     * bears it, over as much of it as holds on: pulled or pushed across it
-     * at its most at a corner of the face, as bending does; slid along it
-     * as the face's corners do on the mean, as a trilinear cube bent bears
-     * a shear at its corners that is its own (it locks), not the matter's,
-     * and that is gone over the face.
-     */
-    fn used(&self) -> Vec<f64> {
-        // Each cell's stress at each of its corners, once.
-        let stress: Vec<[M3; 8]> =
-            (0..self.cells.len()).map(|i| std::array::from_fn(|c| scaled(&self.elements[i].stress(c, self.h), self.e(i)))).collect();
-        // As cell `i` bears it, at its corners of the face: the first of each pair, or the second.
-        let across = |i: usize, second: bool, w: &Weld| {
-            let m = &w.material;
-            let (mut normal, mut slide) = (0.0f64, [0.0; 3]);
-            for &(a, b) in &w.corners {
-                let c = if second { b } else { a };
-                let t = times(&stress[i][c as usize], w.n);
-                let along = dot(t, w.n);
-                normal = normal.max(along / m.tension).max(-along / m.compression);
-                slide = add(slide, sub(t, scale(w.n, along)));
-            }
-            normal.max(dot_len(slide) / w.corners.len() as f64 / m.shear)
+    /** The beams: one for the bonds between each two pieces. */
+    fn span(&mut self) {
+        let piece = |s: Site| match s {
+            Site::Awake(i) => Site::Awake(self.of[i as usize]),
+            asleep => asleep,
         };
-        let weld = |w: &Weld| {
-            let most = match w.j {
-                Other::Cell(j) => across(w.i as usize, false, w).max(across(j as usize, true, w)),
-                Other::Still(_) => across(w.i as usize, false, w),
+        let (mut between, mut ends): (FastMap<[Site; 2], u32>, Vec<[Site; 2]>) = (FastMap::default(), Vec::new());
+        let mut bonds: Vec<(u32, usize, bool)> = Vec::new();
+        self.beam_of = vec![u32::MAX; self.bonds.len()];
+        for (k, b) in self.bonds.iter().enumerate() {
+            let at = b.at.map(piece);
+            if at[0] == at[1] {
+                continue;
+            }
+            let (beam, turned) = match between.get(&[at[1], at[0]]) {
+                Some(&beam) => (beam, true),
+                None => {
+                    let beam = *between.entry(at).or_insert_with(|| {
+                        ends.push(at);
+                        (ends.len() - 1) as u32
+                    });
+                    (beam, false)
+                }
             };
-            most / w.area
-        };
-        self.welds.iter().map(weld).collect()
-    }
-
-    /**
-     * The cells not welded that overlap (balls a cell across), the sites
-     * asleep that bear among them: about where each cell is, which is its
-     * site's but while a hop waits.
-     */
-    fn contacts(&self, lattice: &mut dyn Lattice) -> Vec<Contact> {
-        let middles: Vec<V3> = (0..self.cells.len()).map(|i| self.middle(i)).collect();
-        let mut contacts = Vec::new();
-        let mut met: FastSet<(u32, u32)> = FastSet::default();
-        for (i, c) in self.cells.iter().enumerate() {
-            let p = middles[i];
-            let here = p.map(|v| (v / self.h).floor() as i64);
-            // Not the site it is in, if not its own: so deep in it, which way it would be pushed out is anyone's guess.
-            for s in about(here) {
-                // How far it is first, the cheapest to ask: a pair too far is too far from either side.
-                let (j, between) = match self.at.get(&s) {
-                    Some(&j) if j as usize != i => (Other::Cell(j), sub(middles[j as usize], p)),
-                    Some(_) => continue,
-                    None => (Other::Still(s), sub(self.site_middle(s), p)),
-                };
-                let length = dot_len(between);
-                if !(length < self.h * TOUCH && length > 1e-9) {
-                    continue;
-                }
-                let other = match j {
-                    Other::Cell(j) if met.insert((j.min(i as u32), j.max(i as u32))) => self.cells[j as usize].material,
-                    Other::Cell(_) => continue,
-                    Other::Still(s) => match lattice.asleep(s) {
-                        Some(m) => m,
-                        None => continue,
-                    },
-                };
-                if self.welded.contains(&(i as u32, j)) {
-                    continue;
-                }
-                let meet = c.material.meet(other);
-                let most = CRUSH * meet.compression.min(meet.shear / FRICTION) * self.h * self.h;
-                let k = meet.e * self.h;
-                let n = scale(between, 1.0 / length);
-                contacts.push(Contact { i: i as u32, j, n, overlap: self.h - length, k, t: k, most, used: 0.0 });
-            }
+            bonds.push((beam, k, turned));
+            self.beam_of[k] = beam;
         }
-        contacts
+        bonds.sort_unstable();
+        self.beams = bonds.chunk_by(|a, b| a.0 == b.0).map(|b| self.beam(ends[b[0].0 as usize], b)).collect();
     }
 
     /**
-     * The system of a step `dt` long over the nodes no site asleep holds
-     * (`free`): (M + (dt² + β dt) K) v′ = M v + dt F, with K the cells'
-     * stiffness, each turned with its cell, in the pairs `pattern` has.
+     * The bonds `bonds` (each's beam, itself, and whether its second cell
+     * is of the first piece), all there are between the two pieces `at`,
+     * as one beam: anchored at the mean of their anchors, each a face
+     * where it is anchored; as long as the
+     * pieces' middles are apart along it, a cell at least.
      */
-    fn system(&self, dt: f64) -> (System, Vec<V3>) {
-        let unknowns: Vec<usize> = (0..self.nodes.len()).filter(|&k| self.free[k] != NONE).collect();
-        let mut s = System {
-            sites: unknowns.iter().map(|&k| self.nodes[k].x.map(|v| (v / self.h).round() as i64)).collect(),
-            at: unknowns.iter().map(|&k| self.nodes[k].x).collect(),
-            diag: unknowns.iter().map(|&k| block([1.0, 0.0, 0.0], self.nodes[k].mass, self.nodes[k].mass)).collect(),
-            pairs: self.pattern.iter().map(|&(p, q)| (p, q, [[0.0; 3]; 3])).collect(),
-        };
-        let mut b: Vec<V3> = unknowns.iter().map(|&k| scale(add(self.nodes[k].v, [0.0, -GRAVITY * dt, 0.0]), self.nodes[k].mass)).collect();
-        let stiff = dt * dt + DAMPING * dt;
-        for (i, e) in self.elements.iter().enumerate() {
-            let k = self.e(i) * self.h;
-            let nodes = self.corners[i];
-            for (a, f) in e.forces().iter().enumerate() {
-                if let Some(b) = b.get_mut(self.free[nodes[a] as usize] as usize) {
-                    *b = add(*b, scale(*f, -k * dt));
+    fn beam(&self, at: [Site; 2], bonds: &[(u32, usize, bool)]) -> Beam {
+        // A bond's anchors in its pieces' frames, the first piece's first, and its way.
+        let held = |&(_, k, turned): &(u32, usize, bool)| {
+            let b = &self.bonds[k];
+            let mut anchors: [Anchor; 2] = std::array::from_fn(|e| match b.at[e] {
+                Site::Awake(i) => {
+                    let p = &self.pose[i as usize];
+                    Anchor { a: add(p.x, rot(p.q, b.anchors[e].a)), c: qmul(p.q, b.anchors[e].c) }
                 }
-            }
-            for a in 0..8 {
-                let p = self.free[nodes[a] as usize];
-                if p != NONE {
-                    let m = e.stiffness(a, a);
-                    (0..3).for_each(|r| (0..3).for_each(|c| s.diag[p as usize][r][c] += m[r][c] * k * stiff));
-                }
-                for c in a + 1..8 {
-                    let slot = self.slots[i][8 * a + c];
-                    if slot == NONE {
-                        continue;
-                    }
-                    let m = e.stiffness(a, c);
-                    let into = &mut s.pairs[(slot & !TURNED) as usize].2;
-                    let turned = slot & TURNED != 0;
-                    (0..3).for_each(|r| (0..3).for_each(|c| into[r][c] += if turned { m[c][r] } else { m[r][c] } * k * stiff));
-                }
-            }
-        }
-        (s, b)
-    }
-
-    /**
-     * `system` and `b` with the contacts' stiffness and forces, each shared
-     * out among the corners of its cells, as their mass is.
-     */
-    fn with_contacts(&self, dt: f64, system: &System, b: &[V3], contacts: &[Contact]) -> (System, Vec<V3>) {
-        let (mut s, mut b) = (system.clone(), b.to_vec());
-        let free = &self.free;
-        let add_block = |s: &mut System, p: u32, q: u32, m: &M3| {
-            let (p, q) = (free[p as usize], free[q as usize]);
-            if p == NONE || q == NONE {
-                return;
-            }
-            if p == q {
-                (0..3).for_each(|r| (0..3).for_each(|c| s.diag[p as usize][r][c] += m[r][c]));
-            } else {
-                // The same pair twice is two blocks, which a product adds: so is the matrix.
-                s.pairs.push((p, q, *m));
-            }
-        };
-        for c in contacts {
-            // On the cells' middles, each its corners' mean: an eighth of the force on each corner, C / 64 between any two.
-            // Not damped: a contact damped would hold what parts from it, as glue.
-            let m = scaled(&block(c.n, c.k, c.t), dt * dt / 64.0);
-            let force = scale(c.n, -c.k * c.overlap.min(PUSH_APART * dt) * dt / 8.0);
-            let cells = [Some(c.i), cell_of(c.j)].map(|i| i.map(|i| self.corners[i as usize]));
-            for (side, corners) in cells.iter().enumerate() {
-                let Some(corners) = corners else { continue };
-                for a in 0..8 {
-                    if let Some(b) = b.get_mut(free[corners[a] as usize] as usize) {
-                        *b = add(*b, scale(force, if side == 0 { 1.0 } else { -1.0 }));
-                    }
-                    for c in a..8 {
-                        add_block(&mut s, corners[a], corners[c], &m);
-                    }
-                }
-            }
-            if let [Some(mine), Some(theirs)] = cells {
-                for a in 0..8 {
-                    for c in 0..8 {
-                        add_block(&mut s, mine[a], theirs[c], &scaled(&m, -1.0));
-                    }
-                }
-            }
-        }
-        (s, b)
-    }
-
-    /**
-     * A step of `dt`: the nodes' new speeds, all at once, and where they
-     * move by them; contacts that would pull let go, those that would hold
-     * past friction let slide. The contacts, each with the share of the
-     * most it pushes it was asked to.
-     */
-    fn solve_step(&mut self, dt: f64, lattice: &mut dyn Lattice) -> Vec<Contact> {
-        let mut contacts = self.contacts(lattice);
-        // The solve starts from the speeds changing as they did the step before.
-        let mut v: Vec<V3> = self.nodes.iter().filter(|n| !n.held).map(|n| add(n.v, scale(n.a, dt))).collect();
-        let touching: Vec<(u32, Other)> = contacts.iter().map(|c| (c.i, c.j)).collect();
-        let mut kept = self.kept.take().filter(|k| k.touching == touching && k.past <= REMAKE);
-        let free = &self.free;
-        let speeds = |v: &[V3]| -> Vec<V3> { free.iter().map(|&u| if u == NONE { [0.0; 3] } else { v[u as usize] }).collect() };
-        let (elements, b) = self.system(dt);
-        for round in 0..CONTACT_ROUNDS {
-            let (system, b) = self.with_contacts(dt, &elements, &b, &contacts);
-            // Levels kept serve as well as they fit, never wrongly; made anew, they serve the rounds after.
-            let solved = kept.as_ref().and_then(|k| k.solver.solve(&system, &b, &mut v, TOLERANCE));
-            let rounds = solved.unwrap_or_else(|| {
-                let solver = Solver::new(&system, self.h);
-                let rounds = solver.solve(&system, &b, &mut v, TOLERANCE).unwrap_or(solve::ROUNDS);
-                kept = Some(Kept { solver, touching: touching.clone(), first: rounds, past: 0 });
-                rounds
+                Site::Asleep(_) => b.anchors[e],
             });
-            if round == 0
-                && let Some(k) = &mut kept
-            {
-                k.past += rounds.saturating_sub(k.first);
+            if turned {
+                anchors.swap(0, 1);
             }
-            self.rounds += rounds;
-            let all = speeds(&v);
-            let mut changed = false;
-            let before = contacts.len();
-            contacts.retain_mut(|c| {
-                let rel = sub(self.velocity(c.j, &all), self.velocity(Other::Cell(c.i), &all));
-                let along = dot(rel, c.n);
-                let push = c.k * (c.overlap.min(PUSH_APART * dt) - dt * along);
-                if push < 0.0 {
-                    changed = true;
-                    return false;
-                }
-                // Pushed harder, it crushes, a little each step, rather than break what it is welded to: as stiff as pushes `most`.
-                c.used = c.used.max(push / c.most);
-                let push = if push > c.most * 1.01 {
-                    (c.k, c.t) = (c.k * c.most / push, c.t * c.most / push);
-                    changed = true;
-                    c.most
-                } else {
-                    push
-                };
-                let held = c.t * dt * dot_len(sub(rel, scale(c.n, along)));
-                // A hundredth past friction, so that what was let slide is not let slide again.
-                if held > FRICTION * push * 1.01 {
-                    c.t *= FRICTION * push / held;
-                    changed = true;
-                }
-                true
+            (anchors, if turned { scale(b.n, -1.0) } else { b.n })
+        };
+        let (first, n) = held(&bonds[0]);
+        let share = 1.0 / bonds.len() as f64;
+        let anchors: [Anchor; 2] = std::array::from_fn(|e| {
+            let (a, c) = bonds.iter().map(held).fold(([0.0; 3], [0.0; 4]), |(a, c), (anchors, _)| {
+                (add(a, scale(anchors[e].a, share)), add4(c, aligned(anchors[e].c, first[e].c)))
             });
-            if !changed {
-                break;
-            }
-            // Levels made with a contact let go fit what is left badly, as if it still held what it parts.
-            if contacts.len() < before {
-                kept = None;
-            }
-        }
-        self.kept = kept;
-        let v = speeds(&v);
-        for (n, v) in self.nodes.iter_mut().zip(&v) {
-            n.a = scale(sub(*v, n.v), 1.0 / dt);
-        }
-        self.advance(&v, dt);
-        contacts
-    }
-
-    /**
-     * Moves the nodes at speeds `v` for `dt`: each piece's turn as a whole
-     * exactly, and only what bends it along a line. Moved along a line,
-     * what turns would be stretched each step by its turn in the step
-     * squared, which damping lets go of only slowly: a post toppling would
-     * break. A piece turns about its middle, or, held, about its held
-     * nodes, which hold still.
-     */
-    fn advance(&mut self, v: &[V3], dt: f64) {
-        let (piece, count) = sets(self.nodes.len(), self.corners.iter().flat_map(|c| c[1..].iter().map(|&k| (c[0] as usize, k as usize))));
-        // Of each piece, its free nodes by mass and its held nodes by count: how much, and where and how fast, summed.
-        let mut of = vec![[(0.0, [0.0; 3], [0.0; 3]); 2]; count];
-        for (k, n) in self.nodes.iter().enumerate() {
-            let p = &mut of[piece[k] as usize][usize::from(n.held)];
-            let w = if n.held { 1.0 } else { n.mass };
-            *p = (p.0 + w, add(p.1, scale(n.x, w)), add(p.2, scale(v[k], w)));
-        }
-        let (middle, speed): (Vec<V3>, Vec<V3>) = of
-            .iter()
-            .map(|&[free, held]| {
-                let (w, x, v) = if held.0 > 0.0 { held } else { free };
-                (scale(x, 1.0 / w), scale(v, 1.0 / w))
+            Anchor { a, c: normal(c) }
+        });
+        let from = matrix(conj(anchors[0].c));
+        let squares = bonds.iter().map(held).map(|(a, _)| (Section::square(self.h, n), times(&from, sub(a[0].a, anchors[0].a))));
+        let Section { area, second } = Section::sum(squares);
+        let [from, to] = anchors.map(|f| rot(conj(f.c), f.a));
+        let length = dot(n, sub(from, to)).max(self.h);
+        let material = bonds.iter().map(|&(_, k, _)| self.bonds[k].material).reduce(Material::meet).expect("a bond");
+        let (e, g) = (material.e, material.e / (2.0 * (1.0 + NU)));
+        // Bent about an axis, it is as stiff as its second moment across that axis; twisted, as both across `n`.
+        let polar = second[0][0] + second[1][1] + second[2][2];
+        let turn = std::array::from_fn(|r| {
+            std::array::from_fn(|c| {
+                let (same, along) = (f64::from(u8::from(r == c)), n[r] * n[c]);
+                (e * (polar * (same - along) - second[r][c]) + g * polar * along) / length
             })
-            .unzip();
-        let mut spin = vec![[0.0; 3]; count];
-        let mut inertia = vec![[[0.0; 3]; 3]; count];
-        for (k, n) in self.nodes.iter().enumerate() {
-            let p = piece[k] as usize;
-            let r = sub(n.x, middle[p]);
-            spin[p] = add(spin[p], scale(cross(r, sub(v[k], speed[p])), n.mass));
-            for i in 0..3 {
-                for j in 0..3 {
-                    inertia[p][i][j] += n.mass * (if i == j { dot(r, r) } else { 0.0 } - r[i] * r[j]);
-                }
-            }
-        }
-        let omega: Vec<V3> = (0..count).map(|p| times(&solve::inverse(&inertia[p]), spin[p])).collect();
-        let turned: Vec<M3> = omega.iter().map(|&w| matrix(turn(scale(w, dt)))).collect();
-        for (k, n) in self.nodes.iter_mut().enumerate() {
-            let p = piece[k] as usize;
-            let relative = sub(v[k], speed[p]);
-            n.v = add(speed[p], times(&turned[p], relative));
-            if !n.held {
-                let r = sub(n.x, middle[p]);
-                let bends = sub(relative, cross(omega[p], r));
-                n.x = add(add(middle[p], scale(speed[p], dt)), times(&turned[p], add(r, scale(bends, dt))));
-            }
+        });
+        let reach = std::array::from_fn(|c| (3.0 * second[c][c] / area).sqrt());
+        Beam { at, anchors, n, material, length, k: [e, g].map(|k| k * area / length), turn, reach }
+    }
+
+    /**
+     * Beam `b`, its pieces as `body` has them at `at`: what it does to them
+     * after a step of `dt`, at the point half way between its anchors, and
+     * the share of its strength it uses. The gap between its anchors and
+     * the turn between their frames, each in the frame half way between,
+     * are as small as matter bears, so taken to first order.
+     */
+    fn strained(b: &Beam, at: [u32; 2], body: &[Body], dt: f64) -> Pull {
+        let p = at.map(|k| &body[k as usize]);
+        let arm: [V3; 2] = std::array::from_fn(|k| times(&p[k].turn, b.anchors[k].a));
+        let f: [Q; 2] = std::array::from_fn(|k| qmul(p[k].q, b.anchors[k].c));
+        let f1 = aligned(f[1], f[0]);
+        let turn = qmul(conj(f[0]), f1);
+        let to = matrix(normal(add4(f[0], f1)));
+        let theta = scale([turn[1], turn[2], turn[3]], 2.0);
+        let velocity = |k: usize| add(p[k].v, cross(p[k].w, arm[k]));
+        let ends = [add(p[0].x, arm[0]), add(p[1].x, arm[1])];
+        let gap = times_t(&to, sub(ends[1], ends[0]));
+        let speed = times_t(&to, sub(velocity(1), velocity(0)));
+        let spin = times_t(&to, sub(p[1].w, p[0].w));
+        let n = b.n;
+        let split = |v: V3| {
+            let along = dot(v, n);
+            (along, sub(v, scale(n, along)))
+        };
+        let ((along, slide), (along_v, slide_v)) = (split(gap), split(speed));
+        let held = |x: V3, rate: V3| add(x, scale(rate, DAMPING));
+        let force = times(&to, add(scale(n, b.k[0] * (along + DAMPING * along_v)), scale(held(slide, slide_v), b.k[1])));
+        let moment = times(&to, times(&b.turn, held(theta, spin)));
+        // Its stresses, as beam theory has them at the face: pulled or pushed, and bent, where its section reaches farthest;
+        // slid, at its middle, half as much again as the mean; twisted, as far out.
+        let (mat, l) = (&b.material, b.length);
+        let (e, g) = (mat.e, mat.e / (2.0 * (1.0 + NU)));
+        let bending = cross(n, theta);
+        let bent = e / l * (0..3).map(|c| bending[c].abs() * b.reach[c]).sum::<f64>();
+        let pull = e * along / l;
+        let shear = g / l * (1.5 * len(slide) + dot(theta, n).abs() * len(b.reach));
+        let used = ((pull + bent) / mat.tension).max((bent - pull) / mat.compression).max(shear / mat.shear);
+        Pull {
+            f: force,
+            m: moment,
+            p: scale(add(ends[0], ends[1]), 0.5),
+            n: times(&to, n),
+            k: b.k.map(|k| k * (dt + DAMPING)),
+            turn: turned(&to, &b.turn).map(|row| scale(row, dt + DAMPING)),
+            gap: 0.0,
+            used,
         }
     }
 
     /**
-     * A step of time, as long as lets no node move more than MOVE of a
-     * cell, at most LONGEST_STEP: the nodes move, welds past their
-     * strength break, matter moves between sites (`hops`), what is at rest
-     * falls asleep. The cells that fell asleep: the lattice holds them
-     * still from now on, holding on as they say.
+     * Two cells, at `arms` in their pieces as `body` has those after a
+     * step of `dt`, as balls a cell across, at the point half way between
+     * them: how far apart they are, less than nothing where they overlap;
+     * the force on the first there, as their overlap pushes it apart, or,
+     * apart, as they would pull were they held from where they meet; held
+     * against sliding in the step as far as friction lets it; and the
+     * share of what it bears that the push is.
+     */
+    fn touched(h: f64, (t, arms): &(Touch, [V3; 2]), at: [u32; 2], body: &[Body], dt: f64) -> Pull {
+        let [p, o] = at.map(|k| &body[k as usize]);
+        let d = sub(add(p.x, times(&p.turn, arms[0])), add(o.x, times(&o.turn, arms[1])));
+        let l = len(d).max(1e-12);
+        let (n, deep) = (scale(d, 1.0 / l), h - l);
+        let meet = add(add(o.x, times(&o.turn, arms[1])), scale(d, 0.5));
+        // Held against sliding as a spring holds what slid in the step, as far as friction lets it;
+        // past that it slides, and is held, to a round, as by the softer spring that would hold it as hard.
+        let rel = sub(add(p.v, cross(p.w, sub(meet, p.x))), add(o.v, cross(o.w, sub(meet, o.x))));
+        let slid = sub(rel, scale(n, dot(rel, n)));
+        let hold = (t.k * dt).min(FRICTION * t.k * deep.max(0.0) / len(slid).max(1e-300));
+        let f = sub(scale(n, t.k * deep), scale(slid, hold));
+        Pull { f, m: [0.0; 3], p: meet, n, k: [t.k * dt, hold], turn: [[0.0; 3]; 3], gap: -deep, used: t.k * deep / t.strength }
+    }
+
+    /**
+     * What a step's rounds read, as the pieces are now: the pieces by slot;
+     * the springs, a beam for the bonds between each two pieces, and a
+     * contact for each two cells of two pieces, not held on to each other,
+     * near enough to touch while nothing moves more than `reach`; of each
+     * spring, at how many levels, from the finest, its pieces are of two
+     * groups.
+     */
+    fn frame_of(&self, lattice: &mut dyn Lattice, reach: f64) -> Frame {
+        let (n, h) = (self.body.len(), self.h);
+        let places: Vec<V3> = (0..self.cells.len()).map(|i| self.middle(i)).collect();
+        let group = |from: &[usize], piece: u32| from.partition_point(|&first| first <= piece as usize);
+        let across =
+            |[a, b]: [u32; 2]| self.levels.iter().filter(|from| a.max(b) as usize >= n || group(from, a) != group(from, b)).count() as u8;
+        let mut body = self.body.clone();
+        let mut mass: Vec<f64> = self.solid.iter().map(|s| s.mass).collect();
+        let inertia = self.solid.iter().map(|s| s.inertia).collect();
+        let bears = self.solid.iter().map(|s| s.bears).collect();
+        let (mut asleep, mut slot_of) = (Vec::new(), FastMap::default());
+        // A piece's slot, or a cell asleep's.
+        let mut slot = |s: Site| match s {
+            Site::Awake(i) => i,
+            Site::Asleep(site) => *slot_of.entry(site).or_insert_with(|| {
+                body.push(self.still(site));
+                mass.push(f64::INFINITY);
+                asleep.push(site);
+                (body.len() - 1) as u32
+            }),
+        };
+        // The springs' pieces and their laws: a beam for the bonds between each two, then a contact for each pair of cells,
+        // of two pieces and not held on to each other, that may touch.
+        let mut pairs: Vec<([u32; 2], Law)> = Vec::new();
+        for (k, b) in self.beams.iter().enumerate() {
+            pairs.push((b.at.map(&mut slot), Law::Bond(k as u32)));
+        }
+        // A cell by number: awake, its index; asleep, past those, as its slot is past the pieces'.
+        let cells = self.cells.len() as u32;
+        let mut number = |s: Site| match s {
+            Site::Awake(i) => (i, self.of[i as usize]),
+            asleep => {
+                let slot = slot(asleep);
+                (cells + slot - n as u32, slot)
+            }
+        };
+        let mut bonded: FastSet<[u32; 2]> = FastSet::default();
+        for b in &self.bonds {
+            let [(i, _), (j, _)] = b.at.map(&mut number);
+            bonded.insert([i.min(j), i.max(j)]);
+        }
+        let mut touches = Vec::new();
+        // Cells awake by the box two cells across their middle is in: two that may touch are in boxes side by side.
+        let in_box = |x: V3| x.map(|v| (v / (2.0 * h)).floor() as i64);
+        let mut boxes: FastMap<[i64; 3], Vec<u32>> = FastMap::default();
+        for (i, b) in places.iter().enumerate() {
+            boxes.entry(in_box(*b)).or_default().push(i as u32);
+        }
+        for (i, b) in places.iter().enumerate() {
+            let near = |o: V3| len(sub(o, *b)) < h + 2.0 * reach;
+            let mut others: Vec<(Site, Material, V3)> = Vec::new();
+            let in_boxes = std::iter::once(in_box(*b)).chain(about(in_box(*b))).flat_map(|b| boxes.get(&b)).flatten();
+            others.extend(
+                in_boxes
+                    .filter(|&&j| j > i as u32 && self.of[j as usize] != self.of[i] && near(places[j as usize]))
+                    .map(|&j| (Site::Awake(j), self.cells[j as usize].material, self.pose[j as usize].x)),
+            );
+            // Cells asleep lie at their sites, so those that may touch are a site away.
+            let here = b.map(|v| (v / h).floor() as i64);
+            for site in std::iter::once(here).chain(about(here)) {
+                if !self.at.contains_key(&site)
+                    && let Some(m) = lattice.asleep(site)
+                    && near(self.still(site).x)
+                {
+                    others.push((Site::Asleep(site), m, [0.0; 3]));
+                }
+            }
+            let me = self.of[i];
+            for (other, material, arm) in others {
+                let (j, to) = number(other);
+                if !bonded.contains(&[j.min(i as u32), j.max(i as u32)]) {
+                    pairs.push(([me, to], Law::Touch(touches.len() as u32)));
+                    touches.push((self.touch(self.cells[i].material.meet(material)), [self.pose[i].x, arm]));
+                }
+            }
+        }
+        pairs.sort_by_key(|(at, _)| at[0].min(at[1]));
+        let springs: Vec<Spring> =
+            pairs.into_iter().map(|(at, law)| Spring { at, law, across: across(at), pull: Pull::default() }).collect();
+        // Each piece awake's springs, and which end of each it is.
+        let mut start = vec![0; n + 1];
+        for &i in springs.iter().flat_map(|s| &s.at).filter(|&&i| (i as usize) < n) {
+            start[i as usize + 1] += 1;
+        }
+        for i in 0..n {
+            start[i + 1] += start[i];
+        }
+        let mut ends = vec![(0, 0); start[n]];
+        let mut next = start.clone();
+        for (k, s) in springs.iter().enumerate() {
+            for (end, &i) in s.at.iter().enumerate().filter(|&(_, &i)| (i as usize) < n) {
+                ends[next[i as usize]] = (k as u32, end);
+                next[i as usize] += 1;
+            }
+        }
+        Frame { body, mass, inertia, bears, asleep, springs, touches, start, ends }
+    }
+
+    /**
+     * A step of time, FRAME at most and as long as moves nothing more than
+     * REACH of a cell: the pieces carried, then the rounds, worked on
+     * threads, as the head of this file has them. Beams past their
+     * strength as the step ends break. Then matter moves to the next
+     * site, and what is at rest falls asleep, and is given back.
      */
     pub fn step(&mut self, lattice: &mut dyn Lattice) -> Vec<Cell<T>> {
         if self.cells.is_empty() {
             return Vec::new();
         }
-        let fastest = self.nodes.iter().map(|n| dot_len(n.v)).fold(0.0, f64::max);
-        let dt = LONGEST_STEP.min(MOVE * self.h / fastest.max(1e-9));
-        let contacts = self.solve_step(dt, lattice);
-        self.time += dt;
-        for i in 0..self.cells.len() {
-            let fastest = self.corners[i].iter().map(|&k| dot_len(self.nodes[k as usize].v)).fold(0.0, f64::max);
-            self.slow[i] = if fastest < SLOW { self.slow[i] + dt } else { 0.0 };
+        if self.stale {
+            self.gathered();
         }
-        self.strain();
-        let used = self.used();
-        let borne = self.welds.iter().zip(&used).map(|(w, &u)| (w.j, u)).chain(contacts.iter().map(|c| (c.j, c.used)));
-        for (j, used) in borne {
-            if let Other::Still(s) = j
-                && used > WAKE
-            {
-                self.waking.insert(s);
+        let fastest = self.body.iter().zip(&self.solid).map(|(b, s)| len(b.v) + len(b.w) * s.reach).fold(0.0, f64::max);
+        let dt = FRAME.min(REACH * self.h / fastest.max(1e-9));
+        let mut frame = self.frame_of(lattice, REACH * self.h);
+        let (n, h, beams, touches, levels) = (self.body.len(), self.h, &self.beams, &frame.touches, &self.levels);
+        let carried = carried(&frame.body, &frame.mass, &frame.inertia, levels, dt);
+        // How hard each piece is to turn, as it is carried.
+        frame.inertia.iter_mut().zip(&carried).for_each(|(j, b)| *j = turned(&b.turn, j));
+        let (mut body, mut springs) = (carried.clone(), std::mem::take(&mut frame.springs));
+        let round = Round { frame: &frame, carried: &carried, h, dt };
+        let count = springs.len();
+        let threads = self.threads.min(count / SPRINGS_A_THREAD).max(1);
+        let (cells, pulls) = (Shared::new(&mut body), Shared::new(&mut springs));
+        let unsettled: Vec<AtomicU64> = (0..threads).map(|_| AtomicU64::new(0)).collect();
+        // Every thread goes over the levels as often: till none found much unbalanced.
+        let cycles = crew::together(threads, |t, barrier| {
+            // Each spring across the groups of `level`, from its cells as they would be: one within a group moves none of that level.
+            let pull = |level: usize| {
+                // SAFETY: in this phase the cells are only read, and each thread writes its own springs.
+                let (body, springs) = unsafe { (cells.all(), pulls.part(crew::part(count, t, threads))) };
+                for s in springs.iter_mut().filter(|s| usize::from(s.across) > level) {
+                    s.pull = match s.law {
+                        Law::Bond(b) => Self::strained(&beams[b as usize], s.at, body, dt),
+                        Law::Touch(t) => Self::touched(h, &touches[t as usize], s.at, body, dt),
+                    };
+                }
+            };
+            let mut cycle = 0;
+            loop {
+                let mut worst = 0.0;
+                for (level, from) in levels.iter().enumerate().rev() {
+                    pull(level);
+                    barrier.wait();
+                    let groups = crew::part(from.len() - 1, t, threads);
+                    let first = from[groups.start];
+                    // SAFETY: in this phase the springs are only read, and each thread writes its own groups' cells.
+                    let (springs, body) = unsafe { (pulls.all(), cells.part(first..from[groups.end])) };
+                    for g in groups {
+                        worst = f64::max(worst, round.settle(level, from[g], &mut body[from[g] - first..from[g + 1] - first], springs));
+                    }
+                    barrier.wait();
+                }
+                unsettled[t].store(worst.to_bits(), Ordering::Release);
+                barrier.wait();
+                cycle += 1;
+                if cycle == MOST || unsettled.iter().all(|u| f64::from_bits(u.load(Ordering::Acquire)) < TOLERANCE) {
+                    // Every spring, as the step ends.
+                    pull(0);
+                    break cycle;
+                }
+            }
+        })[0];
+        // A beam past its strength breaks whole: each bond of it.
+        let mut broken = vec![false; beams.len()];
+        for s in &springs {
+            if let Law::Bond(b) = s.law {
+                broken[b as usize] = s.pull.used > 1.0;
+            }
+            self.waking.extend(s.at.into_iter().filter(|&i| i as usize >= n && s.pull.used > WAKE).map(|i| frame.asleep[i as usize - n]));
+        }
+        for (b, &beam) in self.bonds.iter_mut().zip(&self.beam_of) {
+            if beam != u32::MAX && broken[beam as usize] {
+                b.holds = false;
+                self.broke += 1;
+                self.stale = true;
             }
         }
-        if used.iter().any(|&u| u > 1.0) {
-            let mut used = used.into_iter();
-            let before = self.welds.len();
-            self.welds.retain(|_| used.next().expect("one each") <= 1.0);
-            self.broke += before - self.welds.len();
-            let (before, old) = (self.corners.clone(), std::mem::take(&mut self.nodes));
-            self.join(&before, &old);
+        self.bonds.retain(|b| b.holds);
+        self.body.copy_from_slice(&body[..n]);
+        self.rounds += cycles * levels.len() + 1;
+        self.time += dt;
+        for i in 0..n {
+            let b = &self.body[i];
+            let speed = len(b.v) + len(b.w) * self.solid[i].reach / 2.0;
+            self.slow[i] = if speed < SLOW { self.slow[i] + dt } else { 0.0 };
         }
         self.hops(lattice);
-        let rested = |i: usize| self.slow[i] >= REST;
+        self.hold_on();
+        let rested = |i: usize| self.slow[self.of[i] as usize] >= REST;
         let gone: Vec<bool> = (0..self.cells.len())
             .map(|i| rested(i) && about(self.cells[i].site).all(|s| self.at.get(&s).is_none_or(|&j| rested(j as usize))))
             .collect();
         if gone.contains(&true) { self.remove(&gone) } else { Vec::new() }
     }
 
-    /**
-     * A cell whose corners' middle is more than HOP of a cell off its site
-     * moves across the face it is past, to a site that holds nothing. Only
-     * which site shows it changes; where it is does not.
-     */
+    /** A cell more than HOP of a cell off its site moves across the face it is past, to a site that holds nothing. */
     fn hops(&mut self, lattice: &mut dyn Lattice) {
-        let middles: Vec<V3> = (0..self.cells.len()).map(|i| self.middle(i)).collect();
-        // Again while any hops: a cell moves into a site another left this step, whichever went first.
         let mut hopped = true;
         while hopped {
             hopped = false;
-            for (i, middle) in middles.iter().enumerate() {
+            for i in 0..self.cells.len() {
                 for a in 0..3 {
                     let from = self.cells[i].site;
-                    let off = middle[a] - self.site_middle(from)[a];
+                    let off = self.middle(i)[a] - self.site_middle(from)[a];
                     if off.abs() <= self.h * HOP {
                         continue;
                     }
@@ -934,32 +1073,248 @@ impl<T> Matter<T> {
                 }
             }
         }
-        self.hold_on();
-    }
-
-    /** How many welds hold. */
-    pub fn welds(&self) -> usize {
-        self.welds.len()
     }
 }
 
-/** A weld of cell `i` at `a` to `j` at `b`, across a face of them. */
-fn weld(i: usize, a: [i64; 3], j: Other, b: [i64; 3], material: Material, area: f64) -> Weld {
-    let corners = (0..8).filter_map(|p| (0..8).find(|&q| corner(a, p) == corner(b, q)).map(|q| (p as u8, q as u8))).collect();
-    let d = sub(b.map(|v| v as f64), a.map(|v| v as f64));
-    Weld { i: i as u32, j, corners, n: scale(d, 1.0 / dot_len(d)), material, area }
+/** Where site `s` is along a Z-order curve: sites near each other on it are near in space. */
+fn z_order(s: [i64; 3]) -> u64 {
+    let mut z = 0;
+    for b in 0..21 {
+        for (a, &v) in s.iter().enumerate() {
+            z |= ((v.wrapping_add(1 << 20) as u64 >> b) & 1) << (3 * b + a);
+        }
+    }
+    z
 }
 
-fn cell_of(j: Other) -> Option<u32> {
-    match j {
-        Other::Cell(j) => Some(j),
-        Other::Still(_) => None,
+/** The level of the octree at which one cube first holds both the sites at `z` and `w` along the Z-order curve. */
+fn level_of(z: u64, w: u64) -> u32 {
+    (64 - (z ^ w).leading_zeros()).div_ceil(3)
+}
+
+/** What a step's rounds read of it: the frame, its springs aside; the pieces as carried; a cell's size, the step's length. */
+struct Round<'a> {
+    frame: &'a Frame,
+    carried: &'a [Body],
+    h: f64,
+    dt: f64,
+}
+
+impl Round<'_> {
+    /**
+     * A round of one group of `level`, the pieces `body` from slot `first`
+     * on: it moves as one rigid body, about its middle, by what its
+     * weight and the springs out of it leave unbalanced on it, held by its
+     * mass and by those springs. It takes no spring softer than it is
+     * over the move: then, were springs straight lines, it would stop
+     * short of where it balances, never past it, and what the rounds
+     * leave unsettled would move as if heavier, never faster. So a spring
+     * to a piece awake is twice as stiff: that piece's group moves in the
+     * round too, and is taken to come as far. And a contact apart that
+     * the move would close holds, and the move is found again; one that
+     * the move would open holds for the round. Gives what was unbalanced
+     * on the group, of what its cells bear.
+     */
+    fn settle(&self, level: usize, first: usize, body: &mut [Body], springs: &[Spring]) -> f64 {
+        let Round { frame: Frame { mass, inertia, bears, start, ends, .. }, carried, dt, h } = *self;
+        let awake = start.len() - 1;
+        let middle = middle(body, &mass[first..]);
+        let (mut a, mut r, mut j): (M6, V6, [V3; 3]) = ([[0.0; 6]; 6], [0.0; 6], [[0.0; 3]; 3]);
+        let (mut apart, mut borne) = (Vec::new(), 0.0);
+        for (k, b) in body.iter().enumerate() {
+            let i = first + k;
+            let (m, arm) = (mass[i], sub(b.x, middle));
+            let own = &inertia[i];
+            let dv = scale(sub(carried[i].v, b.v), m);
+            let dw = add(times(own, sub(carried[i].w, b.w)), cross(arm, dv));
+            for c in 0..3 {
+                r[c] += dv[c] + dt * m * GRAVITY[c];
+                r[3 + c] += dw[c];
+                a[c][c] += m;
+            }
+            turning(&mut j, arm, m, own);
+            borne += bears[i];
+            // Its springs out of the group: each pulls its first cell as it says, its second the opposite way.
+            for &(s, end) in &ends[start[i]..start[i + 1]] {
+                let s = &springs[s as usize];
+                if usize::from(s.across) > level {
+                    let (arm, by) = (sub(s.pull.p, middle), if end == 0 { dt } else { -dt });
+                    let both = if (s.at[1 - end] as usize) < awake { 2.0 } else { 1.0 };
+                    if s.pull.gap > 0.0 {
+                        apart.push((&s.pull, arm, by, both));
+                    } else {
+                        pulled(&mut a, &mut r, &s.pull, arm, by, both);
+                    }
+                }
+            }
+        }
+        for c in 0..3 {
+            for d in 0..3 {
+                a[3 + c][3 + d] += j[c][d];
+            }
+        }
+        let unbalanced = len([r[0], r[1], r[2]]).max(len([r[3], r[4], r[5]]) / h) / dt;
+        let moved = loop {
+            let d = solve(a, r);
+            let (dv, dw) = ([d[0], d[1], d[2]], [d[3], d[4], d[5]]);
+            // Contacts apart that the move would close: they hold too, and it is found again.
+            let before = apart.len();
+            apart.retain(|&(pull, arm, by, both): &(&Pull, V3, f64, f64)| {
+                let closed = pull.gap < -by * both * dot(pull.n, add(dv, cross(dw, arm)));
+                if closed {
+                    pulled(&mut a, &mut r, pull, arm, by, both);
+                }
+                !closed
+            });
+            if apart.len() == before {
+                break (dv, dw);
+            }
+        };
+        for (k, b) in body.iter_mut().enumerate() {
+            let at = &carried[first + k];
+            b.v = add(b.v, add(moved.0, cross(moved.1, sub(b.x, middle))));
+            b.w = add(b.w, moved.1);
+            b.x = add(at.x, scale(sub(b.v, at.v), dt));
+            b.q = normal(qmul(exp(scale(sub(b.w, at.w), dt)), at.q));
+            b.turn = matrix(b.q);
+        }
+        unbalanced / borne
     }
 }
 
-fn dot_len(a: V3) -> f64 {
-    dot(a, a).sqrt()
+/** The group `i` is of, in `group`, where each is of itself or of one of a lower number. */
+fn found(group: &mut [u32], mut i: u32) -> u32 {
+    while group[i as usize] != i {
+        group[i as usize] = group[group[i as usize] as usize];
+        i = group[i as usize];
+    }
+    i
 }
 
+/**
+ * Adds to `r` what `pull` does in a step to a body it holds at `arm` from
+ * its middle, `by` the step, or less that for its second piece; and to `a`
+ * how it holds the body against moving, `both` times over: stiff along
+ * its `n` and across it, and against turning, as it has them.
+ */
+fn pulled(a: &mut M6, r: &mut V6, pull: &Pull, arm: V3, by: f64, both: f64) {
+    let f = scale(pull.f, by);
+    let t = add(cross(arm, f), scale(pull.m, by));
+    for c in 0..3 {
+        r[c] += f[c];
+        r[3 + c] += t[c];
+    }
+    let (n, stiff) = (pull.n, by.abs() * both);
+    let [along, across] = pull.k.map(|k| k * stiff);
+    let turn = cross(arm, n);
+    let both = [n[0], n[1], n[2], turn[0], turn[1], turn[2]];
+    let skew = [[0.0, -arm[2], arm[1]], [arm[2], 0.0, -arm[0]], [-arm[1], arm[0], 0.0]];
+    for i in 0..6 {
+        for j in 0..6 {
+            a[i][j] += (along - across) * both[i] * both[j];
+        }
+    }
+    for i in 0..3 {
+        a[i][i] += across;
+        a[3 + i][3 + i] += across * dot(arm, arm);
+        for j in 0..3 {
+            a[i][3 + j] -= across * skew[i][j];
+            a[3 + i][j] += across * skew[i][j];
+            a[3 + i][3 + j] += pull.turn[i][j] * stiff - across * arm[i] * arm[j];
+        }
+    }
+}
+
+/** The middle of the pieces `cells`, by their masses. */
+fn middle(cells: &[Body], mass: &[f64]) -> V3 {
+    let (at, all) = cells.iter().zip(mass).fold(([0.0; 3], 0.0), |(at, all), (b, m)| (add(at, scale(b.x, *m)), all + m));
+    scale(at, 1.0 / all)
+}
+
+/** Adds to `j` how a mass `m` at `arm` from a body's middle, itself `own` hard to turn, holds the body against turning. */
+fn turning(j: &mut [V3; 3], arm: V3, m: f64, own: &[V3; 3]) {
+    for c in 0..3 {
+        j[c][c] += m * dot(arm, arm);
+        for d in 0..3 {
+            j[c][d] += own[c][d] - m * arm[c] * arm[d];
+        }
+    }
+}
+
+/**
+ * The pieces as they would be `dt` on, were nothing to hold them but their
+ * groups: each group, coarse to fine, moves as one rigid body by the
+ * momentum its pieces have left, and turns by their angular momentum,
+ * keeping both, exactly; what is left then is its finer groups', the
+ * last of them the pieces themselves. So what turns as a whole is carried
+ * round whole, and not each piece along a line of its own, which would
+ * strain it by its turn squared, each step.
+ */
+fn carried(body: &[Body], mass: &[f64], inertia: &[[V3; 3]], levels: &[Vec<usize>], dt: f64) -> Vec<Body> {
+    let mut to = body.to_vec();
+    let mut left: Vec<[V3; 2]> = levels[0].windows(2).map(|g| [body[g[0]].v, body[g[0]].w]).collect();
+    for b in &mut to[..left.len()] {
+        (b.v, b.w) = ([0.0; 3], [0.0; 3]);
+    }
+    for from in levels.iter().rev() {
+        for g in from.windows(2) {
+            let middle = middle(&to[g[0]..g[1]], &mass[g[0]..]);
+            let (mut p, mut l, mut j) = ([0.0; 3], [0.0; 3], [[0.0; 3]; 3]);
+            for i in g[0]..g[1] {
+                let (arm, own) = (sub(to[i].x, middle), turned(&to[i].turn, &inertia[i]));
+                let moving = scale(left[i][0], mass[i]);
+                p = add(p, moving);
+                l = add(l, add(cross(arm, moving), times(&own, left[i][1])));
+                turning(&mut j, arm, mass[i], &own);
+            }
+            let (v, w) = (scale(p, 1.0 / mass[g[0]..g[1]].iter().sum::<f64>()), solve(j, l));
+            let turn = exp(scale(w, dt));
+            let by = matrix(turn);
+            // As hard to turn as it was, turned: how fast it turns with the angular momentum it had.
+            let after = times(&by, solve(j, times_t(&by, l)));
+            for i in g[0]..g[1] {
+                let arm = sub(to[i].x, middle);
+                let turned = times(&by, arm);
+                left[i] = [times(&by, sub(sub(left[i][0], v), cross(w, arm))), times(&by, sub(left[i][1], w))];
+                let b = &mut to[i];
+                b.x = add(add(middle, scale(v, dt)), turned);
+                b.q = normal(qmul(turn, b.q));
+                b.turn = matrix(b.q);
+                b.v = add(b.v, add(v, cross(after, turned)));
+                b.w = add(b.w, after);
+            }
+        }
+    }
+    to
+}
+
+/** `x` of `a x = b`, `a` symmetric and positive definite, by its Cholesky factor. */
+fn solve<const N: usize>(mut a: [[f64; N]; N], mut b: [f64; N]) -> [f64; N] {
+    for i in 0..N {
+        for j in 0..=i {
+            let rest = a[i][j] - (0..j).map(|k| a[i][k] * a[j][k]).sum::<f64>();
+            a[i][j] = if i == j { rest.sqrt() } else { rest / a[j][j] };
+        }
+    }
+    for i in 0..N {
+        b[i] = (b[i] - (0..i).map(|k| a[i][k] * b[k]).sum::<f64>()) / a[i][i];
+    }
+    for i in (0..N).rev() {
+        b[i] = (b[i] - (i + 1..N).map(|k| a[k][i] * b[k]).sum::<f64>()) / a[i][i];
+    }
+    b
+}
+
+fn add4(a: Q, b: Q) -> Q {
+    std::array::from_fn(|k| a[k] + b[k])
+}
+
+/** `q`, or its negative, the same turn: whichever is nearer `to`. */
+fn aligned(q: Q, to: Q) -> Q {
+    if (0..4).map(|k| q[k] * to[k]).sum::<f64>() < 0.0 { q.map(|v| -v) } else { q }
+}
+
+mod cell;
+mod crew;
 #[cfg(test)]
 mod tests;

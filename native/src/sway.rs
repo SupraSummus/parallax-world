@@ -114,7 +114,7 @@ impl Region {
         field.step(BLOWN);
         let cell = |s: [i64; 3]| field.at(s).map_or(NONE, |i| i as u32);
         let about = cube(corner, side).map(|s| {
-            let mut about = std::iter::once(s).chain(local::faces(s)).map(cell);
+            let mut about = std::iter::once(s).chain(::mechanics::faces(s)).map(cell);
             std::array::from_fn(|_| about.next().expect("seven"))
         });
         Region { corner, about: about.collect(), field }
