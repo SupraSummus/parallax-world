@@ -127,6 +127,14 @@ the yard several times:
 the coarse levels' walls, a site thick, stop more of a beam five faces wide.
 Not kept.
 
+Tried, on the FCC lattice, whose sites had 12 faces:
+light along lines from each face to each other, 132 a site, not along directions
+([SupraSummus/parallax-world#372](https://github.com/SupraSummus/parallax-world/pull/372)).
+The lamp and the white room came out several times closer to the reference,
+the room past the yard's door twenty times too dark:
+no line landed on its floor as low as the yard is seen through the door.
+Not tried on cubes, where the lines would be 30.
+
 ## Against the reference
 
 Against the reference (`light/src/reference.rs`, test `against_the_reference`;
