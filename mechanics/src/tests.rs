@@ -197,6 +197,32 @@ fn a_beam_gathered_as_it_spins_keeps_its_length_and_its_spin() {
 }
 
 /**
+ * A slab spinning in the air, a quarter of it gathered as one piece and
+ * the rest, about two sides of that, as another: they hold on across
+ * faces two ways, each way a beam of its own, its section a flat patch:
+ * one beam for both, its patch bent, is not stiff against every turn.
+ */
+#[test]
+fn pieces_held_on_across_faces_two_ways_stay_one_solid() {
+    let nothing = |_: [i64; 3]| false;
+    let (mut world, mut matter) = wake(block([0, 0, 0], [4, 4, 2]), &nothing, 0);
+    matter.gather(|s| if s[0] < 2 && s[1] < 2 { 1 } else { 2 });
+    assert_eq!((matter.body.len(), matter.beams.len()), (2, 2), "two pieces, a beam each way");
+    let mass: f64 = matter.solid.iter().map(|s| s.mass).sum();
+    let middle = matter.body.iter().zip(&matter.solid).fold([0.0; 3], |m, (b, s)| add(m, scale(b.x, s.mass / mass)));
+    for b in &mut matter.body {
+        (b.v, b.w) = (cross(SPIN, sub(b.x, middle)), SPIN);
+    }
+    let across = |m: &Matter<()>| len(sub(m.middle(31), m.middle(0)));
+    let before = across(&matter);
+    while matter.time < 0.5 {
+        matter.step(&mut world);
+    }
+    assert_eq!(matter.broke, 0, "whole");
+    assert!((across(&matter) / before - 1.0).abs() < 1e-3, "as far across: {before} m, then {} m", across(&matter));
+}
+
+/**
  * A beam a cell thick out of a wall, of wood that holds only 1 MPa
  * pulled: beam theory puts the stress at the wall at 3 ρ g L² / h, its
  * strength reached at about 21 cells. Half that holds, sagging as much

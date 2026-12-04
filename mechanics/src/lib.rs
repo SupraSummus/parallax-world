@@ -8,10 +8,11 @@
 //! till a group is all that is joined. A group moves as one rigid body. Up
 //! to some level a group is not looked into: a piece (`Matter::gather`),
 //! rigid from step to step, its mass, middle and inertia its cells' summed;
-//! a cell is the least piece. The bonds between two pieces are one beam
-//! between their middles, its section the patch they hold on across
-//! (`Section`), a cell's own bond the least of those. Contacts are not
-//! summed: a contact only pushes, so each stays its two cells'.
+//! a cell is the least piece. The bonds between two pieces across faces
+//! one way are one beam between their middles, its section the flat patch
+//! they hold on across (`Section`), a cell's own bond the least of those.
+//! Contacts are not summed: a contact only pushes, so each stays its two
+//! cells'.
 //!
 //! A step is implicit: where the pieces are at its end is where their
 //! springs, as the pieces are then, leave nothing unbalanced on them. First
@@ -29,7 +30,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use cell::{Cell, Lattice, Material, WOOD, about, faces};
 use crew::Shared;
-use lattice::{FastMap, FastSet};
+use lattice::{FastMap, FastSet, opposite};
 
 pub type V3 = [f64; 3];
 type Q = [f64; 4];
@@ -335,6 +336,12 @@ struct Frame {
 
 fn face_to(a: [i64; 3], b: [i64; 3]) -> Option<usize> {
     faces(a).position(|s| s == b)
+}
+
+/** The face `way` is across, most nearly, of lattice's VOXEL_FACES. */
+fn face_across(way: V3) -> usize {
+    let axis = (0..3).max_by(|&a, &c| way[a].abs().total_cmp(&way[c].abs())).expect("an axis");
+    2 * axis + usize::from(way[axis] > 0.0)
 }
 
 pub struct Matter<T> {
@@ -675,9 +682,7 @@ impl<T> Matter<T> {
             });
             for (k, s) in b.at.iter().enumerate() {
                 if let Site::Awake(i) = *s {
-                    let d = sub(x[1 - k], x[k]);
-                    let axis = (0..3).max_by(|&a, &c| d[a].abs().total_cmp(&d[c].abs())).expect("an axis");
-                    holds[i as usize] |= 1 << (2 * axis + usize::from(d[axis] > 0.0));
+                    holds[i as usize] |= 1 << face_across(sub(x[1 - k], x[k]));
                 }
             }
         }
@@ -691,24 +696,29 @@ impl<T> Matter<T> {
         Touch { k: material.e * self.h, strength: material.compression.min(material.shear / FRICTION) * self.h * self.h }
     }
 
-    /** The beams: one for the bonds between each two pieces. */
+    /**
+     * The beams: one for the bonds between each two pieces across faces
+     * one way, so its section is a flat patch, however the pieces'
+     * cells have come to lie.
+     */
     fn span(&mut self) {
         let piece = |s: Site| match s {
             Site::Awake(i) => Site::Awake(self.of[i as usize]),
             asleep => asleep,
         };
-        let (mut between, mut ends): (FastMap<[Site; 2], u32>, Vec<[Site; 2]>) = (FastMap::default(), Vec::new());
+        let mut between: FastMap<([Site; 2], usize), u32> = FastMap::default();
+        let mut ends: Vec<[Site; 2]> = Vec::new();
         let mut bonds: Vec<(u32, usize, bool)> = Vec::new();
         self.beam_of = vec![u32::MAX; self.bonds.len()];
         for (k, b) in self.bonds.iter().enumerate() {
-            let at = b.at.map(piece);
+            let (at, face) = (b.at.map(piece), face_across(b.n));
             if at[0] == at[1] {
                 continue;
             }
-            let (beam, turned) = match between.get(&[at[1], at[0]]) {
+            let (beam, turned) = match between.get(&([at[1], at[0]], opposite(face))) {
                 Some(&beam) => (beam, true),
                 None => {
-                    let beam = *between.entry(at).or_insert_with(|| {
+                    let beam = *between.entry((at, face)).or_insert_with(|| {
                         ends.push(at);
                         (ends.len() - 1) as u32
                     });
@@ -724,10 +734,11 @@ impl<T> Matter<T> {
 
     /**
      * The bonds `bonds` (each's beam, itself, and whether its second cell
-     * is of the first piece), all there are between the two pieces `at`,
-     * as one beam: anchored at the mean of their anchors, each a face
-     * where it is anchored; as long as the
-     * pieces' middles are apart along it, a cell at least.
+     * is of the first piece), all there are between the two pieces `at`
+     * across faces one way, as one beam: anchored at the mean of their
+     * anchors, each a face where it is anchored, as far across its way
+     * from there; as long as the pieces' middles are apart along it, a
+     * cell at least.
      */
     fn beam(&self, at: [Site; 2], bonds: &[(u32, usize, bool)]) -> Beam {
         // A bond's anchors in its pieces' frames, the first piece's first, and its way.
@@ -754,7 +765,8 @@ impl<T> Matter<T> {
             Anchor { a, c: normal(c) }
         });
         let from = matrix(conj(anchors[0].c));
-        let squares = bonds.iter().map(held).map(|(a, _)| (Section::square(self.h, n), times(&from, sub(a[0].a, anchors[0].a))));
+        let across = |v: V3| sub(v, scale(n, dot(v, n)));
+        let squares = bonds.iter().map(held).map(|(a, _)| (Section::square(self.h, n), across(times(&from, sub(a[0].a, anchors[0].a)))));
         let Section { area, second } = Section::sum(squares);
         let [from, to] = anchors.map(|f| rot(conj(f.c), f.a));
         let length = dot(n, sub(from, to)).max(self.h);

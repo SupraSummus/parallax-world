@@ -807,10 +807,17 @@ Numbers are for the forest at 1280×800, as measured when written.
   (`TOLERANCE`, `Round::settle`):
   a group's unbalance is taken of what all its cells bear,
   so a group of thousands counts as settled
-  while its whole weight is unbalanced,
-  and a tree on a hinge bends it slowly, as if heavier.
+  while its whole weight is unbalanced.
   Taken of what one face bears,
-  the rounds do not converge for such a tree in `MOST` cycles.
+  the rounds do not converge for a tree on a hinge in `MOST` cycles.
+- **How fast matter moves is the rounds', not the wood's**, till they converge:
+  a tree bends its hinge several times slower than its damping would have it.
+  Likely because the groups are the lattice's cubes, not the matter's parts:
+  the tree over its hinge is no group, so no round turns it whole.
+- **What moves for longer than `LONGEST` sleeps where it is**
+  (`native/src/mechanics.rs`):
+  a tree that bends a wide hinge slowly stops leaning, in the air,
+  till it is cut again.
 - **Loose matter is carried, not simulated**,
   may be left behind where a cell hops into its site,
   and is crushed where it is carried onto what bears.

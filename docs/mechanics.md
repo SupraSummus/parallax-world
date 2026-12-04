@@ -17,7 +17,8 @@ Where a world does not suit it, the world changes ("What it asks of worlds").
 Every site holding matter is a cell: a rigid cube,
 where its matter lies and how it is turned its own.
 A cell asleep is as heavy as the world and holds still where its matter lies,
-so falling asleep and waking change nothing its neighbours feel.
+so where matter is at rest,
+falling asleep and waking change nothing its neighbours feel.
 Between two cells is a spring, acting half way between them.
 Two that hold on across a face (`Lattice::joined`)
 are bonded by a beam through it, a cell long, its section the face,
@@ -67,6 +68,9 @@ and its momentum and angular momentum when it is gathered.
 A beam is its bonds' moments, summed (`Section`):
 the area of the patch of faces two pieces hold on across,
 where its middle lies, its second moments.
+A patch is flat, its faces one way:
+two pieces that hold on across faces two ways,
+as matter that has moved may, have two beams.
 It runs from middle to middle, as long as they are apart,
 anchored at the mean of its bonds' anchors;
 how stiff it is, and where it is strained most, are of those moments alone.
