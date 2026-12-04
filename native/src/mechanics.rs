@@ -1,25 +1,24 @@
-//! Mechanics in the world (local/, docs/mechanics.md, "By local rules"), on
+//! Mechanics in the world (mechanics/, docs/mechanics.md), on
 //! a thread of its own, which the thread that draws never waits for
 //! (threads.rs), and shown as it moves.
 //!
 //! The world is one lattice, a part of it awake (`Field`). Its level-0
-//! sites, as generated and edited since, are all there is (`View`): a
-//! coarser site is the cube of level-0 sites it is, read by the same rules
-//! at every level, and what moves is written back to level 0. A cut wakes
-//! what bears over it and near it (`Around`). Loose matter (`Kind`) bears
-//! nothing: it goes with what bears nearest it (`goes_with`).
+//! sites, as generated and edited since, are all there is (`View`), and
+//! each that wakes is a cell: mechanics/ gathers them into coarser ones, at
+//! LEVEL. A cut wakes what bears over it and near it (`Around`). Loose
+//! matter (`Kind`) bears nothing: it goes with what bears nearest it
+//! (`goes_with`).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use lattice::{ALPHA, FACE_KINDS, FastMap, FastSet, Holds, VOXEL_FACES, opposite};
-use local::{Cell, Lattice, Material, Matter, WOOD, about, faces};
+use ::mechanics::{Cell, Lattice, Material, Matter, WOOD, about, faces};
+use lattice::{ALPHA, FastMap, FastSet, Holds, opposite};
 use web_time::Instant;
 use worldgen::edits::{Sites, holds};
 use worldgen::grid::{Held, VoxelGrid};
-use worldgen::sites::middle;
 use worldgen::tiles::{TILE, made_with, sites_as};
 use worldgen::units::{UNIT_SIZE, m};
 
@@ -33,10 +32,10 @@ pub const LIGHT: f64 = 60.0;
 /** How far across from a cut matter is woken, each way, and how far over it, lattice units. */
 const REGION: i64 = m(10.0);
 const ABOVE: i64 = m(30.0);
-/** Cells a cut wakes at most, past which the next coarser level is tried; levels tried; cells awake at most. */
+/** Cells a cut wakes at most; cells awake at most; the level they are gathered at. */
 const BUDGET: usize = 6000;
-const LEVELS: u32 = 4;
 const MOST: usize = 2 * BUDGET;
+const LEVEL: u32 = 1;
 /** How far from loose matter what bears, that it goes with, is looked for, lattice units. */
 const REACH: i64 = m(2.0);
 /** Seconds between what is told; how long what a cut woke is followed, at most. */
@@ -61,113 +60,54 @@ pub fn kind(held: &Held) -> Kind {
     }
 }
 
-/** Of a site's cube: how many of its level-0 sites bear, whether any holds anything. */
-#[derive(Clone, Copy)]
-struct Cube {
-    bears: u32,
-    holds: bool,
-}
-
-/**
- * A world's level-0 sites, as generated and as edited (`edits`, as this
- * thread has them), and the sites of `level` as the cubes of them they are.
- */
+/** A world's level-0 sites, as generated and as edited (`edits`, as this thread has them). */
 struct View {
     world: Arc<worldgen::World>,
     edits: Sites,
     tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
-    level: u32,
-    cubes: FastMap<[i64; 3], Cube>,
-    /** Sites of the level of cells awake, where each was shown last: no site asleep holds it. */
+    /** Sites of cells awake, where each was shown last: no site asleep holds it. */
     awake: FastSet<[i64; 3]>,
-    /** Sites of the level of the loose matter they carry, where it was shown last. */
+    /** Sites of the loose matter they carry, where it was shown last. */
     carried: FastSet<[i64; 3]>,
 }
 
 impl View {
-    fn new(world: &Arc<worldgen::World>, edits: &Sites, level: u32) -> View {
+    fn new(world: &Arc<worldgen::World>, edits: &Sites) -> View {
         View {
             world: world.clone(),
             edits: edits.clone(),
             tiles: FastMap::default(),
-            level,
-            cubes: FastMap::default(),
             awake: FastSet::default(),
             carried: FastSet::default(),
         }
     }
 
-    fn set_level(&mut self, level: u32) {
-        self.level = level;
-        self.cubes.clear();
-    }
-
-    /** Level-0 sites a site of the level is a side. */
-    fn size(&self) -> i64 {
-        1 << self.level
-    }
-
-    /** What a level-0 site holds. */
-    fn held(&mut self, zero: [i64; 3]) -> Held {
-        if let Some(e) = self.edits.get(&zero) {
+    /** What a site holds. */
+    fn held(&mut self, site: [i64; 3]) -> Held {
+        if let Some(e) = self.edits.get(&site) {
             return e.0;
         }
-        let key = zero.map(|v| v.div_euclid(TILE));
+        let key = site.map(|v| v.div_euclid(TILE));
         if !self.tiles.contains_key(&key) {
             let sites = Arc::new(sites_as(&self.world, 0, key, &Sites::default()));
             self.tiles.extend(made_with(&self.world, 0, key).map(|with| (with, sites.clone())));
         }
-        let [x, y, z] = zero;
+        let [x, y, z] = site;
         self.tiles[&key].held(x, y, z)
     }
 
-    /** Across which faces what a level-0 site holds holds on. */
-    fn holds(&self, zero: [i64; 3]) -> Holds {
-        holds(&self.edits, zero)
+    /** Across which faces what a site holds holds on. */
+    fn holds(&self, site: [i64; 3]) -> Holds {
+        holds(&self.edits, site)
     }
 
-    fn bears(&mut self, zero: [i64; 3]) -> bool {
-        kind(&self.held(zero)) == Kind::Bearing
-    }
-
-    fn cube(&mut self, site: [i64; 3]) -> Cube {
-        if let Some(&c) = self.cubes.get(&site) {
-            return c;
-        }
-        let mut c = Cube { bears: 0, holds: false };
-        for zero in cube(site, self.size()) {
-            match kind(&self.held(zero)) {
-                Kind::Bearing => (c.bears, c.holds) = (c.bears + 1, true),
-                Kind::Loose => c.holds = true,
-                Kind::Empty => {}
-            }
-        }
-        self.cubes.insert(site, c);
-        c
-    }
-
-    /** What a site of the level holds: it bears if any of its cube bears. */
     fn kind(&mut self, site: [i64; 3]) -> Kind {
-        match self.cube(site) {
-            Cube { bears: 1.., .. } => Kind::Bearing,
-            Cube { holds: true, .. } => Kind::Loose,
-            _ => Kind::Empty,
-        }
+        kind(&self.held(site))
     }
 
-    /** Has each of `changes` (level-0 sites) hold what it says. */
+    /** Has each of `changes` hold what it says. */
     fn change(&mut self, changes: impl IntoIterator<Item = ([i64; 3], (Held, Holds))>) {
-        let s = self.size();
-        for (zero, held) in changes {
-            self.edits.insert(zero, held);
-            self.cubes.remove(&zero.map(|v| v.div_euclid(s)));
-        }
-    }
-
-    /** The level-0 site a site of the level is read at, as hosts draw it. */
-    fn read_at(&self, site: [i64; 3]) -> [i64; 3] {
-        let s = self.size();
-        site.map(|v| v * s + middle(s))
+        self.edits.extend(changes);
     }
 }
 
@@ -176,26 +116,15 @@ impl Lattice for View {
         (!self.awake.contains(&site) && self.kind(site) == Kind::Bearing).then_some(MATTER)
     }
 
-    /** The share of the face's level-0 pairs joined: both bear, both hold on across it. */
-    fn joined(&mut self, site: [i64; 3], f: usize) -> f64 {
-        let s = self.size();
-        let (axis, step) = (f / 2, VOXEL_FACES[f].map(i64::from));
-        let (u, w) = ((axis + 1) % 3, (axis + 2) % 3);
-        let mut joined = 0;
-        for k in 0..s * s {
-            let mut zero = site.map(|v| v * s);
-            zero[axis] += if step[axis] < 0 { 0 } else { s - 1 };
-            (zero[u], zero[w]) = (zero[u] + k % s, zero[w] + k / s);
-            let other = [zero[0] + step[0], zero[1] + step[1], zero[2] + step[2]];
-            if self.holds(zero) & 1 << f != 0 && self.holds(other) & 1 << opposite(f) != 0 && self.bears(zero) && self.bears(other) {
-                joined += 1;
-            }
-        }
-        f64::from(joined) / (s * s) as f64
+    /** All of the face, or none: both sites bear, both hold on across it. */
+    fn joined(&mut self, site: [i64; 3], f: usize) -> bool {
+        let other = faces(site).nth(f).expect("a face");
+        let joined = self.holds(site) & 1 << f != 0 && self.holds(other) & 1 << opposite(f) != 0;
+        joined && self.kind(site) == Kind::Bearing && self.kind(other) == Kind::Bearing
     }
 }
 
-/** What is looked at about a cut, in level-0 sites: its sites, the lowest's height, its middle across. */
+/** What is looked at about a cut: its sites, the lowest's height, its middle across. */
 struct Around {
     cut: FastSet<[i64; 3]>,
     lowest: i64,
@@ -220,24 +149,11 @@ impl Around {
     }
 }
 
-/** The level-0 sites of the cube of a site of the level whose sites are `s` across. */
-fn cube(c: [i64; 3], s: i64) -> impl Iterator<Item = [i64; 3]> {
-    (0..s * s * s).map(move |k| [c[0] * s + k % s, c[1] * s + k / s % s, c[2] * s + k / (s * s)])
-}
-
-/** The faces of its cell's cube, `s` sites a side, that a site carried at `d` from its least lies on: none, if it is not in the cube. */
-fn on_face(d: [i64; 3], s: i64) -> Holds {
-    if d.iter().any(|&v| !(0..s).contains(&v)) {
-        return 0;
-    }
-    (0..FACE_KINDS).filter(|&f| d[f / 2] == if f % 2 == 0 { 0 } else { s - 1 }).fold(0, |h, f| h | 1 << f)
-}
-
 /**
- * What a cell carries: level-0 sites from its cube's least, what each
- * holds, and across which faces that holds on; the sites of loose matter
- * it carries, from its own; where it was told last to be, and holding on
- * across which faces (None till it is told).
+ * What a cell carries: sites from its own, the first, what each holds,
+ * and across which faces that holds on; of those, the sites of loose
+ * matter; where it was told last to be, and holding on across which faces
+ * (None till it is told).
  */
 #[derive(Clone, Debug)]
 struct Carried {
@@ -247,13 +163,13 @@ struct Carried {
 }
 
 impl Carried {
-    /** The sites of the level the loose matter it carries lies at, its cell at `site`. */
+    /** The sites the loose matter it carries lies at, its cell at `site`. */
     fn loose_at(&self, site: [i64; 3]) -> impl Iterator<Item = [i64; 3]> + '_ {
         self.loose.iter().map(move |d| [site[0] + d[0], site[1] + d[1], site[2] + d[2]])
     }
 }
 
-/** Level-0 sites changed, what each holds now, and across which faces that holds on. */
+/** Sites changed, what each holds now, and across which faces that holds on. */
 type Changes = Vec<([i64; 3], (Held, Holds))>;
 
 /** What the simulation tells: what cuts woke starts moving; what changes `t` seconds in; all is asleep, after so many cuts, and what was found. */
@@ -282,8 +198,8 @@ impl Field {
     pub fn new(world: Arc<worldgen::World>) -> Field {
         let edits = world.edits.sites();
         Field {
-            view: View::new(&world, &edits, 0),
-            matter: Matter::new(0, UNIT_SIZE),
+            view: View::new(&world, &edits),
+            matter: matter(),
             untold: FastMap::default(),
             told: 0.0,
             woke: 0.0,
@@ -294,7 +210,7 @@ impl Field {
         }
     }
 
-    /** Takes `cut`'s level-0 sites out of the world, and wakes what that sets moving. */
+    /** Takes `cut`'s sites out of the world, and wakes what that sets moving. */
     pub fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
         let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
         self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
@@ -310,92 +226,66 @@ impl Field {
 
     /** What is awake that `cut` took from: its sites gone from what carries them, cells holding nothing that bears asleep. */
     fn cut_awake(&mut self, cut: &FastSet<[i64; 3]>) {
-        let s = self.view.size();
         for c in &mut self.matter.cells {
-            let origin = c.site.map(|v| v * s);
-            let before = c.what.sites.len();
-            c.what.sites.retain(|(d, ..)| !cut.contains(&[origin[0] + d[0], origin[1] + d[1], origin[2] + d[2]]));
+            let (site, before) = (c.site, c.what.sites.len());
+            c.what.sites.retain(|(d, ..)| !cut.contains(&[site[0] + d[0], site[1] + d[1], site[2] + d[2]]));
             if c.what.sites.len() < before {
-                (c.mass, c.fill) = weigh(&c.what.sites, s);
+                (c.mass, c.bears) = weigh(&c.what.sites);
             }
         }
-        let touched: FastSet<[i64; 3]> = cut.iter().map(|z| z.map(|v| v.div_euclid(s))).collect();
-        let gone = self.matter.changed(&touched, &mut self.view);
+        let gone = self.matter.changed(cut, &mut self.view);
         self.fell_asleep(gone);
     }
 
-    /**
-     * Wakes what `cut` sets moving: at the finest level it is few enough
-     * at (BUDGET), or the coarsest, or the level awake; nearest the cut
-     * first, as much as BUDGET.
-     */
+    /** Wakes what `cut` sets moving: nearest the cut first, as much as BUDGET. */
     fn wake_about(&mut self, cut: &FastSet<[i64; 3]>) {
         let Some(around) = Around::of(cut) else { return };
-        let levels = if self.matter.awake() { self.matter.level..self.matter.level + 1 } else { 0..LEVELS };
-        let last = levels.end - 1;
-        for level in levels {
-            if level != self.view.level {
-                self.view.set_level(level);
-                self.matter = Matter::new(level, UNIT_SIZE);
-            }
-            let (sites, all) = self.region(&around);
-            if all || level == last {
-                self.woke = self.matter.time;
-                return self.wake(sites);
-            }
-        }
+        let sites = self.region(&around);
+        self.woke = self.matter.time;
+        self.wake(sites);
     }
 
     /**
      * What bears touching `around`'s cut across faces, held on or not,
-     * and asleep: the sites of the level it holds, the cut's own, nearest
-     * it first, as many as BUDGET; whether that is all of it.
+     * and asleep: the sites it holds, the cut's own, nearest it first, as
+     * many as BUDGET.
      */
-    fn region(&mut self, around: &Around) -> (Vec<[i64; 3]>, bool) {
-        let s = self.view.size();
-        let mut seen: FastSet<[i64; 3]> = around.cut.iter().map(|z| z.map(|v| v.div_euclid(s))).collect();
+    fn region(&mut self, around: &Around) -> Vec<[i64; 3]> {
+        let mut seen = around.cut.clone();
         let mut queue: VecDeque<[i64; 3]> = seen.iter().copied().collect();
         let mut region: Vec<[i64; 3]> = queue.iter().copied().filter(|&c| self.view.asleep(c).is_some()).collect();
         while let Some(site) = queue.pop_front() {
             for next in faces(site) {
-                if seen.insert(next) && around.wakes(self.view.read_at(next)) && self.view.asleep(next).is_some() {
-                    if region.len() >= BUDGET {
-                        return (region, false);
-                    }
+                if region.len() < BUDGET && seen.insert(next) && around.wakes(next) && self.view.asleep(next).is_some() {
                     region.push(next);
                     queue.push_back(next);
                 }
             }
         }
-        (region, true)
+        region
     }
 
-    /** Wakes the sites `sites` of the level, asleep and bearing, and the loose matter that goes with them. */
+    /** Wakes `sites`, asleep and bearing, each a cell, and the loose matter that goes with them. */
     fn wake(&mut self, sites: Vec<[i64; 3]>) {
-        let s = self.view.size();
         let index: FastMap<[i64; 3], u32> = sites.iter().enumerate().map(|(i, &c)| (c, i as u32)).collect();
         let loose = self.loose_with(&index);
         let mut carried: Vec<Carried> = vec![Carried { sites: Vec::new(), loose: Vec::new(), shown: None }; sites.len()];
-        for (&site, &c) in index.iter().chain(&loose) {
+        // Each cell's own site first, as `weigh` and `show` take it.
+        let own = sites.iter().enumerate().map(|(c, &site)| (site, c as u32));
+        for (site, c) in own.chain(loose) {
             let owner = sites[c as usize];
-            let origin = owner.map(|v| v * s);
-            for zero in cube(site, s) {
-                let held = self.view.held(zero);
-                if kind(&held) != Kind::Empty {
-                    let d = [zero[0] - origin[0], zero[1] - origin[1], zero[2] - origin[2]];
-                    carried[c as usize].sites.push((d, held, self.view.holds(zero)));
-                }
-            }
+            let d = [site[0] - owner[0], site[1] - owner[1], site[2] - owner[2]];
+            carried[c as usize].sites.push((d, self.view.held(site), self.view.holds(site)));
             if site != owner {
-                carried[c as usize].loose.push([site[0] - owner[0], site[1] - owner[1], site[2] - owner[2]]);
+                carried[c as usize].loose.push(d);
             }
         }
         let cells = sites
             .iter()
             .zip(carried)
             .map(|(&site, what)| {
-                let (mass, fill) = weigh(&what.sites, s);
-                Cell { site, mass, material: MATTER, fill, holds: 0, what }
+                let (mass, bears) = weigh(&what.sites);
+                Cell { site, mass, material: MATTER, bears, holds: 0, what }
             })
             .collect();
         self.woken += sites.len();
@@ -415,7 +305,6 @@ impl Field {
      * nothing awake, each with its cell (`goes_with`).
      */
     fn loose_with(&mut self, cell: &FastMap<[i64; 3], u32>) -> FastMap<[i64; 3], u32> {
-        let reach = (REACH >> self.view.level).max(1);
         let mut loose = FastMap::default();
         let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
         let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
@@ -424,7 +313,7 @@ impl Field {
                 if seen.insert(next)
                     && !self.view.carried.contains(&next)
                     && self.view.kind(next) == Kind::Loose
-                    && let Some(c) = goes_with(next, cell, &mut self.view, reach)
+                    && let Some(c) = goes_with(next, cell, &mut self.view, REACH)
                 {
                     loose.insert(next, c);
                     queue.push_back(next);
@@ -460,9 +349,8 @@ impl Field {
         }
         if !awake && self.cuts > 0 {
             let found = format!(
-                "mechanics: {} cells woken at level {}, {} welds broke; {} sites changed in {:.1} s simulated, {:.1} s taken, {} rounds",
+                "mechanics: {} cells woken, {} bonds broke; {} sites changed in {:.1} s simulated, {:.1} s taken, {} rounds",
                 self.woken,
-                self.matter.level,
                 self.matter.broke,
                 self.changed,
                 self.matter.time,
@@ -471,7 +359,7 @@ impl Field {
             );
             tell(Told::Done(std::mem::take(&mut self.cuts), found));
             (self.woken, self.changed, self.told, self.woke) = (0, 0, 0.0, 0.0);
-            self.matter = Matter::new(self.matter.level, UNIT_SIZE);
+            self.matter = matter();
         }
         awake
     }
@@ -495,14 +383,13 @@ impl Field {
     /**
      * What changed of the cells awake and `slept` since each was told:
      * each moved or holding on otherwise is emptied where it was, then put
-     * where it is, what it carries on its cube's faces letting go across
-     * those it let go across; into the view, and to be told. Each empties
-     * only what it put there, and the loose matter it carries is crushed
-     * where it would lie on matter that bears.
+     * where it is, its own site letting go across the faces it let go
+     * across; into the view, and to be told. Each empties only what it put
+     * there, and the loose matter it carries is crushed where it would lie
+     * on matter that bears.
      */
     fn show(&mut self, slept: &mut [Cell<Carried>]) {
-        let s = self.view.size();
-        let at = |site: [i64; 3], d: [i64; 3]| [site[0] * s + d[0], site[1] * s + d[1], site[2] * s + d[2]];
+        let at = |site: [i64; 3], d: [i64; 3]| [site[0] + d[0], site[1] + d[1], site[2] + d[2]];
         let moved = |c: &Cell<Carried>| c.what.shown != Some((c.site, c.holds));
         let mut changes: FastMap<[i64; 3], (Held, Holds)> = FastMap::default();
         let cells = self.matter.cells.iter_mut().chain(slept.iter_mut()).filter(|c| moved(c));
@@ -521,17 +408,14 @@ impl Field {
         }
         for c in cells {
             let view = &mut self.view;
-            let mut bears = |zero: [i64; 3]| kind(&changes.get(&zero).map_or_else(|| view.held(zero), |h| h.0)) == Kind::Bearing;
+            let mut bears = |site: [i64; 3]| kind(&changes.get(&site).map_or_else(|| view.held(site), |h| h.0)) == Kind::Bearing;
             let site = c.site;
-            let crushed: Vec<[i64; 3]> =
-                c.what.loose.extract_if(.., |l| cube([site[0] + l[0], site[1] + l[1], site[2] + l[2]], s).any(&mut bears)).collect();
-            // What it carries in the sites of loose matter crushed goes with it.
-            if !crushed.is_empty() {
-                c.what.sites.retain(|(d, ..)| !crushed.contains(&d.map(|v| v.div_euclid(s))));
-            }
+            let crushed: Vec<[i64; 3]> = c.what.loose.extract_if(.., |l| bears(at(site, *l))).collect();
+            c.what.sites.retain(|(d, ..)| !crushed.contains(d));
             for (d, held, holds) in &mut c.what.sites {
-                let face = on_face(*d, s);
-                *holds &= !(face & !c.holds);
+                if *d == [0; 3] {
+                    *holds &= c.holds;
+                }
                 changes.insert(at(c.site, *d), (*held, *holds));
             }
             self.view.awake.insert(c.site);
@@ -543,13 +427,20 @@ impl Field {
     }
 }
 
-/** A cell's mass, and the share of its cube that bears, of what it carries, its cube `s` sites a side. */
-fn weigh(sites: &[([i64; 3], Held, Holds)], s: i64) -> (f64, f64) {
+/** Matter all asleep, to be gathered at LEVEL. */
+fn matter() -> Matter<Carried> {
+    let mut matter = Matter::new(UNIT_SIZE);
+    matter.gather(|_| LEVEL);
+    matter
+}
+
+/** A cell's mass, and whether its own site, the first it carries, bears. */
+fn weigh(sites: &[([i64; 3], Held, Holds)]) -> (f64, bool) {
     // As much as what it carries fills its sites, what bears as heavy as MATTER, what is loose as LIGHT.
     let weighs = |held: &Held| f64::from(held.0.0) / f64::from(ALPHA) * if kind(held) == Kind::Bearing { MATTER.rho } else { LIGHT };
     let mass = sites.iter().map(|(_, held, _)| weighs(held)).sum::<f64>().max(LIGHT) * UNIT_SIZE.powi(3);
-    let bears = sites.iter().filter(|(d, held, _)| d.iter().all(|&v| (0..s).contains(&v)) && kind(held) == Kind::Bearing).count();
-    (mass, bears as f64 / (s * s * s) as f64)
+    let bears = sites.first().is_some_and(|(d, held, _)| *d == [0; 3] && kind(held) == Kind::Bearing);
+    (mass, bears)
 }
 
 /**
@@ -580,7 +471,7 @@ fn goes_with(site: [i64; 3], cell: &FastMap<[i64; 3], u32>, view: &mut View, rea
     None
 }
 
-/** A cut, as mechanics is asked of it: the level-0 sites it took out. */
+/** A cut, as mechanics is asked of it: the sites it took out. */
 pub struct Job {
     pub cut: Vec<[i64; 3]>,
 }

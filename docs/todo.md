@@ -787,58 +787,32 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Mechanics
 
-- **It is slow.** A forest tree of 3000 cells, 7000 nodes, at level 0
-  simulates about three times slower than it falls,
-  and some twenty times once it lands, on one thread.
-  A round of the solve is three products by the matrix and a V-cycle;
-  the products could share the cores.
-  Landed, most rounds go to solves on levels made anew as contacts come and go.
-  Tried, and no better: levels kept though a contact let go;
-  V-cycles additive, one product a round but twice the rounds; an ℓ1 smoother.
-  A landing's rounds change by a fifth with any change to the numbers:
-  measure it over several trees.
 - **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
   what is over it, near it, as much as `BUDGET` cells.
   A branch cut at its foot whose tip droops lower stays, held by its tip,
   and what is farther stays asleep, and may hold up what should fall.
-  What falls depends on what holds it up, which is not local;
-  the coarse levels of one solve over all about the cut could find it.
+  What falls depends on what holds it up, which is not local.
 - **What is hit wakes only where it is borne on hard**:
   a stone a log lands on stays put,
-  and a site woken is welded to its neighbours asleep,
+  and a site woken is bonded to its neighbours asleep,
   so a tree hit stands while they sleep.
 - **Loose matter is carried, not simulated**,
   may be left behind where a cell hops into its site,
   and is crushed where it is carried onto what bears.
 - **A hop that is blocked waits**, and the matter shows a site behind
   where it is, till it is free.
-- **A step is solved to a share of its momentum** (`TOLERANCE`),
-  so what falls fast is left strained by the solve's error, and may break.
-  Solved to a share of what changes instead,
-  it stalls among loose pieces in contact: the V-cycles fit them badly.
-  And what is still takes as many rounds as what moves,
-  of a momentum that is nearly nothing;
-  solved no finer than a tenth of `SLOW`,
-  what starts to topple from rest never starts.
-- **What falls asleep is written back at its sites**,
-  up to `HOP` of a cell from where it lay,
-  so what stays awake beside it may overlap it at once,
-  and its contacts push a hundredfold past what crushes them,
-  more than `CONTACT_ROUNDS` settle:
-  a forest tree that has landed and lain still
-  can blow apart as half of it falls asleep.
+- **A cell is a cube where it holds on and a ball where it touches**:
+  two laws between two cells, where one would do,
+  a bond that has let go being a contact across the same face
+  ("Ideas", contacts as cubes).
+- **What falls asleep forgets where it lay**, once nothing is awake (`still`):
+  it wakes at its sites' middles, up to `HOP` of a cell from there,
+  so what rested touching may wake overlapping, or apart.
 - **A tree of the forest stands on what bears nothing**:
   its floor is loose matter metres deep, so a tree cut through falls through it
   and lands far lower, its crown's cells heavy with the leaves they carry;
   landed, its steps take several times the rounds its fall's do.
   `native/src/mechanics/tests.rs` follows its fall, not its landing.
-- **A step's contacts settle in `CONTACT_ROUNDS` solves at most.**
-  In the few steps they do not,
-  a contact let go after the last solve has still held for the step, as glue,
-  and one let slide has held past friction.
-- **A cube's shear at its corners is partly the cube's own**
-  (a trilinear element locks in bending):
-  a weld judges shear by the mean over its face, and so not along an edge.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
 - **All that bears is wood.** Worlds give no materials.
@@ -850,8 +824,6 @@ Numbers are for the forest at 1280×800, as measured when written.
   a rod a cell thick lying at 45° lies as a staircase,
   its cells meeting at edges, which hold on to nothing,
   so a second fall takes it apart.
-- **A cell partly full bends as a full one** of its stiffness ([mechanics.md](mechanics.md)).
-  Its bending from where in its cube what bears lies would make levels agree.
 
 ## Sway
 
@@ -882,40 +854,46 @@ Numbers are for the forest at 1280×800, as measured when written.
   matter is to let go and be mechanics' to move:
   one threshold, alike at every level, not another mechanism.
 - **It is linear**: a willow in a storm turns, and here it would shear.
-- A world's sites of a level are read three times over
-  (`View` in `native/src/mechanics.rs`, `kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
+- A world's sites of a level are read twice over
+  (`kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
   one reader would do.
 - Water by the same rule: the height of its surface, its volume kept.
 
 ## Ideas
 
-- Mechanics at several levels at once (`mechanics/`):
-  the finer near the cut or the eye, the coarser beyond,
-  a coarser cell taking its parts' stiffness, as the solver's levels already do.
+- Mechanics at several levels at once.
+  It gathers cells into coarser ones ([mechanics.md](mechanics.md)),
+  at the level it is told for each site: `native/` tells one for all.
+  A rule of its own, alike at every level:
+  cells that move as one gather;
+  a piece whose beam nears its strength, or that meets something, is its cells again.
+  Gathered while strained, a beam keeps its bonds' strain as a whole, their mean,
+  not how it differs across the patch: what bent it is let go.
+  A step still goes over every cell, to find what touches and what hops,
+  so what is too large for `BUDGET` cells wakes in part:
+  a piece could meet others by its own shape.
+  Levels are to agree with each other, lest gathering jolt, not with wood:
+  where a simpler rule or a faster one costs only likeness to wood, it is the better.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
-- Mechanics by local rules (`local/`, [mechanics.md](mechanics.md)) drives native in place of `mechanics/`.
-  It is yet to be seen, a tree cut in the window:
+- Mechanics is yet to be seen, a tree cut in the window:
   nothing cuts headless, so `pnpm shot` cannot show a fall.
-  Then `Cell`, `Lattice` and `Material`, still `mechanics/`'s, move to it,
-  and `mechanics/` goes.
-- `local/` faster.
-  What a step's rounds read is made anew each step (`frame_of`),
-  about a third of a post's time,
-  though it changes only as matter hops, breaks or meets.
+- Mechanics faster.
+  The springs a step's rounds read are made anew each step (`frame_of`),
+  though they change only as matter meets.
   Each level's round goes over all cells, to weigh their groups.
   A group is rigid, so bending settles slowly:
   groups that bend, or a level's groups moved in turns, by colour, not all at once.
   A compute shader, a cell reading only its neighbours and its groups.
-- `local/`'s contacts as cubes across faces, held by a spring till they slip:
+- Contacts as cubes across faces, held by a spring till they slip:
   a face would stand on a face
-  ([mechanics.md](mechanics.md), "By local rules").
+  ([mechanics.md](mechanics.md), "What it gets wrong").
   Then every spring would sit on a face, and what falls asleep could keep
   each spring's strain instead of where its matter lies (`still`):
   asleep at its site's middle, it would bear as it did, and wake as it slept.
 - Liquids on the lattice, by lattice Boltzmann:
   each site's water streamed to its neighbours and mixed where it is, all local,
   with a free surface; its steps need no real speed of sound, so are long.
-  Cells of `local/` would be what it flows around.
+  Mechanics' cells would be what it flows around.
 - A cell's stiffness from the continuum (`statics/`).
   A cell's 15 beams with a section fitted (`SECTION`)
   could be a 36×36 stiffness of its faces, from E and ν,

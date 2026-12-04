@@ -1,5 +1,5 @@
 use super::*;
-use lattice::{GRID_LEVELS, HOLDS_ALL};
+use lattice::GRID_LEVELS;
 
 /** Ground under y = 0; two posts of wood half a metre square and 6 m high, 5 m apart; leaves about the first's top. */
 pub fn grove() -> worldgen::World {
@@ -38,7 +38,7 @@ const SECONDS: f64 = 2.5;
  */
 fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>) -> (FastMap<[i64; 3], Held>, String) {
     world.edits.change(sites.iter().map(|&s| (s, (Held::default(), 0))));
-    let mut was = View::new(world, &world.edits.sites(), 0);
+    let mut was = View::new(world, &world.edits.sites());
     let (mut changed, mut found) = (FastMap::default(), String::new());
     let mut tell = |told| match told {
         Told::Frame(_, changes) => changed.extend(changes),
@@ -54,7 +54,7 @@ fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>) -> (FastMap<[i64; 3],
 
 /** What `world` holds at `site` now, edits and all. */
 fn now(world: &Arc<worldgen::World>, site: [i64; 3]) -> Kind {
-    View::new(world, &world.edits.sites(), 0).kind(site)
+    View::new(world, &world.edits.sites()).kind(site)
 }
 
 /** Whether `world`'s site `[x, y, z]` and the one over it are joined now: each holds on across the face between them, +y and −y. */
@@ -138,7 +138,7 @@ fn leaves_carried_onto_what_bears_are_crushed_and_leave_it_whole() {
 #[test]
 fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
-    let mut voxels = View::new(&world, &world.edits.sites(), 0);
+    let mut voxels = View::new(&world, &world.edits.sites());
     // The nearest trunk to the spawn: bearing 3 m high and more, with none half a metre to its side.
     let [x0, y0, z0] = world.spawn;
     let foot = (0..80)
@@ -186,12 +186,14 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     let mean = |sites: &[[i64; 3]]| sites.iter().map(lean).sum::<f64>() / sites.len() as f64;
     assert!(mean(&came) > mean(&left) + 8.0, "towards the notch: {} to {}; {found}", mean(&left), mean(&came));
     // Every level draws nothing where level 0 holds nothing now: no leaves left in the air where it stood.
-    let mut drawn = View::new(&world, &world.edits.sites(), 0);
+    let mut drawn = View::new(&world, &world.edits.sites());
     let mut tiles: FastMap<(u32, [i64; 3]), VoxelGrid> = FastMap::default();
     for level in 1..GRID_LEVELS as u32 {
-        drawn.set_level(level);
-        let coarse: FastSet<[i64; 3]> = changed.keys().map(|z| z.map(|v| v >> level)).collect();
-        for p in coarse.into_iter().filter(|&p| drawn.kind(p) == Kind::Empty) {
+        let (s, coarse): (i64, FastSet<[i64; 3]>) = (1 << level, changed.keys().map(|z| z.map(|v| v >> level)).collect());
+        let mut empty = |p: [i64; 3]| {
+            (0..s * s * s).all(|k| drawn.kind([p[0] * s + k % s, p[1] * s + k / s % s, p[2] * s + k / (s * s)]) == Kind::Empty)
+        };
+        for p in coarse.into_iter().filter(|&p| empty(p)) {
             let key = p.map(|v| v.div_euclid(TILE));
             let tile = tiles.entry((level, key)).or_insert_with(|| sites_as(&world, level, key, &world.edits.sites()));
             assert_eq!(kind(&tile.held(p[0], p[1], p[2])), Kind::Empty, "level {level}, site {p:?}: {found}");
@@ -229,24 +231,4 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
     for x in [1, 41] {
         assert!((8..48).all(|y| (y == 47) != (now(&world, [x, y, 1]) == Kind::Bearing)), "post at x = {x} a site lower");
     }
-}
-
-/**
- * A coarser site holds on across a face by the share of the face's
- * level-0 pairs joined: a post's cube of level 2 all of it, then less
- * as sites on it let go, or are cut.
- */
-#[test]
-fn a_coarser_face_holds_on_by_the_share_of_it_joined() {
-    let world = Arc::new(grove());
-    let mut view = View::new(&world, &world.edits.sites(), 2);
-    let up = 3;
-    assert_eq!(view.joined([0, 2, 0], up), 1.0, "the post's cubes whole");
-    // Of the 16 sites on the cube's top, 4 let go upwards; 2 others are cut over it.
-    let held = view.held([0, 11, 0]);
-    view.change((0..4).map(|x| ([x, 11, 0], (held, HOLDS_ALL & !(1 << up)))));
-    view.change([([0, 12, 1], (Held::default(), 0)), ([1, 12, 1], (Held::default(), 0))]);
-    assert_eq!(view.joined([0, 2, 0], up), 10.0 / 16.0);
-    assert_eq!(view.joined([0, 3, 0], 2), 10.0 / 16.0, "the same face from the other side");
-    assert_eq!(view.kind([0, 3, 0]), Kind::Bearing, "a cube partly cut bears");
 }

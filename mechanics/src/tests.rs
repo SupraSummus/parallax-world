@@ -1,5 +1,5 @@
 use super::*;
-use lattice::{HOLDS_ALL, opposite};
+use lattice::{HOLDS_ALL, Holds, opposite};
 
 const UNIT: f64 = 0.125;
 
@@ -20,17 +20,17 @@ impl Lattice for World<'_> {
         (self.asleep.contains(&s) || (self.ground)(s)).then_some(WOOD)
     }
 
-    fn joined(&mut self, s: [i64; 3], f: usize) -> f64 {
+    fn joined(&mut self, s: [i64; 3], f: usize) -> bool {
         let holds = |s: [i64; 3]| self.holds.get(&s).copied().unwrap_or(if (self.ground)(s) { self.ground_holds } else { 0 });
         let t = faces(s).nth(f).expect("a face");
-        f64::from(u8::from(holds(s) & 1 << f != 0 && holds(t) & 1 << opposite(f) != 0))
+        holds(s) & 1 << f != 0 && holds(t) & 1 << opposite(f) != 0
     }
 }
 
 /** Cells of `material` at `sites`, holding on across every face. */
 fn of(material: Material, sites: impl Iterator<Item = [i64; 3]>) -> Vec<Cell<()>> {
     let mass = material.rho * UNIT * UNIT * UNIT;
-    sites.map(|site| Cell { site, mass, material, fill: 1.0, holds: HOLDS_ALL, what: () }).collect()
+    sites.map(|site| Cell { site, mass, material, bears: true, holds: HOLDS_ALL, what: () }).collect()
 }
 
 /** A block of wood: sites from `lo` to `hi`, not that. */
@@ -47,7 +47,7 @@ fn post(foot: i64) -> Vec<Cell<()>> {
 fn wake<'a>(cells: Vec<Cell<()>>, ground: &'a dyn Fn([i64; 3]) -> bool, ground_holds: Holds) -> (World<'a>, Matter<()>) {
     let holds = cells.iter().map(|c| (c.site, c.holds)).collect();
     let mut world = World { ground, ground_holds, holds, asleep: FastSet::default() };
-    let mut matter = Matter::new(0, UNIT);
+    let mut matter = Matter::new(UNIT);
     matter.wake(cells, &mut world);
     (world, matter)
 }
@@ -67,17 +67,27 @@ fn heights(sites: &[[i64; 3]]) -> (i64, i64) {
     (sites.iter().map(|s| s[1]).min().expect("sites"), sites.iter().map(|s| s[1]).max().expect("sites"))
 }
 
-#[test]
-fn a_post_on_a_stump_under_half_of_it_topples_off_it_and_lies() {
-    let ground = |s: [i64; 3]| match s[1] {
+/** The ground under y = −1, and on it a stump under half of a post's foot, its −x half. */
+fn stump(s: [i64; 3]) -> bool {
+    match s[1] {
         ..-1 => true,
         -1 => (0..2).contains(&s[0]) && (0..4).contains(&s[2]),
         _ => false,
-    };
-    let (mut world, mut matter) = wake(post(1), &ground, 0);
-    let sites = run(&mut matter, &mut world);
-    assert!(heights(&sites).1 < 12, "lying: {:?}", heights(&sites));
-    assert!(sites.iter().any(|s| s[0] > 25), "off the side it is not borne on, +x");
+    }
+}
+
+/** Fine, and of coarser cells: its cells meet the ground as they are, each a ball. */
+#[test]
+fn a_post_on_a_stump_under_half_of_it_topples_off_it_and_lies() {
+    for (level, pieces) in [(0, 4 * 4 * 40), (1, 4 * 19 + 2 * 4)] {
+        let (mut world, mut matter) = wake(post(1), &stump, 0);
+        matter.gather(move |_| level);
+        assert_eq!(matter.body.len(), pieces, "at level 1 cubes of eight, but its foot and top, which lie across them, of four");
+        let sites = run(&mut matter, &mut world);
+        assert_eq!(sites.len(), 4 * 4 * 40, "all of it");
+        assert!(heights(&sites).1 < 12, "lying: {:?}", heights(&sites));
+        assert!(sites.iter().any(|s| s[0] > 25), "off the side it is not borne on, +x");
+    }
 }
 
 /** Landed, it holds on to itself, not to the ground. */
@@ -116,29 +126,54 @@ fn a_post_over_the_edge_of_another_stands_if_they_hold_on_and_topples_off_if_not
     assert!(touching.0 < 19 && touching.1 > 7 && touching.2 == 0, "toppled off, whole: as high and as far out as {touching:?}");
 }
 
+/** Two turns a second about z. */
+const SPIN: V3 = [0.0, 0.0, 4.0 * std::f64::consts::PI];
+
 /**
- * A beam spinning in the air, end over end, stays as long as it is and
- * whole: what turns as a whole is not stretched by turning (`advance`).
+ * A beam 16 cells long spinning in the air, end over end, for 1.5 s,
+ * gathered at each of `levels` in turn, 0.3 s apart: it stays as long as
+ * it is and whole, and spins as fast.
  */
-#[test]
-fn a_beam_spinning_in_the_air_keeps_its_length() {
+fn spins(levels: &[u32]) {
     let nothing = |_: [i64; 3]| false;
     let (mut world, mut matter) = wake(block([0, 0, 0], [16, 1, 1]), &nothing, 0);
-    let middle = matter.nodes.iter().fold([0.0; 3], |m, n| add(m, scale(n.x, 1.0 / matter.nodes.len() as f64)));
-    // Two turns a second about z.
-    let spin = [0.0, 0.0, 4.0 * std::f64::consts::PI];
-    for n in &mut matter.nodes {
-        n.v = solve::cross(spin, sub(n.x, middle));
+    let middle = matter.body.iter().fold([0.0; 3], |m, b| add(m, scale(b.x, 1.0 / 16.0)));
+    for b in &mut matter.body {
+        (b.v, b.w) = (cross(SPIN, sub(b.x, middle)), SPIN);
     }
     // Its end cells, as woken: they hop from site to site as it turns.
-    let length = |m: &Matter<()>| dot_len(sub(m.middle(15), m.middle(0)));
+    let length = |m: &Matter<()>| len(sub(m.middle(15), m.middle(0)));
     let before = length(&matter);
-    while matter.time < 1.0 {
+    for (k, &level) in levels.iter().enumerate() {
+        while matter.time < 0.3 * (k + 1) as f64 {
+            matter.step(&mut world);
+        }
+        matter.gather(move |_| level);
+    }
+    while matter.time < 1.5 {
         matter.step(&mut world);
     }
     assert_eq!(matter.broke, 0, "whole");
     let after = length(&matter);
     assert!((after / before - 1.0).abs() < 1e-4, "as long: {before} m, then {after} m");
+    let turns: Vec<f64> = matter.body.iter().map(|b| b.w[2] / SPIN[2]).collect();
+    assert!(turns.iter().all(|t| (t - 1.0).abs() < 0.01), "as fast: its pieces turn {turns:?} as fast");
+}
+
+/** Each end of a bond is fixed in its cell's own frame, and what turns is carried round whole. */
+#[test]
+fn a_beam_spinning_in_the_air_keeps_its_length_and_its_spin() {
+    spins(&[]);
+}
+
+/**
+ * Gathered coarser and coarser, then its cells again: a piece's momentum
+ * and angular momentum are its cells' summed, and it is as hard to turn
+ * as they were.
+ */
+#[test]
+fn a_beam_gathered_as_it_spins_keeps_its_length_and_its_spin() {
+    spins(&[1, 2, 0]);
 }
 
 /**
@@ -161,7 +196,7 @@ fn a_beam_out_of_a_wall_holds_if_short_and_breaks_at_the_wall_if_long() {
     }
     assert_eq!(short.broke, 0, "nothing breaks");
     // w L⁴ / 8 E I, I = h⁴ / 12, at the middle of the last cell.
-    let (l, w) = (9.5 * UNIT, weak.rho * GRAVITY * UNIT * UNIT);
+    let (l, w) = (9.5 * UNIT, weak.rho * -GRAVITY[1] * UNIT * UNIT);
     let theory = w * l.powi(4) / (8.0 * weak.e * UNIT.powi(4) / 12.0);
     assert!((-tip / theory - 1.0).abs() < 0.5, "sags {:.3e} m, beam theory {theory:.3e}", -tip);
     let (mut world, mut long) = beam(40);
@@ -169,39 +204,73 @@ fn a_beam_out_of_a_wall_holds_if_short_and_breaks_at_the_wall_if_long() {
         long.step(&mut world);
     }
     assert!(long.broke > 0, "it breaks");
-    assert!(long.welds.iter().all(|w| matches!(w.j, Other::Cell(_))), "at the wall");
+    assert!(long.bonds.iter().all(|b| b.at.iter().all(|s| matches!(s, Site::Awake(_)))), "at the wall");
 }
 
+/** A post toppling off a stump, chaotic as that is, moves alike on one thread and on several: each cell sums its springs in one order. */
+#[test]
+fn threads_change_nothing() {
+    let topple = |threads: usize| {
+        let (mut world, mut matter) = wake(post(1), &stump, 0);
+        matter.threads = threads;
+        while matter.time < 0.2 {
+            matter.step(&mut world);
+        }
+        assert!(threads == 1 || matter.bonds.len() / SPRINGS_A_THREAD >= threads, "on {threads} threads");
+        (0..matter.cells.len()).map(|i| matter.middle(i)).collect::<Vec<_>>()
+    };
+    assert_eq!(topple(1), topple(4));
+}
+
+/** Levels to gather at, by site: all fine; all a level up, and two; a beam's far half a level up; coarsest at the wall, fine amid, a level up beyond. */
+const GATHERED: [fn([i64; 3]) -> u32; 5] =
+    [|_| 0, |_| 1, |_| 2, |s| u32::from(s[0] >= 8), |s| if s[0] < 4 { 2 } else { u32::from(s[0] >= 12) }];
+
 /**
- * The same beam a level up, each cell of it a quarter full and holding on
- * across a quarter of each face: what holds on bears the stress, so the
- * beam twice as long as level 0's breaking length breaks, and one half as
- * long holds, as at level 0.
+ * A beam out of a wall, gathered into coarser cells, all of it or part,
+ * sags as far as fine, to a few parts in a hundred: square, a plank flat
+ * and one on edge, each in a corner of its coarser cells. A piece's mass
+ * and middle are its cells' summed; a beam between two is as long as
+ * their middles are apart, its section the patch they hold on across.
+ * And a long one breaks at the wall, at the same time.
  */
 #[test]
-fn a_beam_a_level_up_breaks_by_what_of_its_faces_holds_on() {
+fn a_beam_out_of_a_wall_sags_and_breaks_alike_at_any_level_and_at_several() {
     let weak = Material { tension: 1e6, ..WOOD };
-    struct Quarter;
-    impl Lattice for Quarter {
-        fn asleep(&mut self, s: [i64; 3]) -> Option<Material> {
-            (s[0] < 0).then_some(Material { tension: 1e6, ..WOOD })
-        }
-        fn joined(&mut self, s: [i64; 3], f: usize) -> f64 {
-            // A beam a level-0 site thick in each cell's corner along x: a quarter of the faces across x.
-            if f / 2 == 0 && s[1] == 0 && s[2] == 0 { 0.25 } else { 0.0 }
+    let wall = |s: [i64; 3]| s[0] < 0;
+    let beam = |n: i64, [high, wide]: [i64; 2], level: fn([i64; 3]) -> u32| {
+        let cells = block([0, 0, 0], [n, high, wide]).into_iter().map(|c| Cell { material: weak, ..c }).collect();
+        let (world, mut matter) = wake(cells, &wall, HOLDS_ALL);
+        matter.gather(level);
+        (world, matter)
+    };
+    for section in [[1, 1], [2, 2], [1, 2], [2, 1]] {
+        let sag = |level| {
+            let (mut world, mut matter) = beam(16, section, level);
+            // Kept awake till it has settled.
+            while matter.time < 2.0 {
+                matter.slow.fill(0.0);
+                matter.step(&mut world);
+            }
+            assert_eq!(matter.broke, 0, "nothing breaks");
+            -matter.middle(matter.at([15, 0, 0]).expect("awake"))[1]
+        };
+        let fine = sag(GATHERED[0]);
+        for (k, &level) in GATHERED.iter().enumerate().skip(1) {
+            let coarse = sag(level);
+            assert!((coarse / fine - 1.0).abs() < 0.06, "{section:?} gathered as {k}: sags {coarse:.3e} m, fine {fine:.3e}");
         }
     }
-    let broke = |n: i64| {
-        let mass = weak.rho * UNIT.powi(3) * 2.0;
-        let cells = (0..n).map(|x| Cell { site: [x, 0, 0], mass, material: weak, fill: 0.25, holds: 0, what: () }).collect();
-        let mut matter = Matter::new(1, UNIT);
-        matter.wake(cells, &mut Quarter);
-        while matter.broke == 0 && matter.time < 1.0 && matter.awake() {
-            matter.step(&mut Quarter);
+    let breaks = |level| {
+        let (mut world, mut long) = beam(40, [1, 1], level);
+        while long.broke == 0 && long.time < 1.0 {
+            long.step(&mut world);
         }
-        matter.broke > 0
+        assert!(long.broke > 0 && long.bonds.iter().all(|b| b.at.iter().all(|s| matches!(s, Site::Awake(_)))), "it breaks at the wall");
+        long.time
     };
-    // 40 and 10 cells of level 0, 20 and 5 here.
-    assert!(broke(20), "the long one breaks");
-    assert!(!broke(5), "the short one holds");
+    let fine = breaks(GATHERED[0]);
+    for &level in &GATHERED[1..] {
+        assert!((breaks(level) / fine - 1.0).abs() < 0.1, "as soon");
+    }
 }
