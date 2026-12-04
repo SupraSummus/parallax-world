@@ -814,8 +814,12 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **Loose matter is carried, not simulated**,
   may be left behind where a cell hops into its site,
   and is crushed where it is carried onto what bears.
-- **A hop that is blocked waits**, and the matter shows a site behind
-  where it is, till it is free.
+- **A hop that is blocked waits**, and the matter shows behind where it is,
+  till its site is free.
+  What turns moves its cells round in rings, each into the next one's site,
+  which no hop into a free site does:
+  a block spinning shows cells as far behind as it is wide, and would sleep so.
+  A piece's cells could be given their sites together.
 - **A cell is a cube where it holds on and a ball where it touches**:
   two laws between two cells, where one would do,
   a bond that has let go being a contact across the same face
@@ -905,6 +909,25 @@ Numbers are for the forest at 1280×800, as measured when written.
   Then every spring would sit on a face, and what falls asleep could keep
   each spring's strain instead of where its matter lies (`still`):
   asleep at its site's middle, it would bear as it did, and wake as it slept.
+- Matter that flows through the sites, no cell with a place of its own:
+  each site keeping where its matter came from, its place at rest.
+  That is what sway keeps ([sway.md](sway.md)), far from rest as near it,
+  so what turns would turn, not shear, and nothing would hop.
+  What has turned as a whole is a turned map,
+  which interpolating carries with no error, so its shape is kept.
+  One rule across each face, for holding on, breaking and touching:
+  a site is not filled more than once, so a face would stand on a face.
+  Tried in Python, with explicit steps, on a material far softer than wood
+  ([#398](https://github.com/SupraSummus/parallax-world/pull/398)),
+  and not kept: what landed shattered, and some of what broke was lost.
+- Worlds that move: a world at each time, as it is one at each place and level,
+  nothing simulated and no state kept.
+  A layer would read where what moves has got to, a step its level's site,
+  so a coarser level changes half as often;
+  a tile says till when it stays as made, and is made anew then.
+  Tried on the FCC lattice, the valley's clouds carried by the wind
+  ([#301](https://github.com/SupraSummus/parallax-world/pull/301)):
+  a tile was made anew whole for clouds moved by a site, and its light did not follow.
 - Liquids on the lattice, by lattice Boltzmann:
   each site's water streamed to its neighbours and mixed where it is, all local,
   with a free surface; its steps need no real speed of sound, so are long.
