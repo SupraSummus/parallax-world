@@ -37,6 +37,10 @@ only which site shows it changes, not where it is.
 
 A cell slow for a while (`REST`), as are all about it, falls asleep:
 it is written back to the world, which holds it still.
+It is as slow as the fastest group it is in, at any level,
+each moving as one rigid body (`moving`):
+by the stump of a tree on a hinge its matter is slow,
+but it turns with the tree, which is not.
 A site asleep wakes where what bears on it,
 bonded or touching, nears what it bears (`WAKE`).
 A cut wakes what bears touching it across faces, held on or not,

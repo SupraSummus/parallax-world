@@ -796,6 +796,21 @@ Numbers are for the forest at 1280×800, as measured when written.
   a stone a log lands on stays put,
   and a site woken is bonded to its neighbours asleep,
   so a tree hit stands while they sleep.
+- **What is slow may still be loading** (`SLOW`, `REST`):
+  slow, it may still move about `SLOW` × `DAMPING`
+  where its fastest group reaches.
+  So a short beam sagging slower than that sleeps short of its sag
+  (the sag test keeps its beam awake),
+  and a bond loaded as slowly may sleep unbroken.
+  At rest could be what is balanced, not what is slow.
+- **The rounds stop at a tolerance that grows with a group**
+  (`TOLERANCE`, `Round::settle`):
+  a group's unbalance is taken of what all its cells bear,
+  so a group of thousands counts as settled
+  while its whole weight is unbalanced,
+  and a tree on a hinge bends it slowly, as if heavier.
+  Taken of what one face bears,
+  the rounds do not converge for such a tree in `MOST` cycles.
 - **Loose matter is carried, not simulated**,
   may be left behind where a cell hops into its site,
   and is crushed where it is carried onto what bears.

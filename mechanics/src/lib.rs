@@ -54,6 +54,7 @@ const MOST: usize = 12;
 const REACH: f64 = 0.1;
 /** Of what bends, how long its motion takes to die away, s: a bond holds against straining as against strain DAMPING s of it. */
 const DAMPING: f64 = 0.3;
+/** A piece slower than SLOW, m/s, as `moving` has it, for REST s, is at rest. */
 const SLOW: f64 = 0.005;
 const REST: f64 = 0.5;
 /** A cell asleep wakes where what bears on it uses more than WAKE of its strength. */
@@ -1035,9 +1036,7 @@ impl<T> Matter<T> {
         self.body.copy_from_slice(&body[..n]);
         self.rounds += cycles * levels.len() + 1;
         self.time += dt;
-        for i in 0..n {
-            let b = &self.body[i];
-            let speed = len(b.v) + len(b.w) * self.solid[i].reach / 2.0;
+        for (i, speed) in moving(&self.body, &self.solid, &self.levels).into_iter().enumerate() {
             self.slow[i] = if speed < SLOW { self.slow[i] + dt } else { 0.0 };
         }
         self.hops(lattice);
@@ -1229,6 +1228,36 @@ fn pulled(a: &mut M6, r: &mut V6, pull: &Pull, arm: V3, by: f64, both: f64) {
 fn middle(cells: &[Body], mass: &[f64]) -> V3 {
     let (at, all) = cells.iter().zip(mass).fold(([0.0; 3], 0.0), |(at, all), (b, m)| (add(at, scale(b.x, *m)), all + m));
     scale(at, 1.0 / all)
+}
+
+/**
+ * How fast each piece moves: as the fastest group it is in, at any level,
+ * itself the least, each as one rigid body with its pieces' momentum and
+ * angular momentum, half way out to where it reaches. So what turns about
+ * where it is held is not slow there, though its matter is.
+ */
+fn moving(body: &[Body], solid: &[Solid], levels: &[Vec<usize>]) -> Vec<f64> {
+    let mass: Vec<f64> = solid.iter().map(|s| s.mass).collect();
+    let own: Vec<[V3; 3]> = body.iter().zip(solid).map(|(b, s)| turned(&b.turn, &s.inertia)).collect();
+    let mut fastest = vec![0.0; body.len()];
+    for from in levels {
+        for g in from.windows(2) {
+            let middle = middle(&body[g[0]..g[1]], &mass[g[0]..]);
+            let (mut p, mut l, mut j, mut reach) = ([0.0; 3], [0.0; 3], [[0.0; 3]; 3], 0.0);
+            for i in g[0]..g[1] {
+                let (arm, moving) = (sub(body[i].x, middle), scale(body[i].v, mass[i]));
+                p = add(p, moving);
+                l = add(l, add(cross(arm, moving), times(&own[i], body[i].w)));
+                turning(&mut j, arm, mass[i], &own[i]);
+                reach = f64::max(reach, len(arm) + solid[i].reach);
+            }
+            let speed = len(p) / mass[g[0]..g[1]].iter().sum::<f64>() + len(solve(j, l)) * reach / 2.0;
+            for f in &mut fastest[g[0]..g[1]] {
+                *f = f64::max(*f, speed);
+            }
+        }
+    }
+    fastest
 }
 
 /** Adds to `j` how a mass `m` at `arm` from a body's middle, itself `own` hard to turn, holds the body against turning. */

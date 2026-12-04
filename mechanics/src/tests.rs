@@ -90,6 +90,26 @@ fn a_post_on_a_stump_under_half_of_it_topples_off_it_and_lies() {
     }
 }
 
+/**
+ * A tree 9 m high, its crown 3 m across, on one cell under its trunk:
+ * the cell bends slowly and breaks before anything sleeps. By the cell
+ * matter is slow, but it turns with the tree, which is not.
+ */
+#[test]
+fn a_tree_on_one_cell_breaks_it_before_it_sleeps() {
+    let ground = |s: [i64; 3]| s[1] < 0;
+    let mut cells = block([1, 0, 1], [2, 1, 2]);
+    cells.extend(block([0, 1, 0], [4, 65, 4]));
+    cells.extend(block([-10, 65, -10], [14, 73, 14]));
+    let n = cells.len();
+    let (mut world, mut matter) = wake(cells, &ground, HOLDS_ALL);
+    matter.gather(|_| 1);
+    while matter.broke == 0 && matter.cells.len() == n {
+        matter.step(&mut world);
+    }
+    assert!(matter.broke > 0, "the cell breaks; {} of {n} cells awake at {:.2} s", matter.cells.len(), matter.time);
+}
+
 /** Landed, it holds on to itself, not to the ground. */
 #[test]
 fn a_post_on_nothing_falls_till_it_meets_the_ground_and_stands_on_it() {
@@ -253,7 +273,7 @@ fn a_beam_out_of_a_wall_sags_and_breaks_alike_at_any_level_and_at_several() {
                 matter.step(&mut world);
             }
             assert_eq!(matter.broke, 0, "nothing breaks");
-            -matter.middle(matter.at([15, 0, 0]).expect("awake"))[1]
+            0.5 * UNIT - matter.middle(matter.at([15, 0, 0]).expect("awake"))[1]
         };
         let fine = sag(GATHERED[0]);
         for (k, &level) in GATHERED.iter().enumerate().skip(1) {
