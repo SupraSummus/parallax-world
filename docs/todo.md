@@ -794,8 +794,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   and what a cut sets moving is tested by either alike.
   Before it can:
   it is slow, on one thread:
-  the test of a tree of the forest that falls takes six times as long by it,
-  a step tens of times as long as the time it steps;
+  the test of a tree of the forest that falls takes over twice as long by it,
+  a step of the fall nine times as long as the time it steps;
   what is asleep, hit, stays asleep;
   what is a voxel thick falls apart as it is drawn anew;
   what lies still is awake till a horizon later, or till it is followed no longer.
@@ -1076,8 +1076,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   the step a thing lands in, and steps in which pieces touch as they turn, take the rounds to `MOST`.
   The rounds end where what they change strains no beam much of what it bears, as `mechanics/`'s do:
   ended at a speed far below that, a post toppling took tens of times the rounds, to no other end.
-  A step costs most in what each site reads anew of the world at rest, whatever the rounds:
-  some tens of sites are stepped as fast as time passes.
+  A step's cost is shared about alike by what each site reads anew of the world at rest,
+  by its rounds, and by what is found to meet.
+  The world at rest is asked once of each voxel a site's samples lie in, not once a sample;
+  what moves together looks no farther for each other than a step may bring it;
+  what stands still is looked for by bucket, not by site.
   A level up, sites are twice as far across (`Field::over`):
   a voxel there is the eight in its cube, as much of it matter as of them,
   holding on wherever one of them holds on out of it, and the law is the same.

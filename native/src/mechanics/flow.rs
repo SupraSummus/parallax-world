@@ -43,6 +43,8 @@ pub struct Flow {
     untold: FastMap<[i64; 3], (Held, Holds)>,
     told: f64,
     woke: f64,
+    /** When the world last showed it. */
+    shown: f64,
     /** Since all was asleep last: cuts, voxels woken, sites changed; when it started. */
     cuts: usize,
     woken: usize,
@@ -79,6 +81,7 @@ impl Flow {
             untold: FastMap::default(),
             told: 0.0,
             woke: 0.0,
+            shown: 0.0,
             cuts: 0,
             woken: 0,
             changed: 0,
@@ -287,7 +290,8 @@ impl Moves for Flow {
                 awake = false;
             }
         }
-        if self.cuts > 0 && (!awake || self.field.time - self.told >= EVERY) {
+        if self.cuts > 0 && (!awake || self.field.time - self.shown >= EVERY) {
+            self.shown = self.field.time;
             self.show(!awake);
             if !self.untold.is_empty() {
                 self.told = self.field.time;
@@ -311,7 +315,7 @@ impl Moves for Flow {
                 sites.clear();
             }
             (self.looks, self.loose, self.showing, self.leaves) = Default::default();
-            (self.woken, self.changed, self.told, self.woke) = (0, 0, 0.0, 0.0);
+            (self.woken, self.changed, self.told, self.woke, self.shown) = (0, 0, 0.0, 0.0, 0.0);
         }
         awake
     }

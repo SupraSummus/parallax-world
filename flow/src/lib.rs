@@ -102,7 +102,7 @@ const MOST: usize = 256;
 /** How often a group's move is found again, from where the last one left the contacts it closes or opens. */
 const TRIES: usize = 8;
 const FRICTION: f64 = 0.6;
-/** Matter meets what is as near as a step carries it as fast as it is, and SLACK of a site nearer: what pushes it may move it farther. */
+/** Matter meets what is as near as a step may bring the two, and SLACK of a site nearer: what pushes it may move it farther. */
 const SLACK: f64 = 0.1;
 /** How far inside its matter a corner is asked what it is over; how far off the faces at an edge two edges may meet: what lies flat meets at each. */
 const JUST: f64 = 1e-3;
@@ -191,8 +191,8 @@ fn near(a: V3, b: V3) -> bool {
 }
 /** The sites within `far` of a site along every axis, itself one of them. */
 fn around(s: [i64; 3], far: i64) -> impl Iterator<Item = [i64; 3]> {
-    let wide = 2 * far + 1;
-    (0..wide * wide * wide).map(move |d| [s[0] + d % wide - far, s[1] + d / wide % wide - far, s[2] + d / (wide * wide) - far])
+    let along = move || -far..=far;
+    along().flat_map(move |z| along().flat_map(move |y| along().map(move |x| [s[0] + x, s[1] + y, s[2] + z])))
 }
 /** Where along a site's side its samples lie, from its middle. */
 fn samples() -> impl Iterator<Item = f64> + Clone {
@@ -360,6 +360,29 @@ impl Seen {
 }
 
 /**
+ * How much of something each of the voxels a site's samples lie in has:
+ * three along each axis at most, from `lo`; whether any has some, and
+ * whether every one has.
+ */
+struct Among {
+    lo: [i64; 3],
+    much: [f64; 27],
+    some: bool,
+    every: bool,
+}
+
+impl Among {
+    fn index(lo: [i64; 3], v: [i64; 3]) -> usize {
+        ((v[0] - lo[0]) + 3 * (v[1] - lo[1]) + 9 * (v[2] - lo[2])) as usize
+    }
+
+    /** How much the voxel `p` is in has. */
+    fn at(&self, p: V3) -> f64 {
+        self.much[Among::index(self.lo, floor(p))]
+    }
+}
+
+/**
  * The beam across a face of the lattice, between the site below it and
  * the site above: where it acts, the middle of what of the face holds
  * on, from the first site's middle; how much of the face that is; and
@@ -421,7 +444,8 @@ impl Spring {
  * A voxel at rest where its matter is now, as a site has it: the site,
  * by index, NONE if it never moves, and its middle; the voxel's middle
  * and how it is turned; all in the lattice's units; the faces it
- * holds on across; and how near it meets what does not move: `reach`.
+ * holds on across; how fast its middle moves, m/s, and it turns; and
+ * how near it meets what does not move, stepped at its level: `reach`.
  */
 #[derive(Clone, Copy)]
 struct Placed {
@@ -431,6 +455,8 @@ struct Placed {
     middle: V3,
     turn: M3,
     holds: Holds,
+    speed: V3,
+    spin: V3,
     reach: f64,
 }
 
@@ -778,6 +804,25 @@ impl Field {
         }
     }
 
+    /**
+     * The voxels at rest a site's samples lie in, the site's middle come
+     * from `at` and its matter turned by `turn`, and how much `how` has
+     * of each: so each sample is asked of what was found once.
+     */
+    fn among(&self, at: V3, turn: &M3, how: impl Fn([i64; 3]) -> f64) -> Among {
+        let most = 0.5 - 0.5 / SAMPLES as f64;
+        let wide: V3 = std::array::from_fn(|a| most * (0..3).map(|r| turn[r][a].abs()).sum::<f64>() + 1e-9);
+        let (lo, hi) = (floor(sub(at, wide)), floor(add(at, wide)));
+        let mut among = Among { lo, much: [0.0; 27], some: false, every: true };
+        for v in (lo[0]..=hi[0]).flat_map(|x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z]))) {
+            let much = how(v);
+            among.much[Among::index(lo, v)] = much;
+            among.some |= much > 0.0;
+            among.every &= much > 0.0;
+        }
+        among
+    }
+
     /** How full of its own matter a site is. */
     fn fill(&self, s: &Seen) -> f64 {
         cube().filter(|&x| self.mine(s.site.own, s.came(x))).count() as f64 / SAMPLES.pow(3) as f64
@@ -883,24 +928,32 @@ impl Field {
         cells.dedup();
         let part = 1.0 / SAMPLES.pow(3) as f64;
         let mut mass: FastMap<[i64; 3], f64> = self.sites.keys().map(|&s| (s, 0.0)).collect();
-        let mut claims: Vec<(usize, V3, f64)> = Vec::new();
+        let mut claims: Vec<(usize, V3, f64, f64)> = Vec::new();
         for c in cells {
-            let about: Vec<([i64; 3], Seen)> = around(c, 1).filter_map(|t| self.seen(t).map(|x| (t, x))).collect();
+            // The sites about it any of whose matter is in it, and how much of each voxel there is that.
+            let has = |(t, seen): ([i64; 3], Seen)| {
+                let matter = |v: [i64; 3]| if self.mine(seen.site.own, mid(v)) { self.rest[&v].matter } else { 0.0 };
+                let among = self.among(seen.came(sub(mid(c), mid(t))), &seen.turn, matter);
+                among.some.then_some((t, seen, among))
+            };
+            let about: Vec<([i64; 3], Seen, Among)> = around(c, 1).filter_map(|t| self.seen(t).map(|x| (t, x))).filter_map(has).collect();
             for x in cube() {
                 claims.clear();
-                for (k, (t, seen)) in about.iter().enumerate() {
+                for (k, (t, seen, among)) in about.iter().enumerate() {
                     let rel = add(sub(mid(c), mid(*t)), x);
                     let p = seen.came(rel);
-                    if self.mine(seen.site.own, p) {
-                        claims.push((k, p, dot(rel, rel) + 1e-9 * k as f64));
+                    let matter = among.at(p);
+                    if matter > 0.0 {
+                        claims.push((k, p, dot(rel, rel) + 1e-9 * k as f64, matter));
                     }
                 }
-                for &(k, p, far) in &claims {
+                for &(k, p, far, matter) in &claims {
                     // A nearer site's, if it is the same matter: from the same place at rest, and holding on to it.
-                    let nearer =
-                        |&(_, p2, far2): &(usize, V3, f64)| far2 < far && near(p, p2) && (floor(p) == floor(p2) || self.mine(floor(p), p2));
+                    let nearer = |&(_, p2, far2, _): &(usize, V3, f64, f64)| {
+                        far2 < far && near(p, p2) && (floor(p) == floor(p2) || self.mine(floor(p), p2))
+                    };
                     if !about[k].1.still && !claims.iter().any(nearer) {
-                        *mass.get_mut(&about[k].0).expect("a site") += part * self.rest[&floor(p)].matter;
+                        *mass.get_mut(&about[k].0).expect("a site") += part * matter;
                     }
                 }
             }
@@ -927,7 +980,7 @@ impl Field {
         let place = |(&u, &(_, s)): (&[i64; 3], &(f64, [i64; 3]))| {
             let a = self.seen(s).expect("a site");
             let middle = add(mid(s), times(&a.turn, sub(mid(u), a.site.xi)));
-            let fast = len(add(a.site.v, scale(cross(a.site.w, sub(middle, mid(s))), self.unit)));
+            let speed = add(a.site.v, scale(cross(a.site.w, sub(middle, mid(s))), self.unit));
             Placed {
                 voxel: u,
                 site: index[&s],
@@ -935,7 +988,9 @@ impl Field {
                 middle,
                 turn: a.turn,
                 holds: self.rest[&u].holds,
-                reach: fast / MOST_SPEED + SLACK,
+                speed,
+                spin: a.site.w,
+                reach: len(speed) / MOST_SPEED + SLACK,
             }
         };
         let mut moving: Vec<Placed> = has.iter().map(place).collect();
@@ -947,37 +1002,62 @@ impl Field {
      * Where matter meets other matter: two voxels at rest that do not
      * hold on to each other, near each other now, by the corners of each
      * and the edges of both. A voxel all whose faces hold meets nothing.
+     * Near: as near as a step of `dt` s may bring the two, and SLACK for
+     * each that moves; so what moves together looks no farther for it.
      * `moving`: the voxels that move and may meet, where they are.
      */
-    fn meets(&self, moving: &[Placed]) -> Vec<Meet> {
+    fn meets(&self, moving: &[Placed], dt: f64) -> Vec<Meet> {
+        // How far a step carries each, in sites.
+        let per = dt / self.unit;
+        let looks = |u: &Placed| if u.site == NONE { 0.0 } else { len(u.speed) * per + SLACK };
+        // The voxels by bucket, BUCKET sites along: those that move, and those that stand still where any is asked for.
+        const BUCKET: i64 = 4;
         let mut by: FastMap<[i64; 3], Vec<usize>> = FastMap::default();
         for (i, u) in moving.iter().enumerate() {
-            by.entry(floor(u.middle)).or_default().push(i);
+            by.entry(floor(u.middle).map(|x| x.div_euclid(BUCKET))).or_default().push(i);
         }
-        let mut meets = Vec::new();
-        for (i, u) in moving.iter().enumerate() {
-            for cell in around(floor(u.middle), (3f64.sqrt() + 2.0 * u.reach).ceil() as i64) {
-                let still = self.rest.get(&cell).filter(|v| v.still && v.holds != HOLDS_ALL).map(|v| Placed {
+        let standing = |b: [i64; 3]| -> Vec<Placed> {
+            let cells = (0..BUCKET.pow(3)).map(|i| plus(b.map(|x| x * BUCKET), [i % BUCKET, i / BUCKET % BUCKET, i / (BUCKET * BUCKET)]));
+            let still = |cell: [i64; 3]| {
+                self.rest.get(&cell).filter(|v| v.still && v.holds != HOLDS_ALL).map(|v| Placed {
                     voxel: cell,
                     site: NONE,
                     from: mid(cell),
                     middle: mid(cell),
                     turn: matrix(ID),
                     holds: v.holds,
+                    speed: [0.0; 3],
+                    spin: [0.0; 3],
                     reach: 0.0,
-                });
-                // Each two once: of two that move, from the one that looks farther.
-                let nearer = by.get(&cell).into_iter().flatten().filter(|&&j| (moving[j].reach, j) < (u.reach, i)).map(|&j| moving[j]);
-                for v in nearer.chain(still) {
-                    let reach = u.reach + v.reach;
-                    let far = len(sub(u.middle, v.middle)) >= 3f64.sqrt() + reach;
-                    if far || u.site == v.site || self.bound(u.voxel, mid(v.voxel)) {
-                        continue;
-                    }
-                    self.corners(u, &v, reach, &mut meets);
-                    self.corners(&v, u, reach, &mut meets);
-                    self.edges(u, &v, reach, &mut meets);
+                })
+            };
+            cells.filter_map(still).collect()
+        };
+        let mut stills: FastMap<[i64; 3], Vec<Placed>> = FastMap::default();
+        let mut meets = Vec::new();
+        let mut near: Vec<([i64; 3], bool, usize, Placed)> = Vec::new();
+        for (i, u) in moving.iter().enumerate() {
+            let (cell, far) = (floor(u.middle), (3f64.sqrt() + 2.0 * looks(u)).ceil() as i64);
+            // Those near it, in the order of the sites about its own: each two once, of two that move, from the one that looks farther.
+            let order = |c: [i64; 3]| [c[2] - cell[2], c[1] - cell[1], c[0] - cell[0]];
+            let (lo, hi) = (cell.map(|x| (x - far).div_euclid(BUCKET)), cell.map(|x| (x + far).div_euclid(BUCKET)));
+            near.clear();
+            for b in (lo[0]..=hi[0]).flat_map(|x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z]))) {
+                near.extend(stills.entry(b).or_insert_with(|| standing(b)).iter().map(|v| (order(v.voxel), true, 0, *v)));
+                let nearer = by.get(&b).into_iter().flatten().filter(|&&j| (looks(&moving[j]), j) < (looks(u), i));
+                near.extend(nearer.map(|&j| (order(floor(moving[j].middle)), false, j, moving[j])));
+            }
+            near.sort_unstable_by_key(|&(at, still, j, _)| (at, still, j));
+            for (_, _, _, v) in &near {
+                let apart = len(u.speed) + len(v.speed) - len(sub(u.speed, v.speed));
+                let reach = looks(u) + looks(v) - apart * per;
+                let far = len(sub(u.middle, v.middle)) >= 3f64.sqrt() + reach;
+                if far || u.site == v.site || self.bound(u.voxel, mid(v.voxel)) {
+                    continue;
                 }
+                self.corners(u, v, reach, &mut meets);
+                self.corners(v, u, reach, &mut meets);
+                self.edges(u, v, reach, &mut meets);
             }
         }
         meets
@@ -987,9 +1067,9 @@ impl Field {
      * Where the voxels the levels step meet other matter: found at the
      * finest level, as `meets` finds it, each voxel's eight where it has
      * them, down from those other matter is near; the sites are those
-     * that have the voxels.
+     * that have the voxels. `dt`: the step, s.
      */
-    fn met(levels: &[&Field], parts: &[Part]) -> Vec<Meet> {
+    fn met(levels: &[&Field], parts: &[Part], dt: f64) -> Vec<Meet> {
         let mut here: Vec<Placed> = Vec::new();
         for (k, field) in levels.iter().enumerate() {
             here.extend(parts[k].moving.iter().copied());
@@ -1019,15 +1099,16 @@ impl Field {
                 for t in (0..8).map(|i| plus(u.voxel.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1])) {
                     if let Some(voxel) = finer.rest.get(&t).filter(|v| !v.still) {
                         let middle = add(scale(u.middle, 2.0), times(&u.turn, sub(mid(t), scale(mid(u.voxel), 2.0))));
+                        let speed = add(u.speed, scale(cross(u.spin, sub(middle, scale(u.middle, 2.0))), finer.unit));
                         let (from, reach) = (scale(u.from, 2.0), 2.0 * u.reach);
-                        eight.push(Placed { voxel: t, site: u.site, from, middle, turn: u.turn, holds: voxel.holds, reach });
+                        eight.push(Placed { voxel: t, site: u.site, from, middle, holds: voxel.holds, speed, reach, ..*u });
                     }
                 }
             }
             here = eight;
         }
         here.retain(|u| u.holds != HOLDS_ALL);
-        levels.last().expect("a level").meets(&here)
+        levels.last().expect("a level").meets(&here, dt)
     }
 
     /**
@@ -1045,7 +1126,18 @@ impl Field {
         let placed = |u: [i64; 3]| -> Option<(Placed, f64)> {
             let voxel = levels[last].rest.get(&u)?;
             if voxel.still {
-                let still = Placed { voxel: u, site: NONE, from: mid(u), middle: mid(u), turn: matrix(ID), holds: voxel.holds, reach: 0.0 };
+                let (turn, none) = (matrix(ID), [0.0; 3]);
+                let still = Placed {
+                    voxel: u,
+                    site: NONE,
+                    from: mid(u),
+                    middle: mid(u),
+                    turn,
+                    holds: voxel.holds,
+                    speed: none,
+                    spin: none,
+                    reach: 0.0,
+                };
                 return Some((still, levels[last].unit));
             }
             let (mut k, mut c, mut wide) = (last, u, 1.0);
@@ -1847,7 +1939,7 @@ impl Field {
             }
             let tied = self.tied(&levels, &parts, &site);
             let springs: Vec<Spring> = parts.iter().flat_map(|part| &part.springs).chain(tied.iter().map(|tie| &tie.1)).copied().collect();
-            let meets = Field::met(&levels, &parts);
+            let meets = Field::met(&levels, &parts, dt);
             // What beams join is one body.
             let mut top: Vec<u32> = (0..n as u32).collect();
             for s in springs.iter().filter(|s| !s.at.contains(&NONE)) {
@@ -2187,13 +2279,16 @@ impl Field {
                     let (at, was) = moved[i];
                     let (rel, turn) = (sub(mid(c), at), matrix(was.q));
                     let xi = add(was.xi, times_t(&turn, rel));
-                    let its = |x: &V3| {
-                        let p = add(xi, times_t(&turn, *x));
-                        self.mine(was.own, p) && self.moves(p)
-                    };
                     let tent: f64 = rel.iter().map(|r| (1.0 - r.abs()).clamp(0.0, 1.0)).product();
+                    // Sample by sample only where its matter is some of what is there.
+                    let its = self.among(xi, &turn, |v| f64::from(u8::from(self.mine(was.own, mid(v)) && self.moves(mid(v)))));
+                    let fill = match (its.some, its.every) {
+                        (false, _) => 0.0,
+                        (_, true) => 1.0,
+                        _ => cube().filter(|x| its.at(add(xi, times_t(&turn, *x))) > 0.0).count() as f64 / SAMPLES.pow(3) as f64,
+                    };
                     Said {
-                        fill: cube().filter(its).count() as f64 / SAMPLES.pow(3) as f64,
+                        fill,
                         weight: shares[&keys[i]] * (tent + 1e-9),
                         site: Site { xi, v: add(was.v, scale(cross(was.w, rel), self.unit)), ..was },
                         turn,
@@ -2278,14 +2373,17 @@ fn found(top: &mut [u32], mut i: u32) -> u32 {
  */
 fn holds(a: &mut [[f64; 6]; 6], p: V3, k: &M3, turn: &M3) {
     let skew = [[0.0, -p[2], p[1]], [p[2], 0.0, -p[0]], [-p[1], p[0], 0.0]];
-    let product = |x: &M3, y: &M3, r: usize, c: usize| (0..3).map(|j| x[r][j] * y[j][c]).sum::<f64>();
-    let across: M3 = std::array::from_fn(|r| std::array::from_fn(|c| product(k, &skew, r, c)));
+    let product = |x: &M3, y: &M3| -> M3 {
+        std::array::from_fn(|r| std::array::from_fn(|c| x[r][0] * y[0][c] + x[r][1] * y[1][c] + x[r][2] * y[2][c]))
+    };
+    let (across, back) = (product(k, &skew), product(&skew, k));
+    let about = product(&skew, &across);
     for r in 0..3 {
         for c in 0..3 {
             a[r][c] += k[r][c];
             a[r][3 + c] -= across[r][c];
-            a[3 + r][c] += product(&skew, k, r, c);
-            a[3 + r][3 + c] += turn[r][c] - product(&skew, &across, r, c);
+            a[3 + r][c] += back[r][c];
+            a[3 + r][3 + c] += turn[r][c] - about[r][c];
         }
     }
 }
