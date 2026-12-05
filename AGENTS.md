@@ -44,7 +44,7 @@ web/                         # The frontend in a browser
 Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a default one
 .cargo/config.toml           # Builds for x86-64-v3, and WebAssembly with threads (see there)
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
-scripts/flow/                # An experiment in Python: matter that flows through the sites (docs/todo.md, "Ideas")
+scripts/flow/                # An experiment in Python, in 2D: matter that flows through the sites (docs/todo.md, "Ideas"; flow/)
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
 ├── lib.rs                   # Faces, levels, Grid, tiles; the most speed there is
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over
@@ -137,6 +137,17 @@ sway/                        # Sway, an experiment (docs/sway.md): small motion 
 ├── src/lib.rs               # The field: each cell's matter off its rest, pulled by its neighbours'; implicit steps over the octree
 ├── src/tests.rs             # Posts pushed and blown on: how long they sway, how far they bend, at every level
 └── examples/sway.rs         # The experiment: a tree of the forest in gusts, level by level
+flow/                        # Flow, an experiment (docs/todo.md, "Ideas"): matter that flows through the sites, in 3D
+├── src/lib.rs               # The field: what a site keeps, its matter read from the world at rest; beams, contacts, breaking;
+│                            # implicit steps over the octree; matter carried, each site read anew;
+│                            # the world drawn anew at a horizon, its history no longer; what no horizon moves asleep;
+│                            # a level up, sites twice as far across, for what is whole and alone, the levels stepped as one;
+│                            # the finest level what is so
+└── src/tests.rs             # A post turned and carried; a beam that sags; posts toppling, beams breaking, their pieces at rest;
+                             # a voxel dropped on a voxel, or flying into a block; what moves far off changing nothing;
+                             # things askew drawn anew, whole, one voxel thick too, or stepped two levels up, and landing so;
+                             # posts asleep, cut, waking whole;
+                             # stepped two levels up: one post across another, one on a stump, cut, a beam that breaks
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)
 ├── main.rs                  # The camera, the panel, the command line
