@@ -24,40 +24,19 @@ pub fn grove() -> worldgen::World {
 }
 
 /**
- * How long what a cut sets moving is followed, s: long enough for a post
- * to settle, and a tree of the forest to fall, not to land, 12 m lower
+ * How long the forest's tree is followed as it falls, s: long enough to
+ * fall, not to land, 12 m lower
  * (docs/todo.md, "A tree of the forest stands on what bears nothing").
  */
 const SECONDS: f64 = 2.5;
 
 /**
  * Cuts `sites` of `world`, as a stroke does, and simulates what that sets
- * moving till it is asleep, or SECONDS: what each site whose matter
- * changed holds then (not where only what holds on did), and what was
- * found.
+ * moving till it lies still, or for `seconds`: what each site whose
+ * matter changed holds then (not where only what holds on did), and what
+ * was found.
  */
-fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>) -> (FastMap<[i64; 3], Held>, String) {
-    world.edits.change(sites.iter().map(|&s| (s, (Held::default(), 0))));
-    let mut was = View::new(world, &world.edits.sites());
-    let (mut changed, mut found) = (FastMap::default(), String::new());
-    let mut tell = |told| match told {
-        Told::Frame(_, changes) => changed.extend(changes),
-        Told::Done(_, f) => found = f,
-        Told::Start => {}
-    };
-    let mut field = Field::new(world.clone());
-    field.cut(sites, &mut tell);
-    while field.matter.time() < SECONDS && field.step(&mut tell) {}
-    world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
-    (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
-}
-
-/**
- * As `cut`, simulated by flow/ in mechanics/' place, for `seconds` at
- * most: flow's matter sleeps a horizon after it lies still, or when the
- * host follows it no longer.
- */
-fn flows(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
+fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
     world.edits.change(sites.iter().map(|&s| (s, (Held::default(), 0))));
     let mut was = View::new(world, &world.edits.sites());
     let (mut changed, mut found, time) = (FastMap::default(), String::new(), std::cell::Cell::new(0.0));
@@ -69,49 +48,11 @@ fn flows(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (F
         Told::Done(_, f) => found = f,
         Told::Start => {}
     };
-    let mut field = flow::Flow::new(world.clone());
+    let mut field = Field::new(world.clone());
     field.cut(sites, &mut tell);
     while time.get() < seconds && field.step(&mut tell) {}
     world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
     (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
-}
-
-/** What cuts sites of a world and simulates what that sets moving, as `cut` does. */
-type Cuts = dyn Fn(&Arc<worldgen::World>, Vec<[i64; 3]>) -> (FastMap<[i64; 3], Held>, String);
-
-/** Each of the tests named, as mechanics/ simulates it, and as flow/ does in its place, till all is asleep. */
-macro_rules! by_both {
-    ($($name:ident),*) => {
-        mod by_mechanics {
-            $(#[test]
-            fn $name() {
-                super::$name(&super::cut);
-            })*
-        }
-        mod by_flow {
-            $(#[test]
-            fn $name() {
-                super::$name(&|world, sites| super::flows(world, sites, f64::INFINITY));
-            })*
-        }
-    };
-}
-by_both!(
-    a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it,
-    a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move,
-    a_post_cut_twice_drops_both_kerfs,
-    a_post_nicked_stands,
-    a_cut_while_another_moves_wakes_into_what_is_awake
-);
-
-#[test]
-fn a_tree_of_the_forest_falls_towards_its_notch_by_mechanics() {
-    a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(&cut);
-}
-
-#[test]
-fn a_tree_of_the_forest_falls_towards_its_notch_by_flow() {
-    a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(&|world, sites| flows(world, sites, SECONDS));
 }
 
 /** What `world` holds at `site` now, edits and all. */
@@ -129,9 +70,10 @@ fn layer(y: i64) -> impl Iterator<Item = [i64; 3]> {
     (0..16).map(move |i| [i % 4, y, i / 4])
 }
 
-fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it(cut: &Cuts) {
+#[test]
+fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it() {
     let world = Arc::new(grove());
-    let (changed, found) = cut(&world, layer(8).collect());
+    let (changed, found) = cut(&world, layer(8).collect(), f64::INFINITY);
     let column = |s: &[i64; 3]| (0..4).contains(&s[0]) && (0..4).contains(&s[2]);
     assert!((8..48).all(|y| (y == 47) != (now(&world, [1, y, 1]) == Kind::Bearing)), "a site lower, upright: {found}");
     assert!(changed.keys().any(|s| !column(s) && s[1] > 40), "its leaves moved with it");
@@ -143,48 +85,28 @@ fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it(cut: &Cu
  * they drop down the kerf together, the stump holding on to itself, and
  * not to the post.
  */
-fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move(cut: &Cuts) {
+#[test]
+fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move() {
     let world = Arc::new(grove());
-    cut(&world, layer(8).collect());
-    let (_, found) = cut(&world, layer(4).collect());
+    cut(&world, layer(8).collect(), f64::INFINITY);
+    let (_, found) = cut(&world, layer(4).collect(), f64::INFINITY);
     assert!((4..46).all(|y| now(&world, [1, y, 1]) == Kind::Bearing), "both a site lower: {found}");
     assert!(joined_over(&world, [1, 5, 1]), "the stump whole: {found}");
     assert!(!joined_over(&world, [1, 6, 1]), "on it, the post apart: {found}");
 }
 
-fn a_post_cut_twice_drops_both_kerfs(cut: &Cuts) {
+#[test]
+fn a_post_cut_twice_drops_both_kerfs() {
     let world = Arc::new(grove());
-    let (_, found) = cut(&world, layer(8).chain(layer(24)).collect());
+    let (_, found) = cut(&world, layer(8).chain(layer(24)).collect(), f64::INFINITY);
     assert!((8..48).all(|y| (y >= 46) != (now(&world, [1, y, 1]) == Kind::Bearing)), "{found}");
 }
 
-fn a_post_nicked_stands(cut: &Cuts) {
-    let world = Arc::new(grove());
-    let (changed, found) = cut(&world, vec![[0, 8, 0], [1, 8, 0]]);
-    assert!(changed.is_empty(), "{found}");
-}
-
-/**
- * Loose matter yields to what bears: a post's crown carried down beside
- * its stump is crushed where it would lie on the stump or the ground,
- * and carried back up leaves them whole.
- */
 #[test]
-fn leaves_carried_onto_what_bears_are_crushed_and_leave_it_whole() {
+fn a_post_nicked_stands() {
     let world = Arc::new(grove());
-    let mut field = Field::new(world.clone());
-    field.cut(layer(8).collect(), &mut |_| {});
-    let crown = (0..field.matter.cells.len()).max_by_key(|&i| field.matter.cells[i].what.loose.len()).expect("cells");
-    let (site, leaves) = (field.matter.cells[crown].site, field.matter.cells[crown].what.loose.len());
-    let around = (-16..20).flat_map(|x| (-16..20).flat_map(move |z| (-8..64).map(move |y| [x, y, z])));
-    let bore: Vec<[i64; 3]> = around.filter(|&s| field.view.kind(s) == Kind::Bearing).collect();
-    for to in [[-1, 0, -1], site] {
-        field.matter.cells[crown].site = to;
-        field.show(&mut []);
-    }
-    let lost = bore.iter().filter(|&&s| field.view.kind(s) != Kind::Bearing).count();
-    assert_eq!(lost, 0, "of {} sites that bore", bore.len());
-    assert!(field.matter.cells[crown].what.loose.len() < leaves, "crushed where it lay on what bears");
+    let (changed, found) = cut(&world, vec![[0, 8, 0], [1, 8, 0]], f64::INFINITY);
+    assert!(changed.is_empty(), "{found}");
 }
 
 /**
@@ -193,7 +115,8 @@ fn leaves_carried_onto_what_bears_are_crushed_and_leave_it_whole() {
  * leaves with it, at every level: none left where it stood. Cut flat
  * through, its weight over its stump, it would stand on it, as a tree does.
  */
-fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(cut: &Cuts) {
+#[test]
+fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
     let mut voxels = View::new(&world, &world.edits.sites());
     // The nearest trunk to the spawn: bearing 3 m high and more, with none half a metre to its side.
@@ -223,10 +146,10 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(cut: &Cu
     let across = low.iter().map(lean).fold(f64::NEG_INFINITY, f64::max) - low.iter().map(lean).fold(f64::INFINITY, f64::min);
     // The notch: two thirds of the trunk on the side it leans to, half a metre high, over the cut.
     let notch: Vec<[i64; 3]> = (y + 1..=y + 4).flat_map(|y| trunk(y, &mut voxels)).filter(|s| lean(s) > -across / 6.0).collect();
-    let (changed, found) = cut(&world, notch);
+    let (changed, found) = cut(&world, notch, SECONDS);
     assert!(changed.is_empty(), "notched, it stands: {found}");
     // Cut through under it, two sites high, as a stroke cuts at least.
-    let (changed, found) = cut(&world, low.iter().flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]).collect());
+    let (changed, found) = cut(&world, low.iter().flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]).collect(), SECONDS);
     // What bore and is gone, and what bears where nothing was: the tree as it stood, and as it lies.
     let (mut left, mut came) = (Vec::new(), Vec::new());
     for (&s, h) in &changed {
@@ -263,13 +186,12 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(cut: &Cu
  * set moving is still awake wakes into it, and both come to rest as one
  * motion, each post a site lower.
  */
-fn a_cut_while_another_moves_wakes_into_what_is_awake(cut: &Cuts) {
+#[test]
+fn a_cut_while_another_moves_wakes_into_what_is_awake() {
     let world = Arc::new(grove());
     let other: Vec<[i64; 3]> = layer(8).map(|[x, y, z]| [x + 40, y, z]).collect();
     world.edits.change(layer(8).chain(other.iter().copied()).map(|s| (s, (Held::default(), 0))));
-    // By what `cut` is simulated by: it finds something of its own.
-    let by_flow = cut(&Arc::new(grove()), Vec::new()).1.starts_with("flow");
-    let mut field: Box<dyn Moves> = if by_flow { Box::new(flow::Flow::new(world.clone())) } else { Box::new(Field::new(world.clone())) };
+    let mut field = Field::new(world.clone());
     let (mut starts, mut cuts, mut changed) = (0, 0, FastMap::default());
     {
         let mut tell = |told| match told {

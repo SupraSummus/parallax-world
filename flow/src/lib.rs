@@ -45,10 +45,21 @@
 #![allow(clippy::needless_range_loop)]
 
 use lattice::{FastMap, FastSet, HOLDS_ALL, Holds, MOST_SPEED, VOXEL_FACES, opposite};
-pub use mechanics::{Material, WOOD};
 
 #[cfg(test)]
 mod tests;
+
+/** A material: density in kg/m³; stiffness, strength in tension, compression and shear, in pascals. */
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Material {
+    pub rho: f64,
+    pub e: f64,
+    pub tension: f64,
+    pub compression: f64,
+    pub shear: f64,
+}
+
+pub const WOOD: Material = Material { rho: 600.0, e: 10e9, tension: 40e6, compression: 30e6, shear: 6e6 };
 
 pub type V3 = [f64; 3];
 pub type Q = [f64; 4];
@@ -61,7 +72,7 @@ const SAMPLES: usize = 4;
 const NEAR: i64 = 2;
 /** A face's samples are asked just inside each site: a face may lie between two voxels at rest. */
 const INSIDE: f64 = 1.0 - 1e-6;
-/** Of what bends, how long its motion takes to die away, s, as mechanics has it. */
+/** Of what bends, how long its motion takes to die away, s. */
 const DAMPING: f64 = 0.3;
 /**
  * A step goes over the levels till no group's speed changes by what
