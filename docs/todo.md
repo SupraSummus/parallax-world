@@ -793,12 +793,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   A host has it in that place, asked to (`--flow`),
   and what a cut sets moving is tested by either alike.
   Before it can:
-  it is slow, on one thread:
-  the test of a tree of the forest that falls takes over twice as long by it,
-  a step of the fall nine times as long as the time it steps;
-  what is asleep, hit, stays asleep;
-  what is a voxel thick falls apart as it is drawn anew;
-  what lies still is awake till a horizon later, or till it is followed no longer.
+  it is slow, on one thread, all it steps at the finest level:
+  the test of a tree of the forest that falls takes ten times as long by it.
 - **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
   what is over it, near it, as much as `BUDGET` cells.
   A branch cut at its foot whose tip droops lower stays, held by its tip,
@@ -1025,112 +1021,33 @@ Numbers are for the forest at 1280×800, as measured when written.
   was given up, the group left unbalanced.
   Now all that touches is moved as one before the octree's groups are,
   and a move is cut as far as it takes.
-  The world at rest is the world as it was last drawn, a horizon of steps ago at most (`HORIZON`):
-  then all of it is drawn anew as it is, and nothing in it reaches farther back.
-  Each voxel that moves has a site of its own then, along the lattice, at rest there, as fast as it was:
-  the fullest site first takes the voxel nearest it, of those left that lie in it in part,
-  so matter gathers in whole sites, where most of it is, and none is lost;
-  a site no voxel left lies in takes its neighbour's, towards the nearest left, and that one's site the next one's,
-  or a voxel was drawn sites from where it lay, in a hole, holding on to nothing: a crumb;
-  two hold on across a face where they are neighbours now and held on to each other before.
-  Two that held on, drawn with only an edge or a corner between them, hold on across that,
-  by a beam as stiff as a face's, unless faces lead from one to the other between them.
-  What lies along the lattice is drawn where it was, unstrained,
-  and what the world keeps of what has turned is the world.
-  So a horizon that begins as the last began would end as it ended, and is not stepped:
-  what holds together, no voxel of it having left its site in a horizon, is asleep,
-  and is the world to what touches it, standing still.
-  That is no other kind of matter: only what would be done again, left undone.
-  It wakes whole, when cut, or when a voxel it may have rested on leaves its site:
-  so a post hanging from a ceiling, cut off it, falls, all of it,
-  and what sleeps on something cut from under it follows.
-  Waking whole asks of worlds that not all matter holds on to all,
-  and that they say what never moves, as the ground deep in bulk
-  ([statics.md](statics.md), "A world without structures"):
-  as generated, a tree holds on to its ground, and that to all the ground there is.
-  What is asleep stays so when hit, however hard, and never breaks under what lands on it.
-  Counted in steps, the horizon is as many sites as the most speed crosses in it:
-  at a coarser level as much longer as its sites are bigger.
-  A thing two voxels thick or more is drawn in one piece however it is turned,
-  its momentum kept, its turning to a twentieth or so.
-  Drawn tens of times while it spins, it wears, though whole:
-  each time it turns a few parts in a hundred slower, and its shape wanders, by a tenth of its width.
-  That is what a horizon with no memory costs, by how often the world is drawn, not by how long it moves:
-  a longer horizon, or worlds kept from farther back the fewer, to draw from while a thing keeps its shape,
-  would cost less.
-  What is one voxel thick, askew, has too few faces along it for its voxels to hold on across:
-  held across edges and corners too, a slab is drawn whole a few times,
-  a post twice, then in two or three pieces.
-  A beam across an edge is longer than a site,
-  so drawn again its two voxels may lie two sites apart, and hold on no more.
-  A post that topples and lies is drawn as it lies, whole, and a heap as it is heaped.
-  What a horizon costs, whatever its length:
-  what is bent is drawn unstrained, so bent by more than half a site it stays so,
-  and bends as far again in the next;
-  and what moves less than half a site between two drawings is drawn back where it was,
-  and, all that holds together doing so, stands still.
-  A horizon of a few steps holds a thin post up and takes a thick one apart:
-  it wants to be long against how matter moves, a hundred steps or more for a post to topple whole.
-  Open: a single voxel askew to the lattice is counted as much as a quarter short
+  It is cut to that core: sites of one size, as a host has them, and no more kept than a site keeps.
+  The world at rest is the world as it was when its matter began to move:
+  a host keeps a field while that matter moves, and no longer (`native/src/mechanics/flow.rs`).
+  What lies still for a while is the world's again, each site the voxel at its middle (`Field::shown`),
+  holding on to its neighbours where the two voxels do.
+  The same post topples alike of sites 12.5 cm across and of sites twice that,
+  and a block on a slope stays or slides as Coulomb has it.
+  Tried on it, and not kept
+  ([#413](https://github.com/SupraSummus/parallax-world/pull/413) has them):
+  the world drawn anew every so many steps, each voxel that moves a site of its own along the lattice,
+  so nothing reached farther back than a horizon;
+  matter asleep where a horizon moved none of it;
+  voxels drawn askew holding on across edges and corners;
+  and a level up, sites twice as far across for what is whole and alone, the levels stepped as one.
+  Each was there for the last: drawing anew wore what spun, and took apart what is a voxel thick;
+  what was asleep, hit, stayed asleep;
+  and what was stepped coarsely had to be stepped finer wherever it met, bent past its strength, or was cut.
+  Open: a single voxel askew to the lattice is counted as much as a tenth off
   by its sites' samples, so its weight changes as it turns;
+  matter is carried no faster than the most speed, so what falls for a second is nearly a tenth short of where it would be;
   the step a thing lands in, and steps in which pieces touch as they turn, take the rounds to `MOST`.
-  The rounds end where what they change strains no beam much of what it bears, as `mechanics/`'s do:
-  ended at a speed far below that, a post toppling took tens of times the rounds, to no other end.
-  A step's cost is shared about alike by what each site reads anew of the world at rest,
-  by its rounds, and by what is found to meet.
-  The world at rest is asked once of each voxel a site's samples lie in, not once a sample;
-  what moves together looks no farther for each other than a step may bring it;
-  what stands still is looked for by bucket, not by site.
-  A level up, sites are twice as far across (`Field::over`):
-  a voxel there is the eight in its cube, as much of it matter as of them,
-  holding on wherever one of them holds on out of it, and the law is the same.
-  The finest level is what is so, as the worlds' edits are:
-  the world is drawn anew there, a voxel's eight placed as it has them, its momentum theirs,
-  and each level above is read from the one below.
-  What matter meets is found at the finest level, down the octree from where other matter is near,
-  and borne by the sites of whichever level have it:
-  so a post stepped two levels up, dropped on ground that lies along no face of its sites,
-  lands on it, and lies there.
-  What stands still is a voxel at the finest level alone.
-  The levels are stepped side by side, as one.
-  A cube is a voxel a level up only where what moves in it is one thing, whole;
-  where it holds two things, or one cut, its eight stay voxels.
-  Where voxels stepped at different levels hold on to each other, or one to what stands still,
-  the faces of the finest level between them bear it,
-  each a beam as long as from one's site to the other's.
-  So a post on a stump stands, stepped two levels up,
-  and cut, is stepped finer by the cut alone.
-  A level up is for what is whole and alone:
-  a voxel that is not is stepped as its eight from there on.
-  One that is matter only in part overlaps what its matter does not, and a site cannot hold two:
-  a post dropped across another lost the layer of it that came to lie in the other's sites.
-  So such a voxel is stepped finer when another of its level comes near, that it does not hold on to.
-  And a beam past its strength a level up does not break:
-  its voxels are stepped finer, and break at the finest level.
-  Broken a level up, a beam out of a wall broke a site from the wall, all across at once;
-  at the finest level it gives way by the wall, face by face.
-  The eight are as strained as their voxel was, each read from the sites about it as `flow` reads.
-  Read from its one site, they lay unstrained among themselves,
-  all the strain between the eights of two voxels, and broke there.
-  Open in it:
-  a voxel partly matter is as hard to turn as if its matter filled it;
-  a beam is as stiff however little of its face holds;
-  what is stepped finer stays so till the world is drawn anew,
-  and where things lie on each other is stepped finer again after;
-  how coarsely a thing is stepped is by how whole it is, not by how far off it is seen from.
-  A host has it in `mechanics/`' place, asked to (`native/src/mechanics/flow.rs`).
-  What a cut wakes is what `mechanics/` would wake, each site a voxel.
-  The world that stands still is told to it block by block, as what moves comes near:
-  only the sites with a face to meet.
-  A site shows the voxel at its middle, as the nearest site of any level says,
-  and each voxel's look follows it as the world is drawn anew.
-  Loose matter goes with a voxel, turned as it is.
-  Open there:
-  between drawings a site shows what is at its middle, and a drawing gathers matter into whole sites,
-  so what is shown shifts when the world is drawn;
-  what holds on across an edge or a corner is the world's as holding on across no face,
-  once all is asleep;
-  loose matter shows with its voxel, at no site where that shows at none, at two where at two.
+  A step's cost is in what each site reads anew of the world at rest, half of it in how much matter each has (`shares`):
+  all that a cut wakes is stepped at the finest level till all of it lies still,
+  so a tree of the forest falls in a third of a minute for each second of it.
+  What is stepped coarsely, or not at all, wants to be found again, of one piece with the rest:
+  the law is the same at any size of site.
+  The loose matter that goes with a voxel shows at no site where that shows at none, at two where at two.
 - Worlds that move: a world at each time, as it is one at each place and level,
   nothing simulated and no state kept.
   A layer would read where what moves has got to, a step its level's site,
