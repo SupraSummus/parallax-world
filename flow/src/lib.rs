@@ -58,6 +58,11 @@
 //! of its level come near, is stepped as its eight from there on
 //! (`split`), till the world is drawn anew.
 //!
+//! A host tells it of the world's matter that stands still, as what
+//! moves comes near it (`tell`), and wakes what a cut sets moving
+//! (`wake`); it shows each site the voxel at its middle (`shown`), and
+//! follows each voxel through the drawings of the world (`drew`).
+//!
 //! So a horizon that begins as the last one began would end as it
 //! ended, and need not be stepped: what holds together, none of it
 //! having left its site in a horizon, is asleep, and to what touches it
@@ -76,7 +81,7 @@ mod tests;
 
 pub type V3 = [f64; 3];
 pub type Q = [f64; 4];
-type M3 = [V3; 3];
+pub type M3 = [V3; 3];
 
 pub const ID: Q = [1.0, 0.0, 0.0, 0.0];
 /** Samples a side of a site, and of a face: where shares are measured. */
@@ -444,6 +449,18 @@ struct Moved {
 }
 
 /**
+ * A voxel of the finest level as a drawing of the world moved it: where
+ * it was at rest, where it is drawn, and how it had turned: a way from
+ * it at rest, times `turn`, row by row, is that way as it was drawn.
+ */
+#[derive(Clone, Copy, Debug)]
+pub struct Drawn {
+    pub from: [i64; 3],
+    pub to: [i64; 3],
+    pub turn: M3,
+}
+
+/**
  * Where the first site's matter meets the second's: the sites, as a
  * spring's; the place, from each one's middle, m; the way out of the
  * second's matter there; and how far out of it the first's is, m, less
@@ -526,9 +543,12 @@ pub struct Field {
     /** Steps since the world was drawn, and the voxels that have woken since. */
     drawn: usize,
     woken: FastSet<[i64; 3]>,
-    /** Rounds worked in the last step; faces at rest that have broken. */
+    /** Rounds worked in the last step; faces at rest that have broken; seconds stepped. */
     pub rounds: usize,
     pub broke: usize,
+    pub time: f64,
+    /** Of the finest level: the drawings of the world since a host last took them (`drew`). */
+    drew: Vec<Vec<Drawn>>,
     /** The level below, its sites half as far across, if this is not the finest: what this one's world at rest is read from. */
     pub finer: Option<Box<Field>>,
     /** Above the finest level: the cubes that hold something standing still that may be met; and those that hold what moves, and are no voxel. */
@@ -562,6 +582,8 @@ impl Field {
             woken: FastSet::default(),
             rounds: 0,
             broke: 0,
+            time: 0.0,
+            drew: Vec::new(),
             finer: None,
             stills: FastSet::default(),
             loose: FastSet::default(),
@@ -584,7 +606,7 @@ impl Field {
     }
 
     /** This level and those below it, coarse to fine. */
-    fn levels(&self) -> Vec<&Field> {
+    pub fn levels(&self) -> Vec<&Field> {
         std::iter::successors(Some(self), |field| field.finer.as_deref()).collect()
     }
 
@@ -1171,6 +1193,98 @@ impl Field {
         self.reached(about.into_iter());
     }
 
+    /** Whether any of it is stepped: not all asleep. */
+    pub fn awake(&self) -> bool {
+        self.levels().iter().any(|field| !field.sites.is_empty())
+    }
+
+    /**
+     * Matter of the world a host tells of, of the finest level, standing
+     * still: each voxel, the faces it would hold on across, and whether
+     * it never moves, or is asleep and may be woken. It holds on across
+     * those faces to what stands still there, which holds on back: a
+     * host tells both alike. Told of again, a voxel that stands still is
+     * as it is told then.
+     */
+    pub fn tell(&mut self, voxels: &[([i64; 3], Holds, bool)]) {
+        let mut below = self.apart();
+        let levels = below.len();
+        below.last_mut().map_or(&mut *self, |finest| finest).stand(voxels);
+        // What moves a level up may meet it: see `stills`.
+        for (k, field) in std::iter::once(&mut *self).chain(below.iter_mut()).enumerate().take(levels) {
+            field.stills.extend(voxels.iter().map(|(u, ..)| u.map(|x| x >> (levels - k))));
+        }
+        self.together(below);
+    }
+
+    /** `voxels` stand still in this level's world at rest: see `tell`. */
+    fn stand(&mut self, voxels: &[([i64; 3], Holds, bool)]) {
+        for &(u, _, fixed) in voxels {
+            let voxel = self.rest.entry(u).or_insert(Voxel { still: true, fixed, holds: 0, joins: 0, matter: 1.0, within: false });
+            if voxel.still {
+                voxel.fixed = fixed;
+            }
+        }
+        for &(u, wants, _) in voxels {
+            let stands = |rest: &Rest, u: [i64; 3]| rest.get(&u).is_some_and(|voxel| voxel.still);
+            for f in (0..VOXEL_FACES.len()).filter(|&f| wants >> f & 1 == 1) {
+                let other = plus(u, VOXEL_FACES[f].map(i64::from));
+                if stands(&self.rest, u) && stands(&self.rest, other) {
+                    self.rest.get_mut(&other).expect("a voxel").holds |= 1 << opposite(f);
+                    self.rest.get_mut(&u).expect("a voxel").holds |= 1 << f;
+                }
+            }
+        }
+        let near: FastSet<[i64; 3]> =
+            voxels.iter().flat_map(|&(u, ..)| around(u, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
+        self.reached(near.into_iter());
+    }
+
+    /** The drawings of the world since this was last asked, in order: of each, the voxels it moved. */
+    pub fn drew(&mut self) -> Vec<Vec<Drawn>> {
+        let mut finest = self;
+        while finest.finer.is_some() {
+            finest = finest.finer.as_deref_mut().expect("a level");
+        }
+        std::mem::take(&mut finest.drew)
+    }
+
+    /**
+     * What is where, for a host to show: of each site of the finest
+     * level whose middle is in matter that moves, the voxel of that
+     * level at rest it is matter of, and how that is turned. As the
+     * nearest site that has such matter there says, of whichever level.
+     */
+    pub fn shown(&self) -> Vec<([i64; 3], [i64; 3], M3)> {
+        let levels = self.levels();
+        let finest = levels.last().expect("a level");
+        let mut shown = Vec::new();
+        for (k, field) in levels.iter().enumerate() {
+            let wide = 1i64 << (levels.len() - 1 - k);
+            let mut cells: Vec<[i64; 3]> = field.sites.keys().flat_map(|&s| around(s, 1)).collect();
+            cells.sort_unstable();
+            cells.dedup();
+            for c in cells {
+                let about: Vec<([i64; 3], Seen)> =
+                    around(c, 1).filter(|t| field.sites.contains_key(t)).map(|t| (t, field.seen(t).expect("a site"))).collect();
+                for f in (0..wide.pow(3)).map(|i| plus(c.map(|x| x * wide), [i % wide, i / wide % wide, i / (wide * wide)])) {
+                    let p = scale(mid(f), 1.0 / wide as f64);
+                    let says = about.iter().filter_map(|(t, seen)| {
+                        let rel = sub(p, mid(*t));
+                        let xi = seen.came(rel);
+                        (field.mine(seen.site.own, xi) && field.moves(xi)).then_some((dot(rel, rel), xi, seen.turn))
+                    });
+                    let Some((_, xi, turn)) = says.min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
+                    let voxel = floor(scale(xi, wide as f64));
+                    if finest.rest.get(&voxel).is_some_and(|v| !v.still) {
+                        shown.push((f, voxel, turn));
+                    }
+                }
+            }
+        }
+        shown
+    }
+
     /** The matter asleep at `at`, a voxel of the finest level, wakes, and all that holds on to it. */
     pub fn wake(&mut self, at: [i64; 3]) {
         let mut below = self.apart();
@@ -1398,6 +1512,9 @@ impl Field {
             (c, holds, joined(c, i), site, u.voxel == c && !self.woken.contains(&c))
         };
         let now: Vec<([i64; 3], Holds, u32, Site, bool)> = drawn.iter().map(draw).collect();
+        if !drawn.is_empty() {
+            self.drew.push(drawn.iter().map(|(&c, &i)| Drawn { from: moving[i].voxel, to: c, turn: moving[i].turn }).collect());
+        }
         // What holds together sleeps together: where no voxel of it has left its site since the world was drawn,
         // nor woken since, it would only do again what it did, and stands still till it is woken.
         let at: FastMap<[i64; 3], u32> = now.iter().enumerate().map(|(k, each)| (each.0, k as u32)).collect();
@@ -1460,6 +1577,7 @@ impl Field {
             self.tie();
             below = self.apart();
         }
+        self.time += self.dt_of(&below);
         let woke = self.stepped(&mut below);
         self.broke += below.iter_mut().map(|field| std::mem::take(&mut field.broke)).sum::<usize>();
         self.together(below);

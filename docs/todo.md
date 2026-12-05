@@ -790,9 +790,15 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **`flow/` is to take `mechanics/`' place**
   ("Ideas", "Matter that flows through the sites"):
   sites and what each keeps, no cell with a place of its own.
+  A host has it in that place, asked to (`--flow`),
+  and what a cut sets moving is tested by either alike.
   Before it can:
-  what a host shows of it; threads;
-  worlds that say what never moves, and give things that do not hold on to all about them.
+  it is slow, on one thread:
+  the test of a tree of the forest that falls takes six times as long by it,
+  a step tens of times as long as the time it steps;
+  what is asleep, hit, stays asleep;
+  what is a voxel thick falls apart as it is drawn anew;
+  what lies still is awake till a horizon later, or till it is followed no longer.
 - **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
   what is over it, near it, as much as `BUDGET` cells.
   A branch cut at its foot whose tip droops lower stays, held by its tip,
@@ -1109,7 +1115,19 @@ Numbers are for the forest at 1280×800, as measured when written.
   what is stepped finer stays so till the world is drawn anew,
   and where things lie on each other is stepped finer again after;
   how coarsely a thing is stepped is by how whole it is, not by how far off it is seen from.
-  Not tried: hosts.
+  A host has it in `mechanics/`' place, asked to (`native/src/mechanics/flow.rs`).
+  What a cut wakes is what `mechanics/` would wake, each site a voxel.
+  The world that stands still is told to it block by block, as what moves comes near:
+  only the sites with a face to meet.
+  A site shows the voxel at its middle, as the nearest site of any level says,
+  and each voxel's look follows it as the world is drawn anew.
+  Loose matter goes with a voxel, turned as it is.
+  Open there:
+  between drawings a site shows what is at its middle, and a drawing gathers matter into whole sites,
+  so what is shown shifts when the world is drawn;
+  what holds on across an edge or a corner is the world's as holding on across no face,
+  once all is asleep;
+  loose matter shows with its voxel, at no site where that shows at none, at two where at two.
 - Worlds that move: a world at each time, as it is one at each place and level,
   nothing simulated and no state kept.
   A layer would read where what moves has got to, a step its level's site,

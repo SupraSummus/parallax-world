@@ -52,6 +52,68 @@ fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>) -> (FastMap<[i64; 3],
     (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
 }
 
+/**
+ * As `cut`, simulated by flow/ in mechanics/' place, for `seconds` at
+ * most: flow's matter sleeps a horizon after it lies still, or when the
+ * host follows it no longer.
+ */
+fn flows(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
+    world.edits.change(sites.iter().map(|&s| (s, (Held::default(), 0))));
+    let mut was = View::new(world, &world.edits.sites());
+    let (mut changed, mut found, time) = (FastMap::default(), String::new(), std::cell::Cell::new(0.0));
+    let mut tell = |told| match told {
+        Told::Frame(t, changes) => {
+            time.set(t);
+            changed.extend(changes);
+        }
+        Told::Done(_, f) => found = f,
+        Told::Start => {}
+    };
+    let mut field = flow::Flow::new(world.clone());
+    field.cut(sites, &mut tell);
+    while time.get() < seconds && field.step(&mut tell) {}
+    world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
+    (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
+}
+
+/** What cuts sites of a world and simulates what that sets moving, as `cut` does. */
+type Cuts = dyn Fn(&Arc<worldgen::World>, Vec<[i64; 3]>) -> (FastMap<[i64; 3], Held>, String);
+
+/** Each of the tests named, as mechanics/ simulates it, and as flow/ does in its place, till all is asleep. */
+macro_rules! by_both {
+    ($($name:ident),*) => {
+        mod by_mechanics {
+            $(#[test]
+            fn $name() {
+                super::$name(&super::cut);
+            })*
+        }
+        mod by_flow {
+            $(#[test]
+            fn $name() {
+                super::$name(&|world, sites| super::flows(world, sites, f64::INFINITY));
+            })*
+        }
+    };
+}
+by_both!(
+    a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it,
+    a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move,
+    a_post_cut_twice_drops_both_kerfs,
+    a_post_nicked_stands,
+    a_cut_while_another_moves_wakes_into_what_is_awake
+);
+
+#[test]
+fn a_tree_of_the_forest_falls_towards_its_notch_by_mechanics() {
+    a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(&cut);
+}
+
+#[test]
+fn a_tree_of_the_forest_falls_towards_its_notch_by_flow() {
+    a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(&|world, sites| flows(world, sites, SECONDS));
+}
+
 /** What `world` holds at `site` now, edits and all. */
 fn now(world: &Arc<worldgen::World>, site: [i64; 3]) -> Kind {
     View::new(world, &world.edits.sites()).kind(site)
@@ -67,8 +129,7 @@ fn layer(y: i64) -> impl Iterator<Item = [i64; 3]> {
     (0..16).map(move |i| [i % 4, y, i / 4])
 }
 
-#[test]
-fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it() {
+fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it(cut: &Cuts) {
     let world = Arc::new(grove());
     let (changed, found) = cut(&world, layer(8).collect());
     let column = |s: &[i64; 3]| (0..4).contains(&s[0]) && (0..4).contains(&s[2]);
@@ -82,8 +143,7 @@ fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it() {
  * they drop down the kerf together, the stump holding on to itself, and
  * not to the post.
  */
-#[test]
-fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move() {
+fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move(cut: &Cuts) {
     let world = Arc::new(grove());
     cut(&world, layer(8).collect());
     let (_, found) = cut(&world, layer(4).collect());
@@ -92,15 +152,13 @@ fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move() {
     assert!(!joined_over(&world, [1, 6, 1]), "on it, the post apart: {found}");
 }
 
-#[test]
-fn a_post_cut_twice_drops_both_kerfs() {
+fn a_post_cut_twice_drops_both_kerfs(cut: &Cuts) {
     let world = Arc::new(grove());
     let (_, found) = cut(&world, layer(8).chain(layer(24)).collect());
     assert!((8..48).all(|y| (y >= 46) != (now(&world, [1, y, 1]) == Kind::Bearing)), "{found}");
 }
 
-#[test]
-fn a_post_nicked_stands() {
+fn a_post_nicked_stands(cut: &Cuts) {
     let world = Arc::new(grove());
     let (changed, found) = cut(&world, vec![[0, 8, 0], [1, 8, 0]]);
     assert!(changed.is_empty(), "{found}");
@@ -135,8 +193,7 @@ fn leaves_carried_onto_what_bears_are_crushed_and_leave_it_whole() {
  * leaves with it, at every level: none left where it stood. Cut flat
  * through, its weight over its stump, it would stand on it, as a tree does.
  */
-#[test]
-fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
+fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch(cut: &Cuts) {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
     let mut voxels = View::new(&world, &world.edits.sites());
     // The nearest trunk to the spawn: bearing 3 m high and more, with none half a metre to its side.
@@ -206,12 +263,13 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
  * set moving is still awake wakes into it, and both come to rest as one
  * motion, each post a site lower.
  */
-#[test]
-fn a_cut_while_another_moves_wakes_into_what_is_awake() {
+fn a_cut_while_another_moves_wakes_into_what_is_awake(cut: &Cuts) {
     let world = Arc::new(grove());
     let other: Vec<[i64; 3]> = layer(8).map(|[x, y, z]| [x + 40, y, z]).collect();
     world.edits.change(layer(8).chain(other.iter().copied()).map(|s| (s, (Held::default(), 0))));
-    let mut field = Field::new(world.clone());
+    // By what `cut` is simulated by: it finds something of its own.
+    let by_flow = cut(&Arc::new(grove()), Vec::new()).1.starts_with("flow");
+    let mut field: Box<dyn Moves> = if by_flow { Box::new(flow::Flow::new(world.clone())) } else { Box::new(Field::new(world.clone())) };
     let (mut starts, mut cuts, mut changed) = (0, 0, FastMap::default());
     {
         let mut tell = |told| match told {

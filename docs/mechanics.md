@@ -175,6 +175,8 @@ It runs on a thread of its own, with the world as that thread has it,
 and the changes show when due.
 What moves is written to that world as often as it is told,
 not each step: mechanics asks the world only of sites not awake.
+Asked to (`--flow`), `flow/` simulates in its place, told of cuts and telling what changes alike
+(`native/src/mechanics/flow.rs`).
 
 ## What it asks of worlds
 

@@ -8,6 +8,8 @@
 //! LEVEL. A cut wakes what bears over it and near it (`Around`). Loose
 //! matter (`Kind`) bears nothing: it goes with what bears nearest it
 //! (`goes_with`).
+//!
+//! Asked to (`--flow`), flow/ simulates in mechanics/' place (flow.rs).
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -41,6 +43,16 @@ const REACH: i64 = m(2.0);
 /** Seconds between what is told; how long what a cut woke is followed, at most. */
 const EVERY: f64 = 1.0 / 20.0;
 const LONGEST: f64 = 10.0;
+
+mod flow;
+
+/** What simulates what cuts set moving: mechanics/ (`Field`), or flow/ in its place (`flow::Flow`). */
+pub trait Moves {
+    /** Takes `cut`'s sites out of the world, and wakes what that sets moving. */
+    fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told));
+    /** A step of what is awake, if anything is, and what it changed told when due. Whether anything is awake. */
+    fn step(&mut self, tell: &mut dyn FnMut(Told)) -> bool;
+}
 
 /** What a site holds, as mechanics sees it, in the order of how much it bears. */
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -108,6 +120,50 @@ impl View {
     /** Has each of `changes` hold what it says. */
     fn change(&mut self, changes: impl IntoIterator<Item = ([i64; 3], (Held, Holds))>) {
         self.edits.extend(changes);
+    }
+
+    /**
+     * What bears touching `around`'s cut across faces, held on or not,
+     * and asleep: the sites it holds, the cut's own, nearest it first, as
+     * many as BUDGET.
+     */
+    fn region(&mut self, around: &Around) -> Vec<[i64; 3]> {
+        let mut seen = around.cut.clone();
+        let mut queue: VecDeque<[i64; 3]> = seen.iter().copied().collect();
+        let mut region: Vec<[i64; 3]> = queue.iter().copied().filter(|&c| self.asleep(c).is_some()).collect();
+        while let Some(site) = queue.pop_front() {
+            for next in faces(site) {
+                if region.len() < BUDGET && seen.insert(next) && around.wakes(next) && self.asleep(next).is_some() {
+                    region.push(next);
+                    queue.push_back(next);
+                }
+            }
+        }
+        region
+    }
+
+    /**
+     * The loose matter that goes with the cells to wake (`cell`, by site):
+     * that joined to them across faces, edges or corners, carried by
+     * nothing awake, each with its cell (`goes_with`).
+     */
+    fn loose_with(&mut self, cell: &FastMap<[i64; 3], u32>) -> FastMap<[i64; 3], u32> {
+        let mut loose = FastMap::default();
+        let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
+        let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
+        while let Some(site) = queue.pop_front() {
+            for next in about(site) {
+                if seen.insert(next)
+                    && !self.carried.contains(&next)
+                    && self.kind(next) == Kind::Loose
+                    && let Some(c) = goes_with(next, cell, self, REACH)
+                {
+                    loose.insert(next, c);
+                    queue.push_back(next);
+                }
+            }
+        }
+        loose
     }
 }
 
@@ -210,20 +266,6 @@ impl Field {
         }
     }
 
-    /** Takes `cut`'s sites out of the world, and wakes what that sets moving. */
-    pub fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
-        let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
-        self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
-        if !self.matter.awake() {
-            self.cuts = 0;
-            self.started = Instant::now();
-            tell(Told::Start);
-        }
-        self.cuts += 1;
-        self.cut_awake(&cut);
-        self.wake_about(&cut);
-    }
-
     /** What is awake that `cut` took from: its sites gone from what carries them, cells holding nothing that bears asleep. */
     fn cut_awake(&mut self, cut: &FastSet<[i64; 3]>) {
         for c in &mut self.matter.cells {
@@ -240,35 +282,15 @@ impl Field {
     /** Wakes what `cut` sets moving: nearest the cut first, as much as BUDGET. */
     fn wake_about(&mut self, cut: &FastSet<[i64; 3]>) {
         let Some(around) = Around::of(cut) else { return };
-        let sites = self.region(&around);
+        let sites = self.view.region(&around);
         self.woke = self.matter.time();
         self.wake(sites);
-    }
-
-    /**
-     * What bears touching `around`'s cut across faces, held on or not,
-     * and asleep: the sites it holds, the cut's own, nearest it first, as
-     * many as BUDGET.
-     */
-    fn region(&mut self, around: &Around) -> Vec<[i64; 3]> {
-        let mut seen = around.cut.clone();
-        let mut queue: VecDeque<[i64; 3]> = seen.iter().copied().collect();
-        let mut region: Vec<[i64; 3]> = queue.iter().copied().filter(|&c| self.view.asleep(c).is_some()).collect();
-        while let Some(site) = queue.pop_front() {
-            for next in faces(site) {
-                if region.len() < BUDGET && seen.insert(next) && around.wakes(next) && self.view.asleep(next).is_some() {
-                    region.push(next);
-                    queue.push_back(next);
-                }
-            }
-        }
-        region
     }
 
     /** Wakes `sites`, asleep and bearing, each a cell, and the loose matter that goes with them. */
     fn wake(&mut self, sites: Vec<[i64; 3]>) {
         let index: FastMap<[i64; 3], u32> = sites.iter().enumerate().map(|(i, &c)| (c, i as u32)).collect();
-        let loose = self.loose_with(&index);
+        let loose = self.view.loose_with(&index);
         let mut carried: Vec<Carried> = vec![Carried { sites: Vec::new(), loose: Vec::new(), shown: None }; sites.len()];
         // Each cell's own site first, as `weigh` and `show` take it.
         let own = sites.iter().enumerate().map(|(c, &site)| (site, c as u32));
@@ -297,71 +319,6 @@ impl Field {
                 self.view.carried.extend(c.what.loose_at(c.site));
             }
         }
-    }
-
-    /**
-     * The loose matter that goes with the cells to wake (`cell`, by site):
-     * that joined to them across faces, edges or corners, carried by
-     * nothing awake, each with its cell (`goes_with`).
-     */
-    fn loose_with(&mut self, cell: &FastMap<[i64; 3], u32>) -> FastMap<[i64; 3], u32> {
-        let mut loose = FastMap::default();
-        let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
-        let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
-        while let Some(site) = queue.pop_front() {
-            for next in about(site) {
-                if seen.insert(next)
-                    && !self.view.carried.contains(&next)
-                    && self.view.kind(next) == Kind::Loose
-                    && let Some(c) = goes_with(next, cell, &mut self.view, REACH)
-                {
-                    loose.insert(next, c);
-                    queue.push_back(next);
-                }
-            }
-        }
-        loose
-    }
-
-    /** A step of what is awake, if anything is, and what it changed told when due. Whether anything is awake. */
-    pub fn step(&mut self, tell: &mut dyn FnMut(Told)) -> bool {
-        if self.matter.awake() {
-            let mut slept = self.matter.step(&mut self.view);
-            if self.matter.time() - self.woke > LONGEST {
-                slept.extend(self.matter.sleep());
-            }
-            // Shown when it is told, or when any falls asleep: till then the view has right what mechanics asks it,
-            // which is of sites not awake, and a cell that hops many times is shown once.
-            if !slept.is_empty() || self.due() {
-                self.fell_asleep(slept);
-            }
-            let waking = self.matter.waking().into_iter();
-            let waking: Vec<[i64; 3]> = waking.filter(|&w| self.view.asleep(w).is_some()).collect();
-            if !waking.is_empty() && self.matter.cells.len() + waking.len() <= MOST {
-                self.wake(waking);
-            }
-        }
-        let awake = self.matter.awake();
-        if (self.due() || !awake) && !self.untold.is_empty() {
-            self.told = self.matter.time();
-            self.changed += self.untold.len();
-            tell(Told::Frame(self.matter.time(), std::mem::take(&mut self.untold).into_iter().collect()));
-        }
-        if !awake && self.cuts > 0 {
-            let found = format!(
-                "mechanics: {} cells woken, {} bonds broke; {} sites changed in {:.1} s simulated, {:.1} s taken, {} rounds",
-                self.woken,
-                self.matter.broke,
-                self.changed,
-                self.matter.time(),
-                self.started.elapsed().as_secs_f64(),
-                self.matter.rounds
-            );
-            tell(Told::Done(std::mem::take(&mut self.cuts), found));
-            (self.woken, self.changed, self.told, self.woke) = (0, 0, 0.0, 0.0);
-            self.matter = matter();
-        }
-        awake
     }
 
     /** Whether what changed is to be told: EVERY since it was told last. */
@@ -424,6 +381,61 @@ impl Field {
         }
         self.view.change(changes.iter().map(|(&k, &v)| (k, v)));
         self.untold.extend(changes);
+    }
+}
+
+impl Moves for Field {
+    fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
+        let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
+        self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
+        if !self.matter.awake() {
+            self.cuts = 0;
+            self.started = Instant::now();
+            tell(Told::Start);
+        }
+        self.cuts += 1;
+        self.cut_awake(&cut);
+        self.wake_about(&cut);
+    }
+
+    fn step(&mut self, tell: &mut dyn FnMut(Told)) -> bool {
+        if self.matter.awake() {
+            let mut slept = self.matter.step(&mut self.view);
+            if self.matter.time() - self.woke > LONGEST {
+                slept.extend(self.matter.sleep());
+            }
+            // Shown when it is told, or when any falls asleep: till then the view has right what mechanics asks it,
+            // which is of sites not awake, and a cell that hops many times is shown once.
+            if !slept.is_empty() || self.due() {
+                self.fell_asleep(slept);
+            }
+            let waking = self.matter.waking().into_iter();
+            let waking: Vec<[i64; 3]> = waking.filter(|&w| self.view.asleep(w).is_some()).collect();
+            if !waking.is_empty() && self.matter.cells.len() + waking.len() <= MOST {
+                self.wake(waking);
+            }
+        }
+        let awake = self.matter.awake();
+        if (self.due() || !awake) && !self.untold.is_empty() {
+            self.told = self.matter.time();
+            self.changed += self.untold.len();
+            tell(Told::Frame(self.matter.time(), std::mem::take(&mut self.untold).into_iter().collect()));
+        }
+        if !awake && self.cuts > 0 {
+            let found = format!(
+                "mechanics: {} cells woken, {} bonds broke; {} sites changed in {:.1} s simulated, {:.1} s taken, {} rounds",
+                self.woken,
+                self.matter.broke,
+                self.changed,
+                self.matter.time(),
+                self.started.elapsed().as_secs_f64(),
+                self.matter.rounds
+            );
+            tell(Told::Done(std::mem::take(&mut self.cuts), found));
+            (self.woken, self.changed, self.told, self.woke) = (0, 0, 0.0, 0.0);
+            self.matter = matter();
+        }
+        awake
     }
 }
 
@@ -495,12 +507,13 @@ pub struct Mechanics {
 }
 
 impl Mechanics {
-    pub fn new(world: Arc<worldgen::World>) -> Mechanics {
+    /** `flow`: by flow/, not mechanics/. */
+    pub fn new(world: Arc<worldgen::World>, flow: bool) -> Mechanics {
         let (send, told): (Sender<Told>, _) = channel();
-        let post = Post::spawn(|jobs: Receiver<Job>| {
+        let post = Post::spawn(move |jobs: Receiver<Job>| {
             vec![move || {
                 crate::world::behind_drawing();
-                let mut field = Field::new(world);
+                let mut field: Box<dyn Moves> = if flow { Box::new(flow::Flow::new(world)) } else { Box::new(Field::new(world)) };
                 let mut tell = |t| _ = send.send(t);
                 loop {
                     loop {
