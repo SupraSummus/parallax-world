@@ -1,7 +1,7 @@
 # A beam out of a wall, turned against the lattice: does matter drawn on the world's sites bend alike however it is turned?
 # The matter's place at rest (xi) is a turned map. A site holds matter by the rule `raster`: "middle", all of a site
 # where its middle is in the matter, else none; "fill", the share of the site that is, a face holding on across the
-# share of it that is. Across each face of the world's lattice its two sites are joined by a beam as mechanics/ has
+# share of it that is. Across each face of the world's lattice its two sites are joined by a beam as flow/ has
 # it (a cell long, acting half way between them), `shear` times as stiff against sliding as along.
 # All is turned alike, gravity too, so the answer should not change with the turn. Statics, small strains: one solve.
 # `python3 scripts/flow/turned.py` (numpy).

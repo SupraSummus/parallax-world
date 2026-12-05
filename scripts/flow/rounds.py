@@ -1,5 +1,5 @@
 # Can a step of flow.py be found locally? Its speeds are solved there over all sites at once. Here the same balance,
-# of the beams alone, is found in rounds as mechanics/ finds its own: over the quadtree's levels, coarse to fine, each
+# of the beams alone, is found in rounds as flow/ finds its own: over the quadtree's levels, coarse to fine, each
 # group (the sites of one square that beams within it join) moved as one rigid body by what is unbalanced on it.
 # Printed: what is left of the step's change in speed after so many rounds, of its most.
 # `python3 scripts/flow/rounds.py` (numpy).

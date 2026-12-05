@@ -16,7 +16,7 @@ use worldgen::grid::VoxelGrid;
 use worldgen::tiles::{TILE, made_with, sites_as};
 use worldgen::units::UNIT_SIZE;
 
-use crate::mechanics::{Kind, LIGHT, MATTER, kind};
+use crate::mechanics::{Kind, MATTER, faces, kind};
 use crate::threads::Post;
 use crate::view::Vec3;
 
@@ -26,6 +26,8 @@ const LEVEL: u32 = 2;
 pub const SIDE: usize = 64;
 /** Cells the camera may be from the cube's middle, each way; past that, another, its corner a multiple of this. */
 const OFF: i64 = 8;
+/** How heavy loose matter is, kg/m³: leaves, not wood. */
+const LIGHT: f64 = 60.0;
 /** How fast waves cross matter, m/s: a tree of the forest sways in two seconds. */
 const SPEED: f64 = 30.0;
 /** A step, s, at most: asked for more, as by frames far apart, time passes slower. */
@@ -114,7 +116,7 @@ impl Region {
         field.step(BLOWN);
         let cell = |s: [i64; 3]| field.at(s).map_or(NONE, |i| i as u32);
         let about = cube(corner, side).map(|s| {
-            let mut about = std::iter::once(s).chain(::mechanics::faces(s)).map(cell);
+            let mut about = std::iter::once(s).chain(faces(s)).map(cell);
             std::array::from_fn(|_| about.next().expect("seven"))
         });
         Region { corner, about: about.collect(), field }

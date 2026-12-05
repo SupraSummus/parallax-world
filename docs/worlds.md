@@ -32,8 +32,6 @@ Nothing moves as fast as the world's most speed, the body walking neither:
 what falls far nears it and falls no faster
 ([mechanics.md](mechanics.md), "The most speed").
 The voxels engine shows it; the chunks engine does not.
-With `--flow`, `flow/` simulates it in `mechanics/`' place
-([todo.md](todo.md), "Matter that flows through the sites").
 
 **Drawing** – Rays go through the voxels, from one to the next across
 their faces, each level of detail as far as it is held around the eye,

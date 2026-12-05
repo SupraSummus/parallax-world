@@ -14,9 +14,7 @@ in which no direction is up,
 `ground/` on `worldgen/` (worlds on a ground: plans by column, heights, columns,
 land shared by column; up is +y),
 `light/` (light worked out across a world, [light.md](light.md)),
-`mechanics/` on `lattice/` (matter that moves and breaks, by local rules, [mechanics.md](mechanics.md)),
-`flow/` on both (an experiment that is to take its place, and does where asked to:
-[todo.md](todo.md), "Matter that flows through the sites"),
+`flow/` on `lattice/` (matter that moves and breaks, by local rules, [mechanics.md](mechanics.md)),
 and `worlds/` on `worldgen/` and `ground/`
 (the registry, and worlds in crates of their own inside it);
 `native/` links them.

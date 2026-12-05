@@ -39,7 +39,7 @@ pulled to its rest by what in it is.
 A field is the cells of one level.
 
 **A step is implicit, found in rounds over the octree** (`Field::step`),
-as `mechanics/`'s, whose bodies that turn and beams it does without:
+as mechanics' is, whose bodies that turn and beams it does without:
 the coarser levels over the field's, coarse to fine,
 each starting from what the coarser found,
 a cell reading only its neighbours.

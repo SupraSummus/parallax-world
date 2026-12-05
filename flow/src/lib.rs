@@ -1,39 +1,14 @@
 //! Flow: matter that moves, with no cell that has a place of its own
-//! (docs/mechanics.md).
+//! (docs/mechanics.md has the model, and why; here is where each part is).
 //!
-//! The world at rest (`Rest`) says which voxels hold matter, which of it
-//! stands still, and across which faces it holds on. A site that holds
-//! matter keeps which voxel at rest it is matter of (`own`), where the
-//! matter at its middle came from (`xi`), how it is turned and how it
-//! moves: no more. Its matter is what at rest holds on to `own`
-//! directly, near it (`Field::mine`). All else is read from those and
-//! the world at rest, each step: how much matter a site has (`shares`),
-//! and across each face of the lattice a beam between its two sites,
-//! where their matter holds on at rest (`faces`), strained as the two
-//! disagree where its middle came from.
-//!
-//! Two voxels at rest that hold on to each other are held by those
-//! beams. Two that do not may not overlap, where their matter is now
-//! (`meets`): no corner of one in the other (`corners`), no edge of one
-//! across an edge of the other (`edges`), the two ways cubes come to
-//! overlap. There they push apart, never pull, and drag as friction
-//! can. A beam past its strength breaks: the faces at rest it lies
-//! across hold no more (`crack`), which is all that makes other matter
-//! of the two sides. A voxel's own matter never breaks, though several
-//! sites have it.
-//!
-//! A step is implicit: the speeds at its end are those the beams and
-//! contacts, as they would be then, leave balanced, found in rounds over
-//! the octree's groups, each moved as one rigid body (`balance`), never
-//! past where it balances: so rounds that end early leave matter as if
-//! heavier, not faster.
-//! Then matter moves, what is joined turned as one, and each site reads
-//! what is now at its middle from the sites it came from, each as rigid
-//! about itself (`flow`): so what has turned as a whole is carried with
-//! no error, and its shape is read anew from the world at rest.
-//!
-//! Sites are as far across as a host has them, and the law is the same
-//! at any size: a step is as long as the most speed takes across one.
+//! The world at rest is `Rest`; what a site that holds matter keeps,
+//! `Site`; whose the matter at a place at rest is, `Field::mine`. A step
+//! (`step`) reads all else from those: which sites are one too many
+//! (`settle`), how much matter each has (`shares`), the beams (`faces`,
+//! `Spring`) and the contacts (`meets`, by `corners` and `edges`). It
+//! finds the speeds that leave them balanced (`balance`), breaks the
+//! beams past their strength (`strained`, `crack`), and moves matter,
+//! each site reading what is now at its middle (`flow`).
 //!
 //! A host tells it of the world's matter, what is to move and what
 //! stands still near it (`tell`), and of what is cut out (`cut`); it
@@ -45,23 +20,34 @@
 #![allow(clippy::needless_range_loop)]
 
 use lattice::{FastMap, FastSet, HOLDS_ALL, Holds, MOST_SPEED, VOXEL_FACES, opposite};
-pub use mechanics::{Material, WOOD};
 
 #[cfg(test)]
 mod tests;
+
+/** A material: density in kg/m³; stiffness, strength in tension, compression and shear, in pascals. */
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Material {
+    pub rho: f64,
+    pub e: f64,
+    pub tension: f64,
+    pub compression: f64,
+    pub shear: f64,
+}
+
+pub const WOOD: Material = Material { rho: 600.0, e: 10e9, tension: 40e6, compression: 30e6, shear: 6e6 };
 
 pub type V3 = [f64; 3];
 pub type Q = [f64; 4];
 pub type M3 = [V3; 3];
 
-pub const ID: Q = [1.0, 0.0, 0.0, 0.0];
+const ID: Q = [1.0, 0.0, 0.0, 0.0];
 /** Samples a side of a site, and of a face: where shares are measured. */
 const SAMPLES: usize = 4;
 /** Voxels at rest about a site's own that may be its matter. */
 const NEAR: i64 = 2;
 /** A face's samples are asked just inside each site: a face may lie between two voxels at rest. */
 const INSIDE: f64 = 1.0 - 1e-6;
-/** Of what bends, how long its motion takes to die away, s, as mechanics has it. */
+/** Of what bends, how long its motion takes to die away, s. */
 const DAMPING: f64 = 0.3;
 /**
  * A step goes over the levels till no group's speed changes by what
@@ -105,7 +91,7 @@ fn times(m: &M3, v: V3) -> V3 {
 fn times_t(m: &M3, v: V3) -> V3 {
     std::array::from_fn(|c| m[0][c] * v[0] + m[1][c] * v[1] + m[2][c] * v[2])
 }
-pub fn qmul(a: Q, b: Q) -> Q {
+fn qmul(a: Q, b: Q) -> Q {
     [
         a[0] * b[0] - a[1] * b[1] - a[2] * b[2] - a[3] * b[3],
         a[0] * b[1] + a[1] * b[0] + a[2] * b[3] - a[3] * b[2],
@@ -121,7 +107,7 @@ fn normal(q: Q) -> Q {
     q.map(|v| v / l)
 }
 /** The turn by `w`: about it, as far as it is long. */
-pub fn exp(w: V3) -> Q {
+fn exp(w: V3) -> Q {
     let angle = len(w);
     let s = if angle < 1e-12 { 0.5 } else { (angle / 2.0).sin() / angle };
     normal([(angle / 2.0).cos(), w[0] * s, w[1] * s, w[2] * s])
@@ -190,17 +176,6 @@ pub struct Voxel {
 
 /** The world at rest: its voxels that hold matter. */
 pub type Rest = FastMap<[i64; 3], Voxel>;
-
-/**
- * `voxels`, each still or not, as a world at rest: holding on across
- * every face between two that are both still or both not, and, welded,
- * between any two.
- */
-pub fn rest(voxels: impl Iterator<Item = ([i64; 3], bool)>, welded: bool) -> Rest {
-    let still: FastMap<[i64; 3], bool> = voxels.collect();
-    let holds = |s: [i64; 3], f: usize| still.get(&plus(s, VOXEL_FACES[f].map(i64::from))).is_some_and(|&o| welded || o == still[&s]);
-    still.iter().map(|(&s, &is)| (s, Voxel { still: is, holds: (0..6).filter(|&f| holds(s, f)).map(|f| 1 << f).sum() })).collect()
-}
 
 /**
  * What a site that holds matter keeps: the voxel at rest it is matter
@@ -367,8 +342,8 @@ impl Meet {
 
 pub struct Field {
     unit: f64,
-    pub material: Material,
-    pub gravity: V3,
+    material: Material,
+    gravity: V3,
     pub rest: Rest,
     pub sites: FastMap<[i64; 3], Site>,
     /** Of each voxel at rest, which of those within NEAR of it it holds on to directly (`bit`). */
@@ -380,18 +355,19 @@ pub struct Field {
 }
 
 impl Field {
-    /** The world `rest`, its sites `unit` m across, all its matter where it is at rest. */
-    pub fn new(unit: f64, material: Material, rest: Rest) -> Field {
-        let sites = rest
-            .iter()
-            .filter(|(_, v)| !v.still)
-            .map(|(&s, _)| (s, Site { own: s, xi: mid(s), q: ID, v: [0.0; 3], w: [0.0; 3] }))
-            .collect();
-        let reach = FastMap::default();
-        let mut field = Field { unit, material, gravity: [0.0, -9.81, 0.0], rest, sites, reach, rounds: 0, broke: 0, time: 0.0 };
-        let all: Vec<[i64; 3]> = field.rest.keys().copied().collect();
-        field.reached(all.into_iter());
-        field
+    /** A field of sites `unit` m across, of no matter yet: a host tells it of it (`tell`). */
+    pub fn new(unit: f64, material: Material) -> Field {
+        Field {
+            unit,
+            material,
+            gravity: [0.0, -9.81, 0.0],
+            rest: Rest::default(),
+            sites: FastMap::default(),
+            reach: FastMap::default(),
+            rounds: 0,
+            broke: 0,
+            time: 0.0,
+        }
     }
 
     /** Seconds a step is: as long as the most speed takes across a site. */
@@ -444,32 +420,6 @@ impl Field {
                 Some(Seen { site: Site { own: s, xi: mid(s), q: ID, v: [0.0; 3], w: [0.0; 3] }, turn: matrix(ID), still: true })
             }
             None => None,
-        }
-    }
-
-    /**
-     * `voxels`, as they are at rest, turned by `q` about their middle and
-     * moved by `shift` sites: a site holds them wherever any of it is
-     * their matter.
-     */
-    pub fn place(&mut self, voxels: &[[i64; 3]], q: Q, shift: V3) {
-        let set: FastSet<[i64; 3]> = voxels.iter().copied().collect();
-        self.sites.retain(|_, site| !set.contains(&site.own));
-        let middle = scale(voxels.iter().fold([0.0; 3], |m, &v| add(m, mid(v))), 1.0 / voxels.len() as f64);
-        let turn = matrix(q);
-        let to = add(middle, shift);
-        let mut cells: Vec<[i64; 3]> = voxels.iter().flat_map(|&v| around(floor(add(to, times(&turn, sub(mid(v), middle)))), 1)).collect();
-        cells.sort_unstable();
-        cells.dedup();
-        for c in cells {
-            let xi = add(middle, times_t(&turn, sub(mid(c), to)));
-            let nearest =
-                around(floor(xi), 1).filter(|v| set.contains(v)).min_by(|a, b| len(sub(mid(*a), xi)).total_cmp(&len(sub(mid(*b), xi))));
-            let Some(own) = nearest else { continue };
-            let seen = Seen { site: Site { own, xi, q, v: [0.0; 3], w: [0.0; 3] }, turn, still: false };
-            if self.seen(c).is_none() && self.fill(&seen) > 0.0 {
-                self.sites.insert(c, seen.site);
-            }
         }
     }
 
@@ -591,7 +541,7 @@ impl Field {
      * of space about it that is its matter, it has those no nearer site
      * of that matter has.
      */
-    pub fn shares(&self) -> FastMap<[i64; 3], f64> {
+    fn shares(&self) -> FastMap<[i64; 3], f64> {
         let mut cells: Vec<[i64; 3]> = self.sites.keys().flat_map(|&s| around(s, 1)).collect();
         cells.sort_unstable();
         cells.dedup();
@@ -1066,11 +1016,11 @@ impl Field {
      * unbalanced on it, the others as they stand; and before them all
      * that touches, as one, or things that meet in the air are each moved
      * as if the other stood, and share their momentum in rounds without
-     * end. A beam pulls as
-     * straight as it is strained; a contact pushes and never pulls, so a
-     * group's move is found in tries, each no farther than leaves it
-     * less unbalanced: a round never takes matter past where it
-     * balances, and one that ends early leaves it short of there.
+     * end. A beam pulls as straight as it is strained; a contact pushes
+     * and never pulls, so a group's move is found in tries, each no
+     * farther than leaves it less unbalanced: a round never takes matter
+     * past where it balances, and one that ends early leaves it short of
+     * there.
      * `cells`: the sites, each with where it is, m, its matter, kg, and
      * how it is; `carry`: for how long of the step each is carried, s.
      */
