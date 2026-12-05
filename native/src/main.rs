@@ -100,6 +100,10 @@ struct Args {
     #[arg(long, value_name = "M/S", default_value_t = 0.0, help_heading = "View")]
     wind: f64,
 
+    /** What cuts set moving simulated by flow/ (docs/todo.md, "Matter that flows through the sites"), not by mechanics/. */
+    #[arg(long, help_heading = "View")]
+    flow: bool,
+
     /** Walks on the ground (lattice's walk.rs), as F does, rather than flying. */
     #[arg(long, help_heading = "Steering")]
     walk: bool,
@@ -270,7 +274,7 @@ impl View {
         let day = Shared::new(Brightness { sky: 1.0, sun: 1.0, glow: 0.0 });
         let shared = args.light.and_then(|light| light.on(&day)).unwrap_or(day.clone());
         let world = World::new(made, Some(shared.clone()), args.threads.unwrap_or_else(threads::cores));
-        let mechanics = mechanics::Mechanics::new(world.world().clone());
+        let mechanics = mechanics::Mechanics::new(world.world().clone(), args.flow);
         let sway = sway::Sway::new(world.world().clone(), args.headless);
         let mut view = View {
             kind: args.engine,

@@ -142,7 +142,7 @@ flow/                        # Flow, an experiment (docs/todo.md, "Ideas"): matt
 │                            # implicit steps over the octree; matter carried, each site read anew;
 │                            # the world drawn anew at a horizon, its history no longer; what no horizon moves asleep;
 │                            # a level up, sites twice as far across, for what is whole and alone, the levels stepped as one;
-│                            # the finest level what is so
+│                            # the finest level what is so; what a host tells it of the world, and is told to show
 └── src/tests.rs             # A post turned and carried; a beam that sags; posts toppling, beams breaking, their pieces at rest;
                              # a voxel dropped on a voxel, or flying into a block; what moves far off changing nothing;
                              # things askew drawn anew, whole, one voxel thick too, or stepped two levels up, and landing so;
@@ -160,7 +160,8 @@ native/src/                  # The frontend: egui on winit and wgpu; in browsers
 ├── inspect.rs               # The voxel under the pointer, as the voxels engine finds it
 ├── settler.rs               # The light kept settled on a thread of its own (--settle), lighting bricks
 ├── cut.rs                   # Cutting: what a stroke where one looks takes out of the world
-├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: mechanics on a thread
+├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: mechanics on a thread,
+│                            # or flow/ in its place (mechanics/flow.rs, --flow)
 ├── sway.rs                  # Wind in what stands about the camera (sway/), on a thread: how far out of its rest matter is
 ├── engine.rs                # What draws: Engine, Picture, Painter
 └── engine/
