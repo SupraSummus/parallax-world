@@ -787,6 +787,12 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Mechanics
 
+- **`flow/` is to take `mechanics/`' place**
+  ("Ideas", "Matter that flows through the sites"):
+  sites and what each keeps, no cell with a place of its own.
+  Before it can:
+  what a host shows of it; threads;
+  worlds that say what never moves, and give things that do not hold on to all about them.
 - **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
   what is over it, near it, as much as `BUDGET` cells.
   A branch cut at its foot whose tip droops lower stays, held by its tip,
@@ -938,12 +944,13 @@ Numbers are for the forest at 1280×800, as measured when written.
   What has turned as a whole is a turned map,
   which each site carries with no error, as rigid about itself:
   its shape is read anew from the world at rest, so nothing blurs.
-  One rule where pieces meet, read at rest, where matter lies along the lattice:
-  a corner of one's voxels may not lie in the other's, so a face stands on a face.
+  One law between two voxels at rest, read there, where matter lies along the lattice:
+  they hold on to each other, and a beam bears it,
+  or they do not, and their matter may not overlap, so a face stands on a face.
   What breaks is a face at rest, which holds no more; a voxel never,
   though several sites have its matter.
   A site's matter is what holds on to its voxel directly, near it,
-  so either side of a crack is other matter, and the one rule keeps them apart.
+  so either side of a crack is other matter, and the one law keeps them apart.
   Tried in Python, in 2D (`scripts/flow/`), at wood's stiffness, by implicit steps.
   Posts one, two and four cells thick topple off a stump, or are dropped askew,
   land whole and lie still, their matter kept to a part in a hundred (`flow.py`).
@@ -973,8 +980,136 @@ Numbers are for the forest at 1280×800, as measured when written.
   each moved as one rigid body, as `mechanics/` finds its own,
   is found in a round where a post topples,
   and as slowly as there where a beam bends.
-  Not tried: loose matter, sleep, levels, 3D,
-  where an edge may cross an edge and no corner lie in either.
+  In 3D it is a crate, `flow/`, its steps found in such rounds over the octree.
+  A post turned askew and spinning is carried with no error;
+  a beam out of a wall sags as beam theory has it, over by what its rigid sites cost;
+  a post topples off a stump and lies whole;
+  a beam too weak to bear itself breaks across the one face at its wall,
+  and one dropped on a stump breaks over it: the pieces lie still, their matter kept.
+  The rounds wanted two things of their own.
+  The octree's coarsest group is all that beams join:
+  a beam is within the lattice's cubes from the level its two sites first share one at,
+  and across a plane no cube lies across, from the coarsest.
+  Without that, matter across such a plane was never one group,
+  and its weight was lost between the two.
+  And a group's move is never past where it balances, contacts and all:
+  it is found in tries, each taken only as far as leaves the group less unbalanced.
+  With the contacts that close taken to hold for the round, as `mechanics/` takes them,
+  rounds that ended early left speeds that broke what fell, and burst what had broken.
+  Matter broken down to single voxels gained speed in its heap, till where it meets was one rule:
+  of two voxels that do not hold on, near each other, as the sites nearest them have them,
+  no corner of one may be in the other, and no edge of one cross an edge of the other,
+  the two ways cubes come to overlap.
+  Each keeps out only while its voxel's middle is still on its own side of what it meets.
+  Before, a corner asked the one site nearest it what other matter lay about,
+  and passed into what a second had;
+  an edge crossed another's unseen;
+  and a corner in the plane of another's face, as the pieces of one beam lie,
+  was found to touch that face and pushed nowhere, till the pieces were deep in each other and flew apart.
+  Now a voxel lies on another however it is dropped, by its edges alone if need be,
+  and a beam or a toppled post broken down to voxels comes to rest in its heap.
+  What matter does is no matter of what moves far from it, but for when the rounds end, for all at once:
+  the tree is the lattice's, not laid from a corner of all that moves,
+  and the most speed slows a body by its own fastest matter, not by the fastest there is.
+  Two things that met in the air did not share their momentum:
+  a voxel that flew into a block stopped, and the block stayed.
+  Each was moved as if the other stood, a contact far stiffer than either is heavy,
+  so the rounds ended long before the two agreed;
+  and a move that had to be cut more than a thousandfold, for the contacts it closed on its way,
+  was given up, the group left unbalanced.
+  Now all that touches is moved as one before the octree's groups are,
+  and a move is cut as far as it takes.
+  The world at rest is the world as it was last drawn, a horizon of steps ago at most (`HORIZON`):
+  then all of it is drawn anew as it is, and nothing in it reaches farther back.
+  Each voxel that moves has a site of its own then, along the lattice, at rest there, as fast as it was:
+  the fullest site first takes the voxel nearest it, of those left that lie in it in part,
+  so matter gathers in whole sites, where most of it is, and none is lost;
+  a site no voxel left lies in takes its neighbour's, towards the nearest left, and that one's site the next one's,
+  or a voxel was drawn sites from where it lay, in a hole, holding on to nothing: a crumb;
+  two hold on across a face where they are neighbours now and held on to each other before.
+  Two that held on, drawn with only an edge or a corner between them, hold on across that,
+  by a beam as stiff as a face's, unless faces lead from one to the other between them.
+  What lies along the lattice is drawn where it was, unstrained,
+  and what the world keeps of what has turned is the world.
+  So a horizon that begins as the last began would end as it ended, and is not stepped:
+  what holds together, no voxel of it having left its site in a horizon, is asleep,
+  and is the world to what touches it, standing still.
+  That is no other kind of matter: only what would be done again, left undone.
+  It wakes whole, when cut, or when a voxel it may have rested on leaves its site:
+  so a post hanging from a ceiling, cut off it, falls, all of it,
+  and what sleeps on something cut from under it follows.
+  Waking whole asks of worlds that not all matter holds on to all,
+  and that they say what never moves, as the ground deep in bulk
+  ([statics.md](statics.md), "A world without structures"):
+  as generated, a tree holds on to its ground, and that to all the ground there is.
+  What is asleep stays so when hit, however hard, and never breaks under what lands on it.
+  Counted in steps, the horizon is as many sites as the most speed crosses in it:
+  at a coarser level as much longer as its sites are bigger.
+  A thing two voxels thick or more is drawn in one piece however it is turned,
+  its momentum kept, its turning to a twentieth or so.
+  Drawn tens of times while it spins, it wears, though whole:
+  each time it turns a few parts in a hundred slower, and its shape wanders, by a tenth of its width.
+  That is what a horizon with no memory costs, by how often the world is drawn, not by how long it moves:
+  a longer horizon, or worlds kept from farther back the fewer, to draw from while a thing keeps its shape,
+  would cost less.
+  What is one voxel thick, askew, has too few faces along it for its voxels to hold on across:
+  held across edges and corners too, a slab is drawn whole a few times,
+  a post twice, then in two or three pieces.
+  A beam across an edge is longer than a site,
+  so drawn again its two voxels may lie two sites apart, and hold on no more.
+  A post that topples and lies is drawn as it lies, whole, and a heap as it is heaped.
+  What a horizon costs, whatever its length:
+  what is bent is drawn unstrained, so bent by more than half a site it stays so,
+  and bends as far again in the next;
+  and what moves less than half a site between two drawings is drawn back where it was,
+  and, all that holds together doing so, stands still.
+  A horizon of a few steps holds a thin post up and takes a thick one apart:
+  it wants to be long against how matter moves, a hundred steps or more for a post to topple whole.
+  Open: a single voxel askew to the lattice is counted as much as a quarter short
+  by its sites' samples, so its weight changes as it turns;
+  the step a thing lands in, and steps in which pieces touch as they turn, take the rounds to `MOST`.
+  The rounds end where what they change strains no beam much of what it bears, as `mechanics/`'s do:
+  ended at a speed far below that, a post toppling took tens of times the rounds, to no other end.
+  A step costs most in what each site reads anew of the world at rest, whatever the rounds:
+  some tens of sites are stepped as fast as time passes.
+  A level up, sites are twice as far across (`Field::over`):
+  a voxel there is the eight in its cube, as much of it matter as of them,
+  holding on wherever one of them holds on out of it, and the law is the same.
+  The finest level is what is so, as the worlds' edits are:
+  the world is drawn anew there, a voxel's eight placed as it has them, its momentum theirs,
+  and each level above is read from the one below.
+  What matter meets is found at the finest level, down the octree from where other matter is near,
+  and borne by the sites of whichever level have it:
+  so a post stepped two levels up, dropped on ground that lies along no face of its sites,
+  lands on it, and lies there.
+  What stands still is a voxel at the finest level alone.
+  The levels are stepped side by side, as one.
+  A cube is a voxel a level up only where what moves in it is one thing, whole;
+  where it holds two things, or one cut, its eight stay voxels.
+  Where voxels stepped at different levels hold on to each other, or one to what stands still,
+  the faces of the finest level between them bear it,
+  each a beam as long as from one's site to the other's.
+  So a post on a stump stands, stepped two levels up,
+  and cut, is stepped finer by the cut alone.
+  A level up is for what is whole and alone:
+  a voxel that is not is stepped as its eight from there on.
+  One that is matter only in part overlaps what its matter does not, and a site cannot hold two:
+  a post dropped across another lost the layer of it that came to lie in the other's sites.
+  So such a voxel is stepped finer when another of its level comes near, that it does not hold on to.
+  And a beam past its strength a level up does not break:
+  its voxels are stepped finer, and break at the finest level.
+  Broken a level up, a beam out of a wall broke a site from the wall, all across at once;
+  at the finest level it gives way by the wall, face by face.
+  The eight are as strained as their voxel was, each read from the sites about it as `flow` reads.
+  Read from its one site, they lay unstrained among themselves,
+  all the strain between the eights of two voxels, and broke there.
+  Open in it:
+  a voxel partly matter is as hard to turn as if its matter filled it;
+  a beam is as stiff however little of its face holds;
+  what is stepped finer stays so till the world is drawn anew,
+  and where things lie on each other is stepped finer again after;
+  how coarsely a thing is stepped is by how whole it is, not by how far off it is seen from.
+  Not tried: hosts.
 - Worlds that move: a world at each time, as it is one at each place and level,
   nothing simulated and no state kept.
   A layer would read where what moves has got to, a step its level's site,
