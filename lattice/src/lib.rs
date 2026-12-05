@@ -56,6 +56,9 @@ impl Hasher for Fast {
 pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
 pub type FastSet<K> = HashSet<K, BuildHasherDefault<Fast>>;
 
+/** The most speed there is, m/s: nothing is carried as fast, whatever pushes it (docs/mechanics.md, "The most speed"). */
+pub const MOST_SPEED: f64 = 15.0;
+
 /**
  * The voxel's 6 faces' normals in the world, the offsets of the
  * neighbours across them; a face's index is its kind: −x, +x, −y, +y, −z,

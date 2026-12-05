@@ -839,6 +839,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   and lands far lower, its crown's cells heavy with the leaves they carry;
   landed, its steps take several times the rounds its fall's do.
   `native/src/mechanics/tests.rs` follows its fall, not its landing.
+- **What lands is settled in the step it lands in**,
+  so that step takes many times the rounds of another (`MOST`),
+  and one cut short breaks bonds by what it left unsettled.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
 - **All that bears is wood.** Worlds give no materials.
@@ -900,12 +903,21 @@ Numbers are for the forest at 1280×800, as measured when written.
   a piece could meet others by its own shape.
   Levels are to agree with each other, lest gathering jolt, not with wood:
   where a simpler rule or a faster one costs only likeness to wood, it is the better.
+  `mechanics/` steps cells twice the size half as often
+  ([mechanics.md](mechanics.md), "The most speed"),
+  a sixteenth of the work a level,
+  but `native/` wakes only level 0's sites:
+  it is to wake what is far at a coarser level, its sites that level's,
+  and where a finer level meets it, to step the finer between the coarser's.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
 - Mechanics is yet to be seen, a tree cut in the window:
   nothing cuts headless, so `pnpm shot` cannot show a fall.
+  Nor is the most speed: a fall, the tree's and the body's, is slower for it,
+  by how much to the eye is not known.
 - Mechanics faster.
-  The springs a step's rounds read are made anew each step (`frame_of`),
-  though they change only as matter meets.
+  The list of what cells may meet is made anew whole (`Matter::meet`),
+  and as often as its fastest cell asks:
+  what falls makes it every other step, though its cells move as one.
   Each level's round goes over all cells, to weigh their groups.
   A group is rigid, so bending settles slowly:
   groups that bend, or a level's groups moved in turns, by colour, not all at once.

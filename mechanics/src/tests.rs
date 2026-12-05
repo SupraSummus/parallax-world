@@ -54,7 +54,7 @@ fn wake<'a>(cells: Vec<Cell<()>>, ground: &'a dyn Fn([i64; 3]) -> bool, ground_h
 
 /** Steps `matter` in `world` till all of it is asleep, or 10 s: the sites it holds then, asleep or not. */
 fn run(matter: &mut Matter<()>, world: &mut World) -> Vec<[i64; 3]> {
-    while matter.time < 10.0 && matter.awake() {
+    while matter.time() < 10.0 && matter.awake() {
         for c in matter.step(world) {
             world.holds.insert(c.site, c.holds);
             world.asleep.insert(c.site);
@@ -107,7 +107,7 @@ fn a_tree_on_one_cell_breaks_it_before_it_sleeps() {
     while matter.broke == 0 && matter.cells.len() == n {
         matter.step(&mut world);
     }
-    assert!(matter.broke > 0, "the cell breaks; {} of {n} cells awake at {:.2} s", matter.cells.len(), matter.time);
+    assert!(matter.broke > 0, "the cell breaks; {} of {n} cells awake at {:.2} s", matter.cells.len(), matter.time());
 }
 
 /** Landed, it holds on to itself, not to the ground. */
@@ -146,6 +146,50 @@ fn a_post_over_the_edge_of_another_stands_if_they_hold_on_and_topples_off_if_not
     assert!(touching.0 < 19 && touching.1 > 7 && touching.2 == 0, "toppled off, whole: as high and as far out as {touching:?}");
 }
 
+/**
+ * The most speed: a block falling through nothing is sped up without end,
+ * and carried ever nearer a cell a step, never as far.
+ */
+#[test]
+fn what_falls_far_is_carried_nearly_a_cell_a_step_and_never_as_far() {
+    let nothing = |_: [i64; 3]| false;
+    let (mut world, mut matter) = wake(block([0, 0, 0], [2, 2, 2]), &nothing, 0);
+    let (mut at, mut farthest) = (matter.middle(0)[1], 0.0);
+    while matter.time() < 6.0 {
+        matter.step(&mut world);
+        let now = matter.middle(0)[1];
+        (at, farthest) = (now, f64::max(farthest, at - now));
+    }
+    assert!(farthest > 0.9 * UNIT && farthest < UNIT, "nearly a cell a step: {} of one", farthest / UNIT);
+    let speed = len(matter.body[0].v);
+    assert!(speed > 2.0 * MOST_SPEED, "faster than a cell a step would be, by its momentum: {speed} m/s");
+}
+
+/**
+ * Every level alike, and the most speed the same at each: a post of
+ * cells twice the size, its steps twice as long, dropped as far, lands
+ * and rests as soon.
+ */
+#[test]
+fn a_post_of_cells_twice_the_size_falls_and_rests_as_soon() {
+    let ground = |s: [i64; 3]| s[1] < 0;
+    let falls = |level: u32| {
+        let (size, unit) = (1 << level, UNIT * f64::from(1 << level));
+        // Half a metre square and 2.5 m high, its foot 2 m up.
+        let post = block([0, 16 / size, 0], [4 / size, 36 / size, 4 / size]);
+        let cells: Vec<Cell<()>> = post.into_iter().map(|c| Cell { mass: WOOD.rho * unit.powi(3), ..c }).collect();
+        let holds = cells.iter().map(|c| (c.site, c.holds)).collect();
+        let mut world = World { ground: &ground, ground_holds: 0, holds, asleep: FastSet::default() };
+        let mut matter = Matter::new(unit);
+        matter.wake(cells, &mut world);
+        let (low, high) = heights(&run(&mut matter, &mut world));
+        assert_eq!((low * size, (high + 1) * size), (0, 20), "on the ground, upright, at level {level}");
+        matter.time()
+    };
+    let (fine, coarse) = (falls(0), falls(1));
+    assert!((coarse - fine).abs() < 0.05, "at rest as soon: {fine} s, {coarse} s");
+}
+
 /** Two turns a second about z. */
 const SPIN: V3 = [0.0, 0.0, 4.0 * std::f64::consts::PI];
 
@@ -165,12 +209,12 @@ fn spins(levels: &[u32]) {
     let length = |m: &Matter<()>| len(sub(m.middle(15), m.middle(0)));
     let before = length(&matter);
     for (k, &level) in levels.iter().enumerate() {
-        while matter.time < 0.3 * (k + 1) as f64 {
+        while matter.time() < 0.3 * (k + 1) as f64 {
             matter.step(&mut world);
         }
         matter.gather(move |_| level);
     }
-    while matter.time < 1.5 {
+    while matter.time() < 1.5 {
         matter.step(&mut world);
     }
     assert_eq!(matter.broke, 0, "whole");
@@ -215,7 +259,7 @@ fn pieces_held_on_across_faces_two_ways_stay_one_solid() {
     }
     let across = |m: &Matter<()>| len(sub(m.middle(31), m.middle(0)));
     let before = across(&matter);
-    while matter.time < 0.5 {
+    while matter.time() < 0.5 {
         matter.step(&mut world);
     }
     assert_eq!(matter.broke, 0, "whole");
@@ -236,7 +280,7 @@ fn a_beam_out_of_a_wall_holds_if_short_and_breaks_at_the_wall_if_long() {
     let (mut world, mut short) = beam(10);
     // How low its tip is, as it last was awake.
     let mut tip = 0.0;
-    while short.time < 10.0 && short.awake() {
+    while short.time() < 10.0 && short.awake() {
         tip = short.middle(short.at([9, 0, 0]).expect("awake"))[1] - 0.5 * UNIT;
         short.step(&mut world);
     }
@@ -246,7 +290,7 @@ fn a_beam_out_of_a_wall_holds_if_short_and_breaks_at_the_wall_if_long() {
     let theory = w * l.powi(4) / (8.0 * weak.e * UNIT.powi(4) / 12.0);
     assert!((-tip / theory - 1.0).abs() < 0.5, "sags {:.3e} m, beam theory {theory:.3e}", -tip);
     let (mut world, mut long) = beam(40);
-    while long.broke == 0 && long.time < 1.0 && long.awake() {
+    while long.broke == 0 && long.time() < 1.0 && long.awake() {
         long.step(&mut world);
     }
     assert!(long.broke > 0, "it breaks");
@@ -259,7 +303,7 @@ fn threads_change_nothing() {
     let topple = |threads: usize| {
         let (mut world, mut matter) = wake(post(1), &stump, 0);
         matter.threads = threads;
-        while matter.time < 0.2 {
+        while matter.time() < 0.2 {
             matter.step(&mut world);
         }
         assert!(threads == 1 || matter.bonds.len() / SPRINGS_A_THREAD >= threads, "on {threads} threads");
@@ -294,8 +338,8 @@ fn a_beam_out_of_a_wall_sags_and_breaks_alike_at_any_level_and_at_several() {
         let sag = |level| {
             let (mut world, mut matter) = beam(16, section, level);
             // Kept awake till it has settled.
-            while matter.time < 2.0 {
-                matter.slow.fill(0.0);
+            while matter.time() < 2.0 {
+                matter.slow.fill(0);
                 matter.step(&mut world);
             }
             assert_eq!(matter.broke, 0, "nothing breaks");
@@ -309,14 +353,39 @@ fn a_beam_out_of_a_wall_sags_and_breaks_alike_at_any_level_and_at_several() {
     }
     let breaks = |level| {
         let (mut world, mut long) = beam(40, [1, 1], level);
-        while long.broke == 0 && long.time < 1.0 {
+        while long.broke == 0 && long.time() < 1.0 {
             long.step(&mut world);
         }
         assert!(long.broke > 0 && long.bonds.iter().all(|b| b.at.iter().all(|s| matches!(s, Site::Awake(_)))), "it breaks at the wall");
-        long.time
+        long.time()
     };
     let fine = breaks(GATHERED[0]);
     for &level in &GATHERED[1..] {
         assert!((breaks(level) / fine - 1.0).abs() < 0.1, "as soon");
     }
+}
+
+/**
+ * A push changes what pushes and what is pushed by as much, however fast
+ * either moves: a block flung at one at rest, both in the air, and their
+ * momentum together after as before.
+ */
+#[test]
+fn what_strikes_gives_as_much_momentum_as_what_is_struck_takes() {
+    let nothing = |_: [i64; 3]| false;
+    let cells: Vec<Cell<()>> = block([0, 0, 0], [2, 2, 2]).into_iter().chain(block([5, 0, 0], [7, 2, 2])).collect();
+    let (mut world, mut matter) = wake(cells, &nothing, 0);
+    let flung: Vec<usize> = (0..matter.cells.len()).filter(|&i| matter.cells[i].site[0] < 2).map(|i| matter.of[i] as usize).collect();
+    for &p in &flung {
+        matter.body[p].v = [10.0, 0.0, 0.0];
+    }
+    let along = |m: &Matter<()>| m.body.iter().zip(&m.solid).map(|(b, s)| s.mass * b.v[0]).sum::<f64>();
+    let before = along(&matter);
+    while matter.time() < 0.3 {
+        matter.step(&mut world);
+    }
+    let struck = matter.body.iter().map(|b| b.v[0]).fold(f64::INFINITY, f64::min);
+    assert!(struck > 1.0, "what was at rest moves: {struck} m/s");
+    let after = along(&matter);
+    assert!((after / before - 1.0).abs() < 0.01, "as much momentum: {before}, then {after}");
 }
