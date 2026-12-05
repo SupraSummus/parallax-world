@@ -94,7 +94,7 @@ lets go where its bonds broke, and never holds on anew.
 
 ## A step
 
-A step is implicit, so wood takes steps as long as its motion allows,
+A step is implicit, so wood takes steps as long as the law gives ("The most speed"),
 not the 10⁻⁵ s an explicit step would want:
 its end is where the springs, as the pieces are then, leave nothing unbalanced.
 First each group, coarse to fine, carries its pieces as one rigid body, exactly:
@@ -117,6 +117,27 @@ So a spring between two groups is twice as stiff to each,
 as the other moves in the same round;
 and a contact apart that the move would close holds, as stiff as it is once closed.
 The motion is the same on any number of threads.
+
+## The most speed
+
+There is a most speed, the world's (`MOST_SPEED` in `lattice/`):
+nothing moves as fast, and nothing is cut off at it.
+Matter keeps its momentum, and forces change it as ever:
+the step long, by as much on what pushes as on what is pushed, without end.
+The law is only how long, of a step, momentum carries matter for
+(`Matter::carries`): the faster, the shorter.
+So what is slow moves as it would,
+and what is fast ever nearer the most speed, never as fast.
+All that is joined is carried for as long, as its fastest piece has it,
+since what is rigid moves as one.
+
+A step is as long as the most speed takes across a cell (`Matter::dt`),
+so nothing is carried as far as a cell in one,
+and cells twice the size are stepped half as often, falling alike.
+So what a cell may meet in a step is known by where it is:
+the list of it (`Meets`) is kept from step to step,
+and made anew when a cell has moved farther than it was made for.
+A body walking is carried by the same law (`lattice/src/walk.rs`).
 
 ## Holding on
 
@@ -170,6 +191,12 @@ settles in more rounds than what is stout, and sways as if heavier;
 what spins is carried round whole, so it does not pull on itself;
 and a piece is rigid too:
 a beam past its strength breaks whole, and nothing breaks within a piece.
+Matter is carried for as long as its speed when the step began has it,
+so what is struck hard may pass a cell in that step;
+it is looked for `SLACK` of a cell farther, no more.
+What breaks off something fast is at once carried as if it had moved alone.
+A push crosses a rigid group in a step, however large:
+only matter is held to the most speed.
 
 Tried before, and not kept.
 Cells as finite elements, a step solved over all their nodes at once,
@@ -181,3 +208,5 @@ so it is microseconds long in wood,
 and a post cut through took tens of times as long.
 Positional steps (XPBD), each spring put right in turn:
 a beam out of a wall sagged a hundred times too far.
+Waking what moving matter is about to meet, a step ahead:
+what woke was held by its neighbours asleep all the same, in more rounds.

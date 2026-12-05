@@ -3,7 +3,7 @@
 //! from) what is low enough as it walks, and jumps.
 //! Lattice units throughout, 0.125 m (worldgen's UNIT_SIZE).
 
-use crate::Tiles;
+use crate::{MOST_SPEED, Tiles};
 
 /** Lattice units per metre. */
 const M: f64 = 8.0;
@@ -16,8 +16,7 @@ const WALK_SPEED: f64 = 4.3 * M;
 const SNEAK_SPEED: f64 = 1.3 * M;
 const GRAVITY: f64 = 32.0 * M;
 /** Lifts the feet about 1.1 m. */
-const JUMP_SPEED: f64 = 8.4 * M;
-const TERMINAL_SPEED: f64 = 78.0 * M;
+const JUMP_SPEED: f64 = 8.9 * M;
 /** How fast the eye catches up with a step, per second (see Walker::lag). */
 const LAG_DECAY: f64 = 15.0;
 /** No move is longer, so none passes through a voxel. */
@@ -68,7 +67,7 @@ pub struct WalkInput {
 pub struct Walker {
     /** The middle of the soles. */
     feet: [f64; 3],
-    /** Upward speed, units a second. */
+    /** Upward speed, units a second, as its fall or its jump gives it. */
     vy: f64,
     /** Standing on something, or held where it is (see walk). */
     held: bool,
@@ -101,8 +100,14 @@ impl Walker {
         let (sin, cos) = input.yaw.to_radians().sin_cos();
         let (mut dx, mut dz) = (input.right * cos + input.forward * sin, input.forward * cos - input.right * sin);
         let length = dx.hypot(dz).max(1.0);
-        let speed = if input.sneak { SNEAK_SPEED } else { WALK_SPEED } * dt / length;
-        (dx, dz) = (dx * speed, dz * speed);
+        // The body is carried as mechanics' matter is (docs/mechanics.md, "The most speed"): for less of `dt` the
+        // faster it is, `vy` of its speed upward, so it never moves as fast as the most speed, whichever way.
+        // Its legs give it the speed that walks at its pace so, on the ground.
+        let (pace, most) = (if input.sneak { SNEAK_SPEED } else { WALK_SPEED }, MOST_SPEED * M);
+        let speed = pace / (1.0 - (pace / most).powi(2)).sqrt() / length;
+        let (vx, vz) = (dx * speed, dz * speed);
+        let carried = |vy: f64| dt / ((vx * vx + vy * vy + vz * vz).sqrt() / most).hypot(1.0);
+        (dx, dz) = (vx * carried(self.vy), vz * carried(self.vy));
         self.lag *= (-LAG_DECAY * dt).exp();
 
         if blocked(ground, self.feet) {
@@ -144,8 +149,8 @@ impl Walker {
             self.feet = before;
             self.held = false;
         }
-        self.vy = (self.vy - GRAVITY * dt).max(-TERMINAL_SPEED);
-        let dy = self.vy * dt;
+        self.vy -= GRAVITY * dt;
+        let dy = self.vy * carried(self.vy);
         let moves = (dy.abs() / MAX_MOVE).ceil();
         for _ in 0..moves as usize {
             if shift(ground, &mut self.feet, 1, dy / moves) {
@@ -244,6 +249,19 @@ mod tests {
         assert!(body.settled() && body.feet[1].abs() < 0.1, "{body:?}");
         let walked = run(&ground, body, FORWARD, 2.0);
         assert!((walked.feet[2] - 2.0 * WALK_SPEED).abs() < 1.0, "{walked:?}");
+    }
+
+    #[test]
+    fn falls_ever_nearer_the_most_speed_and_never_as_fast_whichever_way_it_walks() {
+        let (ground, most) = (Scene(&[]), MOST_SPEED * M / 60.0);
+        let mut body = Walker::at([0.0, 4000.0, 0.0]);
+        let mut farthest: f64 = 0.0;
+        for _ in 0..180 {
+            let before = body.feet;
+            body = body.walk(FORWARD, 1.0 / 60.0, &ground);
+            farthest = farthest.max((0..3).map(|a| (body.feet[a] - before[a]).powi(2)).sum::<f64>().sqrt());
+        }
+        assert!(farthest > 0.95 * most && farthest < most, "{} of the most a step", farthest / most);
     }
 
     #[test]

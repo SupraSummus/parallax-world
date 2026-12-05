@@ -241,7 +241,7 @@ impl Field {
     fn wake_about(&mut self, cut: &FastSet<[i64; 3]>) {
         let Some(around) = Around::of(cut) else { return };
         let sites = self.region(&around);
-        self.woke = self.matter.time;
+        self.woke = self.matter.time();
         self.wake(sites);
     }
 
@@ -327,7 +327,7 @@ impl Field {
     pub fn step(&mut self, tell: &mut dyn FnMut(Told)) -> bool {
         if self.matter.awake() {
             let mut slept = self.matter.step(&mut self.view);
-            if self.matter.time - self.woke > LONGEST {
+            if self.matter.time() - self.woke > LONGEST {
                 slept.extend(self.matter.sleep());
             }
             // Shown when it is told, or when any falls asleep: till then the view has right what mechanics asks it,
@@ -343,9 +343,9 @@ impl Field {
         }
         let awake = self.matter.awake();
         if (self.due() || !awake) && !self.untold.is_empty() {
-            self.told = self.matter.time;
+            self.told = self.matter.time();
             self.changed += self.untold.len();
-            tell(Told::Frame(self.matter.time, std::mem::take(&mut self.untold).into_iter().collect()));
+            tell(Told::Frame(self.matter.time(), std::mem::take(&mut self.untold).into_iter().collect()));
         }
         if !awake && self.cuts > 0 {
             let found = format!(
@@ -353,7 +353,7 @@ impl Field {
                 self.woken,
                 self.matter.broke,
                 self.changed,
-                self.matter.time,
+                self.matter.time(),
                 self.started.elapsed().as_secs_f64(),
                 self.matter.rounds
             );
@@ -366,7 +366,7 @@ impl Field {
 
     /** Whether what changed is to be told: EVERY since it was told last. */
     fn due(&self) -> bool {
-        self.matter.time - self.told >= EVERY
+        self.matter.time() - self.told >= EVERY
     }
 
     /** What is awake shown as it is now, and `cells` fallen asleep with it: held still by the view from now on. */

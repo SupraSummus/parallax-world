@@ -45,7 +45,7 @@ Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a 
 .cargo/config.toml           # Builds for x86-64-v3, and WebAssembly with threads (see there)
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
-├── lib.rs                   # Faces, levels, Grid, tiles
+├── lib.rs                   # Faces, levels, Grid, tiles; the most speed there is
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over
 ├── ray.rs                   # Rays across the voxels, exactly, face to face
 └── walk.rs                  # A body that falls, collides, steps and jumps
@@ -173,6 +173,7 @@ While iterating, run only the affected tests
 run `pnpm check` again only after changing code.
 After changing `worldgen/`, `ground/`, `worlds/` or `lattice/`, also run `pnpm test:worlds`:
 the worlds' checks over seeds, which `pnpm test` leaves out.
+They generate and never walk: `lattice/src/walk.rs` alone needs only `pnpm test`.
 
 `pnpm lint` is clippy with warnings as errors, and rustfmt.
 Clippy sees only the host's code:

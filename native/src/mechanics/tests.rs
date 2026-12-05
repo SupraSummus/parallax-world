@@ -47,7 +47,7 @@ fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>) -> (FastMap<[i64; 3],
     };
     let mut field = Field::new(world.clone());
     field.cut(sites, &mut tell);
-    while field.matter.time < SECONDS && field.step(&mut tell) {}
+    while field.matter.time() < SECONDS && field.step(&mut tell) {}
     world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
     (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
 }

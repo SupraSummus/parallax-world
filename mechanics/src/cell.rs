@@ -57,7 +57,13 @@ pub struct Cell<T> {
 
 /** The sites about a site, across its faces, edges and corners: what it may meet. */
 pub fn about(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
-    (0..27).filter(|&d| d != 13).map(move |d| [s[0] + d % 3 - 1, s[1] + d / 3 % 3 - 1, s[2] + d / 9 - 1])
+    within(s, 1).filter(move |&t| t != s)
+}
+
+/** The sites within `far` of a site along every axis, itself one of them. */
+pub fn within(s: [i64; 3], far: i64) -> impl Iterator<Item = [i64; 3]> {
+    let wide = 2 * far + 1;
+    (0..wide * wide * wide).map(move |d| [s[0] + d % wide - far, s[1] + d / wide % wide - far, s[2] + d / (wide * wide) - far])
 }
 
 /** The sites across a site's faces: what it holds on to. */
