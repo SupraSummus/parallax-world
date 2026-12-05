@@ -140,14 +140,10 @@ sway/                        # Sway, an experiment (docs/sway.md): small motion 
 flow/                        # Flow, an experiment (docs/todo.md, "Ideas"): matter that flows through the sites, in 3D
 ├── src/lib.rs               # The field: what a site keeps, its matter read from the world at rest; beams, contacts, breaking;
 │                            # implicit steps over the octree; matter carried, each site read anew;
-│                            # the world drawn anew at a horizon, its history no longer; what no horizon moves asleep;
-│                            # a level up, sites twice as far across, for what is whole and alone, the levels stepped as one;
-│                            # the finest level what is so; what a host tells it of the world, and is told to show
-└── src/tests.rs             # A post turned and carried; a beam that sags; posts toppling, beams breaking, their pieces at rest;
-                             # a voxel dropped on a voxel, or flying into a block; what moves far off changing nothing;
-                             # things askew drawn anew, whole, one voxel thick too, or stepped two levels up, and landing so;
-                             # posts asleep, cut, waking whole;
-                             # stepped two levels up: one post across another, one on a stump, cut, a beam that breaks
+│                            # what a host tells it of the world, and is told to show
+└── src/tests.rs             # A post turned and carried; a beam that sags; posts toppling, as a rigid slab does at two sizes of site;
+                             # beams breaking, their pieces at rest; a voxel dropped on a voxel, or flying into a block;
+                             # a block on a slope; what falls; what moves far off changing nothing; a post told of, cut, shown
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)
 ├── main.rs                  # The camera, the panel, the command line
