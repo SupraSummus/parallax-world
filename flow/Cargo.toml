@@ -7,4 +7,3 @@ publish = false
 [dependencies]
 lattice = { path = "../lattice" }
 # Its materials: what wood is.
-mechanics = { path = "../mechanics" }

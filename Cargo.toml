@@ -3,8 +3,8 @@
 # tests out, and pnpm lint checks it (--workspace); web/bindgen/ likewise.
 [workspace]
 resolver = "3"
-members = ["lattice", "bake", "worldgen", "ground", "light", "worlds", "worlds/cheese", "native", "web/bindgen", "lab", "statics", "mechanics", "sway", "flow"]
-default-members = ["lattice", "bake", "worldgen", "ground", "light", "worlds", "worlds/cheese", "statics", "mechanics", "sway", "flow", "native"]
+members = ["lattice", "bake", "worldgen", "ground", "light", "worlds", "worlds/cheese", "native", "web/bindgen", "lab", "statics", "sway", "flow"]
+default-members = ["lattice", "bake", "worldgen", "ground", "light", "worlds", "worlds/cheese", "statics", "sway", "flow", "native"]
 
 # Debug builds keep files and lines, for panics and profiles, but no
 # variables: about half the size on disk.

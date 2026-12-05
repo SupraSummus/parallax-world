@@ -19,7 +19,7 @@
 import numpy as np, math, sys, time, zlib, struct
 
 H, E, RHO, G0, MU, DAMPING, MOST_SPEED = 0.125, 10e9, 600.0, 9.81, 0.6, 0.3, 15.0
-TENSION, COMPRESSION, SHEAR = 40e6, 30e6, 6e6     # wood's strengths, as mechanics/ has them
+TENSION, COMPRESSION, SHEAR = 40e6, 30e6, 6e6     # wood's strengths, as flow/ has them
 S = 8                                              # samples a side of a site, where shares are measured
 NEAR = 2                                           # voxels at rest about a site's own that may be its matter
 DT = H / MOST_SPEED
@@ -342,7 +342,7 @@ class World:
                 if most <= 1e-3 * does.max(): break
             V = V + moves @ does
         active = does[0::2] > 0
-        # What each beam bears of its strength, as mechanics/ has it: pulled and bent, pushed and bent, slid. Past it, it breaks.
+        # What each beam bears of its strength, as flow/ has it: pulled and bent, pushed and bent, slid. Past it, it breaks.
         # Only a beam across a face at rest: a voxel's own matter, though several sites have it, never breaks.
         used, broken = 0.0, []
         for B, k, g, share, s, t, a, rs in beams:

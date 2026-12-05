@@ -6,6 +6,48 @@ fn voxels(lo: [i64; 3], hi: [i64; 3]) -> Vec<[i64; 3]> {
     (lo[0]..hi[0]).flat_map(|x| (lo[1]..hi[1]).flat_map(move |y| (lo[2]..hi[2]).map(move |z| [x, y, z]))).collect()
 }
 
+/**
+ * A field of voxels that stand `still` and voxels that are `moving`, at
+ * rest where they are, told of as a host tells: each holds on across
+ * every face to the next of its kind, and, `welded`, of the other kind.
+ */
+fn world(unit: f64, material: Material, still: &[[i64; 3]], moving: &[[i64; 3]], welded: bool) -> Field {
+    let moves: FastMap<[i64; 3], bool> = still.iter().map(|&v| (v, false)).chain(moving.iter().map(|&v| (v, true))).collect();
+    let holds =
+        |v: [i64; 3], f: usize| moves.get(&plus(v, VOXEL_FACES[f].map(i64::from))).is_some_and(|&other| welded || other == moves[&v]);
+    let told: Vec<([i64; 3], Holds, bool)> =
+        moves.iter().map(|(&v, &moves)| (v, (0..6).filter(|&f| holds(v, f)).map(|f| 1 << f).sum(), moves)).collect();
+    let mut field = Field::new(unit, material);
+    field.tell(&told);
+    field
+}
+
+/**
+ * `voxels`, as they are at rest, turned by `q` about their middle and
+ * moved by `shift` sites: a site holds them wherever any of it is their
+ * matter.
+ */
+fn place(field: &mut Field, voxels: &[[i64; 3]], q: Q, shift: V3) {
+    let set: FastSet<[i64; 3]> = voxels.iter().copied().collect();
+    field.sites.retain(|_, site| !set.contains(&site.own));
+    let middle = scale(voxels.iter().fold([0.0; 3], |m, &v| add(m, mid(v))), 1.0 / voxels.len() as f64);
+    let turn = matrix(q);
+    let to = add(middle, shift);
+    let mut cells: Vec<[i64; 3]> = voxels.iter().flat_map(|&v| around(floor(add(to, times(&turn, sub(mid(v), middle)))), 1)).collect();
+    cells.sort_unstable();
+    cells.dedup();
+    for c in cells {
+        let xi = add(middle, times_t(&turn, sub(mid(c), to)));
+        let nearest =
+            around(floor(xi), 1).filter(|v| set.contains(v)).min_by(|a, b| len(sub(mid(*a), xi)).total_cmp(&len(sub(mid(*b), xi))));
+        let Some(own) = nearest else { continue };
+        let seen = Seen { site: Site { own, xi, q, v: [0.0; 3], w: [0.0; 3] }, turn, still: false };
+        if field.seen(c).is_none() && field.fill(&seen) > 0.0 {
+            field.sites.insert(c, seen.site);
+        }
+    }
+}
+
 /** How much matter that moves `field` has, in voxels: its sites' shares. */
 fn matter(field: &Field) -> f64 {
     field.shares().values().sum()
@@ -26,10 +68,10 @@ fn about(axis: V3, angle: f64) -> Q {
 #[test]
 fn what_turns_as_a_whole_is_carried_with_no_error() {
     let post = voxels([0, 0, 0], [2, 8, 2]);
-    let mut field = Field::new(UNIT, WOOD, rest(post.iter().map(|&v| (v, false)), false));
+    let mut field = world(UNIT, WOOD, &[], &post, false);
     field.gravity = [0.0; 3];
     let q = about([1.0, 0.3, 0.2], 0.7);
-    field.place(&post, q, [0.3, 0.1, 0.7]);
+    place(&mut field, &post, q, [0.3, 0.1, 0.7]);
     let (spin, speed) = (scale(times(&matrix(q), [0.0, 1.0, 0.0]), 9.0), [0.5, 0.2, -0.3]);
     let middle = add([1.0, 4.0, 1.0], [0.3, 0.1, 0.7]);
     for (s, site) in &mut field.sites {
@@ -61,7 +103,7 @@ fn what_turns_as_a_whole_is_carried_with_no_error() {
 fn sag(long: i64, thick: i64) -> f64 {
     let wall = voxels([-2, -2, -2], [0, thick + 2, thick + 2]);
     let beam = voxels([0, 0, 0], [long, thick, thick]);
-    let mut field = Field::new(UNIT, WOOD, rest(wall.iter().map(|&v| (v, true)).chain(beam.iter().map(|&v| (v, false))), true));
+    let mut field = world(UNIT, WOOD, &wall, &beam, true);
     for _ in 0..240 {
         field.step();
     }
@@ -118,8 +160,7 @@ fn top(field: &Field) -> i64 {
 fn a_post_topples_off_a_stump_and_lies_whole() {
     let (ground, stump) = (voxels([-12, -2, -12], [40, 0, 14]), voxels([0, 0, -1], [4, 4, 3]));
     let post = voxels([3, 4, 0], [5, 20, 2]);
-    let still = ground.iter().chain(&stump).map(|&v| (v, true));
-    let mut field = Field::new(UNIT, WOOD, rest(still.chain(post.iter().map(|&v| (v, false))), false));
+    let mut field = world(UNIT, WOOD, &[ground, stump].concat(), &post, false);
     for (s, site) in &mut field.sites {
         let from = scale(sub(mid(*s), [4.0, 4.0, 0.0]), UNIT);
         (site.v, site.w) = (cross([0.0, 0.0, -0.6], [from[0], from[1], 0.0]), [0.0, 0.0, -0.6]);
@@ -144,8 +185,7 @@ fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall_and_lies_whole() {
     for (strong, broke, high) in [(0.02, 0, 4), (0.005, 1, 0)] {
         let (wall, ground) = (voxels([-2, 2, -2], [0, 8, 3]), voxels([-4, -2, -8], [30, 0, 9]));
         let beam = voxels([0, 4, 0], [12, 5, 1]);
-        let still = wall.iter().chain(&ground).map(|&v| (v, true));
-        let mut field = Field::new(UNIT, weak(strong), rest(still.chain(beam.iter().map(|&v| (v, false))), true));
+        let mut field = world(UNIT, weak(strong), &[wall, ground].concat(), &beam, true);
         let (rests, least) = settled(&mut field, beam.len(), 4.0);
         assert!(rests && least > 0.98, "{strong}: at rest {rests}, matter {least} at least");
         assert!(field.broke == broke && top(&field) == high, "{strong}: broke {}, as high as {}", field.broke, top(&field));
@@ -161,8 +201,7 @@ fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall_and_lies_whole() {
 fn a_weak_beam_dropped_on_a_stump_breaks_and_its_pieces_lie_still() {
     let (ground, stump) = (voxels([-12, -2, -8], [24, 0, 9]), voxels([5, 0, -1], [7, 3, 3]));
     let beam = voxels([2, 7, 0], [10, 9, 2]);
-    let still = ground.iter().chain(&stump).map(|&v| (v, true));
-    let mut field = Field::new(UNIT, weak(0.0002), rest(still.chain(beam.iter().map(|&v| (v, false))), false));
+    let mut field = world(UNIT, weak(0.0002), &[ground, stump].concat(), &beam, false);
     let (rests, least) = settled(&mut field, beam.len(), 4.0);
     let left = matter(&field) / beam.len() as f64;
     assert!(rests && field.broke > 20, "at rest {rests}, broke {}", field.broke);
@@ -181,9 +220,8 @@ fn a_voxel_dropped_on_another_lies_on_it_however_it_is_placed() {
     let eighth = about([0.0, 1.0, 0.0], std::f64::consts::FRAC_PI_4);
     for (q, aside) in [(ID, [0.3, 0.4]), (ID, [0.4, 0.0]), (eighth, [0.0, 0.0])] {
         let (ground, under, loose) = (voxels([-3, -2, -3], [4, 0, 4]), [0, 0, 0], [0, 2, 0]);
-        let still = ground.iter().chain([&under]).map(|&v| (v, true));
-        let mut field = Field::new(UNIT, WOOD, rest(still.chain([(loose, false)]), false));
-        field.place(&[loose], q, [aside[0], -0.7, aside[1]]);
+        let mut field = world(UNIT, WOOD, &[ground, vec![under]].concat(), &[loose], false);
+        place(&mut field, &[loose], q, [aside[0], -0.7, aside[1]]);
         let (rests, least) = settled(&mut field, 1, 2.0);
         assert!(rests && least > 0.7, "{aside:?}: at rest {rests}, matter {least} at least");
         // Where the voxel's middle is, and which way its top faces, as any of its sites has it.
@@ -203,9 +241,9 @@ fn a_voxel_dropped_on_another_lies_on_it_however_it_is_placed() {
 fn what_moves_far_off_changes_nothing() {
     let fall = |far: bool| {
         let (ground, post, loose) = (voxels([-6, -2, -6], [8, 0, 8]), voxels([0, 2, 0], [2, 8, 2]), [60, 30, 0]);
-        let moving = post.iter().chain(far.then_some(&loose)).map(|&v| (v, false));
-        let mut field = Field::new(UNIT, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(moving), false));
-        field.place(&post, about([1.0, 0.0, 0.5], 0.3), [0.2, -0.4, 0.1]);
+        let moving: Vec<[i64; 3]> = post.iter().chain(far.then_some(&loose)).copied().collect();
+        let mut field = world(UNIT, WOOD, &ground, &moving, false);
+        place(&mut field, &post, about([1.0, 0.0, 0.5], 0.3), [0.2, -0.4, 0.1]);
         if far {
             field.sites.get_mut(&loose).expect("a site").v = [14.0, 0.0, 0.0];
         }
@@ -251,9 +289,9 @@ fn motion(field: &Field) -> (V3, V3, f64) {
 fn a_voxel_that_flies_into_a_block_moves_on_with_it() {
     for (speed, aside) in [(2.0, 0.0), (8.0, 0.3)] {
         let (block, loose) = (voxels([0, 0, 0], [3, 3, 3]), [-3, 1, 1]);
-        let mut field = Field::new(UNIT, WOOD, rest(block.iter().chain([&loose]).map(|&v| (v, false)), false));
+        let mut field = world(UNIT, WOOD, &[], &[block, vec![loose]].concat(), false);
         field.gravity = [0.0; 3];
-        field.place(&[loose], ID, [0.0, aside, aside]);
+        place(&mut field, &[loose], ID, [0.0, aside, aside]);
         for site in field.sites.values_mut().filter(|site| site.own == loose) {
             site.v = [speed, 0.0, 0.0];
         }
@@ -290,7 +328,7 @@ fn lies(field: &Field, voxels: &[[i64; 3]]) -> (V3, f64) {
 #[test]
 fn what_falls_gains_speed_as_it_would_and_is_carried_no_faster_than_the_most_speed() {
     let block = voxels([0, 0, 0], [2, 2, 2]);
-    let mut field = Field::new(UNIT, WOOD, rest(block.iter().map(|&v| (v, false)), false));
+    let mut field = world(UNIT, WOOD, &[], &block, false);
     let (from, mut was) = (lies(&field, &block).0, lies(&field, &block).0);
     for n in 1..=240 {
         field.step();
@@ -314,7 +352,7 @@ fn what_falls_gains_speed_as_it_would_and_is_carried_no_faster_than_the_most_spe
 fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
     for degrees in [25.0_f64, 40.0] {
         let (ground, block) = (voxels([-4, -2, -2], [40, 0, 6]), voxels([0, 0, 0], [4, 2, 4]));
-        let mut field = Field::new(UNIT, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(block.iter().map(|&v| (v, false))), false));
+        let mut field = world(UNIT, WOOD, &ground, &block, false);
         let slope = degrees.to_radians();
         field.gravity = [9.81 * slope.sin(), -9.81 * slope.cos(), 0.0];
         let from = lies(&field, &block).0;
@@ -336,9 +374,9 @@ fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
 fn a_post_topples_as_a_rigid_slab_does_whatever_the_size_of_its_sites() {
     for (unit, wide) in [(UNIT, 2), (2.0 * UNIT, 1)] {
         let (ground, post) = (voxels([-2 * wide, -2, -2 * wide], [12 * wide, 0, 3 * wide]), voxels([0, 0, 0], [wide, 8 * wide, wide]));
-        let mut field = Field::new(unit, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(post.iter().map(|&v| (v, false))), false));
+        let mut field = world(unit, WOOD, &ground, &post, false);
         let (lean, half) = (0.3_f64, wide as f64 / 2.0);
-        field.place(&post, about([0.0, 0.0, -1.0], lean), [0.0, 8.0 * half * (lean.cos() - 1.0) + half * lean.sin() + 0.01, 0.0]);
+        place(&mut field, &post, about([0.0, 0.0, -1.0], lean), [0.0, 8.0 * half * (lean.cos() - 1.0) + half * lean.sin() + 0.01, 0.0]);
         // The slab: its middle as far from the corner, and that far off upright when it stands on its end.
         let (far, off) = (half * 65_f64.sqrt() * unit, (1.0_f64 / 8.0).atan());
         let would = |to: f64| {
@@ -383,7 +421,7 @@ fn what_a_host_tells_of_and_cuts_is_shown_where_it_comes_to_lie() {
         let holds = |v: &[i64; 3]| (0..6).filter(|&f| all.contains(&plus(*v, VOXEL_FACES[f].map(i64::from)))).map(|f| 1 << f).sum();
         voxels.iter().map(|v| (*v, holds(v), moves)).collect()
     };
-    let mut field = Field::new(UNIT, WOOD, Rest::default());
+    let mut field = Field::new(UNIT, WOOD);
     field.tell(&told(&ground, false));
     field.tell(&told(&post, true));
     for _ in 0..60 {
