@@ -6,16 +6,9 @@ fn voxels(lo: [i64; 3], hi: [i64; 3]) -> Vec<[i64; 3]> {
     (lo[0]..hi[0]).flat_map(|x| (lo[1]..hi[1]).flat_map(move |y| (lo[2]..hi[2]).map(move |z| [x, y, z]))).collect()
 }
 
-/** The voxels of `field` that stand still but may move: asleep. */
-fn asleep(field: &Field) -> impl Iterator<Item = [i64; 3]> {
-    field.rest.iter().filter(|(_, v)| v.still && !v.fixed).map(|(&u, _)| u)
-}
-
-/** How much matter that may move `field` has, at all its levels, in voxels of the finest: its sites' shares, and what is asleep. */
+/** How much matter that moves `field` has, in voxels: its sites' shares. */
 fn matter(field: &Field) -> f64 {
-    let (levels, level) = (field.levels(), |field: &Field| field.shares().values().sum::<f64>() + asleep(field).count() as f64);
-    let finest = levels.last().expect("a level").unit;
-    levels.iter().map(|field| level(field) * (field.unit / finest).powi(3)).sum()
+    field.shares().values().sum()
 }
 
 /** A turn about `axis`, as far as `angle`. */
@@ -69,7 +62,6 @@ fn sag(long: i64, thick: i64) -> f64 {
     let wall = voxels([-2, -2, -2], [0, thick + 2, thick + 2]);
     let beam = voxels([0, 0, 0], [long, thick, thick]);
     let mut field = Field::new(UNIT, WOOD, rest(wall.iter().map(|&v| (v, true)).chain(beam.iter().map(|&v| (v, false))), true));
-    // Within a horizon: past it the beam, having left no site, is asleep, drawn unstrained.
     for _ in 0..240 {
         field.step();
     }
@@ -89,11 +81,6 @@ fn a_beam_out_of_a_wall_sags_as_beam_theory_has_it() {
     }
 }
 
-/** How fast the fastest of `field`'s matter moves, m/s, at any of its levels. */
-fn fastest(field: &Field) -> f64 {
-    field.levels().iter().flat_map(|level| level.sites.values()).map(|s| len(s.v)).fold(0.0, f64::max)
-}
-
 /**
  * Steps `field` till all of it has been still for half a second, `seconds`
  * at most: whether it came to rest, and the least matter it had on the
@@ -104,7 +91,7 @@ fn settled(field: &mut Field, whole: usize, seconds: f64) -> (bool, f64) {
     for _ in 0..(seconds / field.dt()) as usize {
         field.step();
         least = least.min(matter(field) / whole as f64);
-        still = if fastest(field) < 0.005 { still + 1 } else { 0 };
+        still = if field.fastest() < 0.005 { still + 1 } else { 0 };
         if still as f64 * field.dt() > 0.5 {
             return (true, least);
         }
@@ -117,14 +104,9 @@ fn weak(weak: f64) -> Material {
     Material { tension: WOOD.tension * weak, compression: WOOD.compression * weak, shear: WOOD.shear * weak, ..WOOD }
 }
 
-/** The sites of `field` that hold matter that may move. */
-fn lies(field: &Field) -> impl Iterator<Item = [i64; 3]> {
-    field.sites.keys().copied().chain(asleep(field))
-}
-
-/** How high the highest of `field`'s matter that may move is. */
+/** How high the highest of `field`'s matter that moves is. */
 fn top(field: &Field) -> i64 {
-    lies(field).map(|s| s[1]).max().expect("matter")
+    field.sites.keys().map(|s| s[1]).max().expect("matter")
 }
 
 /**
@@ -149,12 +131,7 @@ fn a_post_topples_off_a_stump_and_lies_whole() {
         "at rest {rests}, broke {}, matter {least} at least, {left} left",
         field.broke
     );
-    assert!(top(&field) < 3 && lies(&field).any(|s| s[0] > 12), "lying, off the stump: as high as {}", top(&field));
-    // Drawn anew where it lies, it lies there still, whole, along the lattice.
-    field.anew();
-    let (rests, _) = settled(&mut field, post.len(), 1.0);
-    assert!(rests && pieces(&field) == (1, post.len()) && top(&field) < 3, "drawn anew: at rest {rests}, {:?}", pieces(&field));
-    assert!(matter(&field) == post.len() as f64 && fastest(&field) < 1e-6, "drawn anew: matter {}", matter(&field));
+    assert!(top(&field) < 3 && field.sites.keys().any(|s| s[0] > 12), "lying, off the stump: as high as {}", top(&field));
 }
 
 /**
@@ -190,11 +167,6 @@ fn a_weak_beam_dropped_on_a_stump_breaks_and_its_pieces_lie_still() {
     let left = matter(&field) / beam.len() as f64;
     assert!(rests && field.broke > 20, "at rest {rests}, broke {}", field.broke);
     assert!(least > 0.95 && (left - 1.0).abs() < 0.02, "matter {least} at least, {left} left");
-    // Drawn anew, the heaps lie as they lay, a voxel a site.
-    let before = pieces(&field);
-    field.anew();
-    let (rests, _) = settled(&mut field, beam.len(), 1.0);
-    assert!(rests && pieces(&field) == before && before.1 == beam.len(), "drawn anew: at rest {rests}, {:?} of {before:?}", pieces(&field));
 }
 
 /**
@@ -252,45 +224,21 @@ fn what_moves_far_off_changes_nothing() {
     }
 }
 
-/** How many pieces what moves of `field` is, by the faces it holds on across; and how many voxels. */
-fn pieces(field: &Field) -> (usize, usize) {
-    let mut left: FastSet<[i64; 3]> = field.rest.iter().filter(|(_, v)| !v.fixed).map(|(&u, _)| u).collect();
-    let (all, mut count) = (left.len(), 0);
-    while let Some(&first) = left.iter().next() {
-        left.remove(&first);
-        count += 1;
-        let mut todo = vec![first];
-        while let Some(u) = todo.pop() {
-            for way in ways(field.rest[&u].holds, field.rest[&u].joins) {
-                if left.remove(&plus(u, way)) {
-                    todo.push(plus(u, way));
-                }
-            }
-        }
-    }
-    (count, all)
-}
-
 /** Of what moves, per voxel: its momentum, its turning about its middle, and twice its energy of motion; each voxel as fast as its site has it. */
 fn motion(field: &Field) -> (V3, V3, f64) {
-    // Of each voxel stepped, at whichever level: where it is, how fast, how fast it turns, how heavy, and how far across.
-    let mut voxels: Vec<(V3, V3, V3, f64, f64)> = Vec::new();
-    for field in field.levels() {
-        let mut keys: Vec<[i64; 3]> = field.sites.keys().copied().collect();
-        keys.sort_unstable();
-        let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
-        voxels.extend(field.placed(&index, |_| true).iter().map(|u| {
-            let site = field.sites[&keys[u.site as usize]];
-            let v = add(site.v, scale(cross(site.w, sub(u.middle, u.from)), field.unit));
-            (scale(u.middle, field.unit), v, site.w, field.rest[&u.voxel].matter * field.unit.powi(3), field.unit)
-        }));
-    }
-    let n: f64 = voxels.iter().map(|u| u.3).sum();
-    let at = scale(voxels.iter().fold([0.0; 3], |m, u| add(m, scale(u.0, u.3))), 1.0 / n);
-    let own = |u: &(V3, V3, V3, f64, f64)| u.4 * u.4 / 6.0;
-    let p = voxels.iter().fold([0.0; 3], |m, u| add(m, scale(u.1, u.3)));
-    let l = voxels.iter().fold([0.0; 3], |m, u| add(m, scale(add(cross(sub(u.0, at), u.1), scale(u.2, own(u))), u.3)));
-    let e: f64 = voxels.iter().map(|u| u.3 * (dot(u.1, u.1) + own(u) * dot(u.2, u.2))).sum();
+    let mut keys: Vec<[i64; 3]> = field.sites.keys().copied().collect();
+    keys.sort_unstable();
+    let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
+    // Of each voxel: where it is, how fast, and how fast it turns.
+    let placed = field.placed(&index);
+    let voxels: Vec<(V3, V3, V3)> =
+        placed.iter().map(|u| (scale(u.middle, field.unit), u.speed, field.sites[&keys[u.site as usize]].w)).collect();
+    let n = voxels.len() as f64;
+    let at = scale(voxels.iter().fold([0.0; 3], |m, u| add(m, u.0)), 1.0 / n);
+    let own = field.unit * field.unit / 6.0;
+    let p = voxels.iter().fold([0.0; 3], |m, u| add(m, u.1));
+    let l = voxels.iter().fold([0.0; 3], |m, u| add(m, add(cross(sub(u.0, at), u.1), scale(u.2, own))));
+    let e: f64 = voxels.iter().map(|u| dot(u.1, u.1) + own * dot(u.2, u.2)).sum();
     (scale(p, 1.0 / n), scale(l, 1.0 / n), e / n)
 }
 
@@ -321,291 +269,137 @@ fn a_voxel_that_flies_into_a_block_moves_on_with_it() {
     }
 }
 
-/**
- * Things two voxels thick or more, askew to the lattice, flying and
- * spinning, drawn anew: each voxel has a site of its own, at rest there,
- * and none is lost; the thing is one piece still; its momentum is what it
- * was; and it flies on whole, turning nearly as it did, with no more
- * energy.
- */
-#[test]
-fn what_is_drawn_anew_keeps_its_matter_whole_and_as_fast() {
-    for hi in [[2, 8, 2], [3, 9, 3], [6, 2, 6]] {
-        let shape = voxels([0; 3], hi);
-        let mut field = Field::new(UNIT, WOOD, rest(shape.iter().map(|&v| (v, false)), false));
-        field.gravity = [0.0; 3];
-        field.place(&shape, about([1.0, 0.3, 0.2], 0.7), [0.3, 0.1, 0.7]);
-        let (spin, speed) = ([0.3, 2.0, 1.0], [0.5, 0.2, -0.3]);
-        let middle = add(scale(real(hi), 0.5), [0.3, 0.1, 0.7]);
-        for (s, site) in &mut field.sites {
-            (site.v, site.w) = (add(speed, cross(spin, scale(sub(mid(*s), middle), UNIT))), spin);
-        }
-        for _ in 0..40 {
-            field.step();
-        }
-        let before = motion(&field);
-        field.anew();
-        let after = motion(&field);
-        assert!(pieces(&field) == (1, shape.len()), "{hi:?}: {:?} pieces, voxels", pieces(&field));
-        assert!(field.sites.iter().all(|(s, site)| site.own == *s && site.xi == mid(*s) && site.q == ID), "{hi:?}: at rest where it is");
-        assert!(matter(&field) == shape.len() as f64 && len(sub(after.0, before.0)) < 1e-12, "{hi:?}: matter {}", matter(&field));
-        for _ in 0..40 {
-            field.step();
-        }
-        let later = motion(&field);
-        assert!(field.broke == 0 && pieces(&field).0 == 1, "{hi:?}: broke {}, {} pieces", field.broke, pieces(&field).0);
-        let (flies, turns, energy) = (len(sub(later.0, before.0)) / len(before.0), len(later.1) / len(before.1), later.2 / before.2);
-        assert!(
-            flies < 0.01 && (0.95..1.05).contains(&turns) && (0.9..1.0).contains(&energy),
-            "{hi:?}: off by {flies}, turning {turns}, energy {energy}"
-        );
-    }
+/** Where the middle of `voxels`, one rigid thing, is now, m, and how far it has turned, as its sites have it. */
+fn lies(field: &Field, voxels: &[[i64; 3]]) -> (V3, f64) {
+    let at = scale(voxels.iter().fold([0.0; 3], |m, &v| add(m, mid(v))), 1.0 / voxels.len() as f64);
+    let sites: Vec<([i64; 3], Site)> =
+        field.sites.iter().filter(|(_, site)| voxels.contains(&site.own)).map(|(&s, &site)| (s, site)).collect();
+    let middle = |(s, site): &([i64; 3], Site)| add(mid(*s), times(&matrix(site.q), sub(at, site.xi)));
+    let q = sites[0].1.q;
+    (
+        scale(sites.iter().fold([0.0; 3], |m, each| add(m, middle(each))), field.unit / sites.len() as f64),
+        2.0 * len([q[1], q[2], q[3]]).atan2(q[0].abs()),
+    )
 }
 
 /**
- * A slab and a post one voxel thick, askew, flying and spinning, drawn
- * anew time after time: drawn askew they have too few faces to hold on
- * across, and hold on across edges and corners; each is one piece still,
- * all its matter there, nothing of it broken.
+ * What falls with nothing under it gains speed as fast as it would, and
+ * falls as far, while it is slow; fast, it is carried no farther in a
+ * step than the most speed takes it.
  */
 #[test]
-fn what_is_one_voxel_thick_is_drawn_anew_whole() {
-    for (hi, times) in [([6, 1, 6], 4), ([1, 8, 1], 2)] {
-        let shape = voxels([0; 3], hi);
-        let mut field = Field::new(UNIT, WOOD, rest(shape.iter().map(|&v| (v, false)), false));
-        field.gravity = [0.0; 3];
-        field.place(&shape, about([1.0, 0.3, 0.2], 0.7), [0.3, 0.1, 0.7]);
-        let (spin, speed) = ([0.3, 2.0, 1.0], [0.5, 0.2, -0.3]);
-        let middle = add(scale(real(hi), 0.5), [0.3, 0.1, 0.7]);
-        for (s, site) in &mut field.sites {
-            (site.v, site.w) = (add(speed, cross(spin, scale(sub(mid(*s), middle), UNIT))), spin);
-        }
-        for time in 0..times {
-            field.anew();
-            assert!(field.rest.values().any(|v| v.joins != 0), "{hi:?}, time {time}: held across edges");
-            assert!(matter(&field) == shape.len() as f64, "{hi:?}, time {time}: matter {}", matter(&field));
-            for _ in 0..40 {
-                field.step();
-            }
-            assert!(pieces(&field) == (1, shape.len()) && field.broke == 0, "{hi:?}, time {time}: {:?} pieces, voxels", pieces(&field));
-        }
-    }
-}
-
-/** Steps `field` till none of it is awake, `seconds` at most: whether none is. */
-fn sleeps(field: &mut Field, seconds: f64) -> bool {
-    for _ in 0..(seconds / field.dt()) as usize {
-        if field.sites.is_empty() {
-            return true;
-        }
+fn what_falls_gains_speed_as_it_would_and_is_carried_no_faster_than_the_most_speed() {
+    let block = voxels([0, 0, 0], [2, 2, 2]);
+    let mut field = Field::new(UNIT, WOOD, rest(block.iter().map(|&v| (v, false)), false));
+    let (from, mut was) = (lies(&field, &block).0, lies(&field, &block).0);
+    for n in 1..=240 {
         field.step();
-    }
-    field.sites.is_empty()
-}
-
-/**
- * A post standing on the ground, which no horizon moves off its sites,
- * falls asleep: no site of it is stepped. Cut through, both parts wake,
- * the upper falls onto the lower, and they sleep again where they lie.
- * The lower cut off the ground then falls a site, and the upper, asleep
- * and resting on it, wakes and follows.
- */
-#[test]
-fn what_no_horizon_moves_sleeps_till_what_it_rests_on_goes() {
-    let (ground, post) = (voxels([-4, -2, -4], [6, 0, 6]), voxels([0, 0, 0], [2, 9, 2]));
-    let mut field = Field::new(UNIT, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(post.iter().map(|&v| (v, false))), false));
-    assert!(sleeps(&mut field, 3.0) && (top(&field), pieces(&field)) == (8, (1, 36)), "standing, asleep");
-    field.cut(&voxels([0, 4, 0], [2, 5, 2]));
-    assert!(field.sites.len() == 32, "both parts awake: {} sites", field.sites.len());
-    assert!(sleeps(&mut field, 6.0) && (top(&field), pieces(&field)) == (7, (2, 32)), "the upper on the lower: {}", top(&field));
-    field.cut(&voxels([0, 0, 0], [2, 1, 2]));
-    assert!(field.sites.len() == 12, "the lower awake, the upper asleep on it: {} sites", field.sites.len());
-    assert!(sleeps(&mut field, 6.0) && (top(&field), pieces(&field)) == (6, (2, 28)), "both a site lower: {}", top(&field));
-}
-
-/**
- * A post hanging from a ceiling, asleep, is cut off it: all of it wakes,
- * not only what was by the cut, and falls to the ground; though the
- * world is drawn anew a few steps after the cut, before it has left its
- * sites.
- */
-#[test]
-fn what_hangs_asleep_falls_when_cut_off() {
-    let (ground, ceiling) = (voxels([-4, -2, -4], [6, 0, 6]), voxels([-2, 14, -2], [4, 16, 4]));
-    let post = voxels([0, 6, 0], [2, 14, 2]);
-    let fixed = ground.iter().chain(&ceiling).map(|&v| (v, true));
-    let mut field = Field::new(UNIT, WOOD, rest(fixed.chain(post.iter().map(|&v| (v, false))), true));
-    assert!(sleeps(&mut field, 3.0) && top(&field) == 13, "hanging, asleep");
-    for _ in 0..HORIZON - 6 {
-        field.step();
-    }
-    field.cut(&voxels([0, 13, 0], [2, 14, 2]));
-    assert!(field.sites.len() == 28, "all of it awake: {} sites", field.sites.len());
-    assert!(sleeps(&mut field, 8.0) && pieces(&field).1 == 28 && top(&field) < 8, "fallen: as high as {}", top(&field));
-}
-
-/**
- * Posts stepped two levels up, their sites four voxels across, askew,
- * flying and spinning: drawn anew, each is drawn at the finest level, all
- * its voxels there, in one piece, and each level above read from the one
- * below, its matter and momentum what they were; it flies on turning
- * nearly as it did, with no more energy. One of them is a site thick at
- * its level, and whole all the same: it is four voxels thick within.
- */
-#[test]
-fn what_is_stepped_coarsely_is_drawn_anew_at_the_finest_level() {
-    for hi in [[8, 32, 8], [4, 32, 4]] {
-        let shape = voxels([0; 3], hi);
-        let finest = Field::new(UNIT, WOOD, rest(shape.iter().map(|&v| (v, false)), false));
-        let mut field = Field::over(Field::over(finest));
-        field.gravity = [0.0; 3];
-        let coarse: Vec<[i64; 3]> = field.rest.keys().copied().collect();
-        field.place(&coarse, about([1.0, 0.3, 0.2], 0.7), [0.3, 0.1, 0.7]);
-        let (spin, speed, unit) = ([0.3, 2.0, 1.0], [0.5, 0.2, -0.3], field.unit);
-        let middle = add(scale(real(hi), 0.5 * UNIT / unit), [0.3, 0.1, 0.7]);
-        for (s, site) in &mut field.sites {
-            (site.v, site.w) = (add(speed, cross(spin, scale(sub(mid(*s), middle), unit))), spin);
+        let (now, t) = (lies(&field, &block).0, field.time);
+        assert!(was[1] - now[1] < MOST_SPEED * field.dt(), "step {n}: carried {} m", was[1] - now[1]);
+        if n == 60 {
+            let (drop, speed) = ((from[1] - now[1]) / (0.5 * 9.81 * t * t), field.fastest() / (9.81 * t));
+            assert!((speed - 1.0).abs() < 1e-6 && (0.98..1.02).contains(&drop), "half a second: {speed} as fast, {drop} as far");
         }
-        for time in 0..3 {
-            for _ in 0..40 {
-                field.step();
-            }
-            let before = motion(&field);
-            field.anew();
-            let after = motion(&field);
-            let finest = field.finer.as_ref().and_then(|finer| finer.finer.as_ref()).expect("two levels below");
-            assert!(pieces(finest) == (1, shape.len()), "{hi:?}, time {time}: {:?} pieces, voxels", pieces(finest));
-            let voxels = matter(&field);
-            assert!((voxels - shape.len() as f64).abs() < 1e-9 && field.broke == 0, "{hi:?}, time {time}: matter {voxels}");
-            assert!(len(sub(after.0, before.0)) < 1e-9, "{hi:?}, time {time}: momentum {:?} of {:?}", after.0, before.0);
-            // The first time it is drawn askew, its voxels are no longer whole ones at its level: no measure of how it turns.
-            let (turns, energy) = (len(after.1) / len(before.1), after.2 / before.2);
-            assert!(
-                time == 0 || (0.95..1.05).contains(&turns) && (0.9..1.0).contains(&energy),
-                "{hi:?}, time {time}: turning {turns}, energy {energy}"
-            );
-        }
+        was = now;
     }
+    assert!(field.fastest() > MOST_SPEED, "faster than it is carried: {} m/s", field.fastest());
 }
 
 /**
- * A post stepped two levels up, dropped flat or askew on ground that
- * lies along no face of its sites: what it meets is found at the finest
- * level, so it lands on the ground, not a site above it, and lies still,
- * unbroken. Drawn anew, it is whole, and lies on the ground.
+ * A block on a slope, the ground level and what pulls it turned: it
+ * stays where friction can hold it, and slides as fast as friction lets
+ * it where not, as Coulomb has it.
  */
 #[test]
-fn what_is_stepped_coarsely_meets_the_ground_at_the_finest_level() {
-    for (post, q, high) in [(voxels([0, 6, 0], [8, 14, 24]), ID, 9), (voxels([0, 10, 0], [8, 18, 24]), about([1.0, 0.3, 0.2], 0.5), 11)] {
-        let ground = voxels([-8, -2, -8], [20, 1, 36]);
-        let finest = Field::new(UNIT, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(post.iter().map(|&v| (v, false))), false));
-        let mut field = Field::over(Field::over(finest));
-        let coarse: Vec<[i64; 3]> = field.rest.keys().copied().collect();
-        field.place(&coarse, q, [0.0; 3]);
-        for _ in 0..90 {
-            field.step();
-        }
-        assert!(fastest(&field) < 1e-3 && field.broke == 0, "at rest: as fast as {}, broke {}", fastest(&field), field.broke);
-        field.anew();
-        let (pieces, low, top) = lying(&field);
-        assert!(pieces == (1, post.len()) && low == 1 && top <= high, "drawn anew: {pieces:?}, from {low} to {top}");
-    }
-}
-
-/** How many sites each level of `field` steps, coarse to fine. */
-fn sites(field: &Field) -> Vec<usize> {
-    field.levels().iter().map(|level| level.sites.len()).collect()
-}
-
-/** What may move of `field`, at its finest level: how many pieces and voxels, and from how low to how high. */
-fn lying(field: &Field) -> ((usize, usize), i64, i64) {
-    let finest = *field.levels().last().expect("a level");
-    let high: Vec<i64> = finest.rest.iter().filter(|(_, v)| !v.fixed).map(|(u, _)| u[1]).collect();
-    (pieces(finest), *high.iter().min().expect("matter"), high.iter().max().expect("matter") + 1)
-}
-
-/**
- * Two posts stepped two levels up, one dropped across the other, which
- * lies on the ground. Where they come near, their voxels that are matter
- * only in part are stepped as their eights, down to the finest level,
- * the rest as coarsely as before: none of their matter is lost, and they
- * come to rest unbroken. Drawn anew, they are two, one on the other.
- */
-#[test]
-fn two_things_stepped_coarsely_lie_on_each_other_as_two() {
-    let ground = voxels([-8, -2, -8], [24, 1, 24]);
-    let (under, over) = (voxels([0, 1, 4], [16, 9, 12]), voxels([4, 11, 0], [12, 19, 16]));
-    let all = ground.iter().map(|&v| (v, true)).chain(under.iter().chain(&over).map(|&v| (v, false)));
-    let mut field = Field::over(Field::over(Field::new(UNIT, WOOD, rest(all, false))));
-    assert!(sites(&field)[2] == 0, "stepped coarsely: sites {:?}", sites(&field));
-    let whole = (under.len() + over.len()) as f64;
-    for step in 0..60 {
-        field.step();
-        assert!((matter(&field) - whole).abs() < 1e-9, "step {step}: matter {}", matter(&field));
-    }
-    let stepped = sites(&field);
-    assert!(stepped[0] > 0 && stepped[2] > 0 && stepped[2] < 256, "finer where they meet: sites {stepped:?}");
-    assert!(fastest(&field) < 1e-3 && field.broke == 0, "at rest: as fast as {}, broke {}", fastest(&field), field.broke);
-    field.anew();
-    assert!(lying(&field) == ((2, under.len() + over.len()), 1, 17), "drawn anew: {:?}", lying(&field));
-}
-
-/**
- * A post on a stump that stands still, holding on to it, stepped two
- * levels up: the stump is a voxel of the finest level alone, and the
- * post stands by the faces it holds on across there. Cut off, all of it
- * is awake, the voxels by the cut stepped at the levels below; it drops
- * on what is left on the stump, and stands. Drawn anew, they are two.
- */
-#[test]
-fn what_holds_on_to_what_stands_still_stands_stepped_coarsely_till_cut_off() {
-    let (stump, post) = (voxels([0, 0, 0], [8, 3, 8]), voxels([0, 3, 0], [8, 35, 8]));
-    let all = stump.iter().map(|&v| (v, true)).chain(post.iter().map(|&v| (v, false)));
-    let mut field = Field::over(Field::over(Field::new(UNIT, WOOD, rest(all, true))));
-    for _ in 0..60 {
-        field.step();
-    }
-    assert!(sites(&field)[1..] == [0, 0] && !field.ties.is_empty(), "stepped coarsely: sites {:?}", sites(&field));
-    assert!(fastest(&field) < 1e-3 && field.broke == 0, "standing: as fast as {}, broke {}", fastest(&field), field.broke);
-    assert!(matter(&field) == post.len() as f64, "standing: matter {}", matter(&field));
-    field.cut(&voxels([0, 6, 0], [8, 7, 8]));
-    assert!(sites(&field)[1] > 0, "finer by the cut: sites {:?}", sites(&field));
-    for _ in 0..90 {
-        field.step();
-    }
-    let left = post.len() - 64;
-    assert!(fastest(&field) < 1e-3 && field.broke == 0, "cut off: as fast as {}, broke {}", fastest(&field), field.broke);
-    assert!((matter(&field) - left as f64).abs() < 1e-9, "cut off: matter {}", matter(&field));
-    field.anew();
-    assert!(lying(&field) == ((2, left), 3, 34), "drawn anew: {:?}", lying(&field));
-}
-
-/**
- * A beam out of a wall, over the ground, stepped two levels up. Of
- * matter strong enough it holds, by the faces of the finest level it
- * holds on to the wall across. Of weaker, what is past its strength is
- * stepped as its eights from there, down to the finest level, and breaks
- * there: by the wall, as it does stepped at that level throughout; and
- * it falls, and lies on the ground.
- */
-#[test]
-fn what_is_stepped_coarsely_breaks_at_the_finest_level() {
-    for (strong, breaks) in [(0.03, false), (0.012, true)] {
-        let (wall, ground) = (voxels([-4, 4, -4], [0, 20, 8]), voxels([-8, -2, -8], [48, 0, 12]));
-        let beam = voxels([0, 8, 0], [32, 12, 4]);
-        let still = wall.iter().chain(&ground).map(|&v| (v, true));
-        let finest = Field::new(UNIT, weak(strong), rest(still.chain(beam.iter().map(|&v| (v, false))), true));
-        let mut field = Field::over(Field::over(finest));
+fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
+    for degrees in [25.0_f64, 40.0] {
+        let (ground, block) = (voxels([-4, -2, -2], [40, 0, 6]), voxels([0, 0, 0], [4, 2, 4]));
+        let mut field = Field::new(UNIT, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(block.iter().map(|&v| (v, false))), false));
+        let slope = degrees.to_radians();
+        field.gravity = [9.81 * slope.sin(), -9.81 * slope.cos(), 0.0];
+        let from = lies(&field, &block).0;
         for _ in 0..120 {
             field.step();
         }
-        assert!(fastest(&field) < 1e-3 && (field.broke > 0) == breaks, "{strong}: as fast as {}, broke {}", fastest(&field), field.broke);
-        assert!((matter(&field) - beam.len() as f64).abs() < 1e-9, "{strong}: matter {}", matter(&field));
-        assert!(breaks || sites(&field)[1..] == [0, 0], "{strong}: sites {:?}", sites(&field));
-        field.anew();
-        let finest = *field.levels().last().expect("a level");
-        let fell = finest.rest.iter().filter(|(u, v)| !v.fixed && u[1] < 4).count();
-        let stays = finest.rest.iter().filter(|(u, v)| !v.fixed && u[1] >= 4).all(|(u, _)| breaks && u[0] < 2 || !breaks && u[1] >= 8);
-        assert!(stays && (fell > 480) == breaks, "{strong}: {fell} voxels fell, {:?}", lying(&field));
+        let slid = lies(&field, &block).0[0] - from[0];
+        let would = 0.5 * 9.81 * (slope.sin() - FRICTION * slope.cos()).max(0.0) * field.time * field.time;
+        assert!((slid - would).abs() < 1e-3 + 0.03 * would, "{degrees}°: slid {slid} m, not {would}");
+    }
+}
+
+/**
+ * A post leaning on its corner on the ground topples as a rigid slab
+ * about a corner that does not slip would, till it lies: alike of sites
+ * 12.5 cm across and of sites twice that, the post as large.
+ */
+#[test]
+fn a_post_topples_as_a_rigid_slab_does_whatever_the_size_of_its_sites() {
+    for (unit, wide) in [(UNIT, 2), (2.0 * UNIT, 1)] {
+        let (ground, post) = (voxels([-2 * wide, -2, -2 * wide], [12 * wide, 0, 3 * wide]), voxels([0, 0, 0], [wide, 8 * wide, wide]));
+        let mut field = Field::new(unit, WOOD, rest(ground.iter().map(|&v| (v, true)).chain(post.iter().map(|&v| (v, false))), false));
+        let (lean, half) = (0.3_f64, wide as f64 / 2.0);
+        field.place(&post, about([0.0, 0.0, -1.0], lean), [0.0, 8.0 * half * (lean.cos() - 1.0) + half * lean.sin() + 0.01, 0.0]);
+        // The slab: its middle as far from the corner, and that far off upright when it stands on its end.
+        let (far, off) = (half * 65_f64.sqrt() * unit, (1.0_f64 / 8.0).atan());
+        let would = |to: f64| {
+            let (mut angle, mut rate, mut t, h) = (lean - off, 0.0, 0.0, 1e-5);
+            while angle + off < to {
+                rate += 3.0 * 9.81 / (4.0 * far) * angle.sin() * h;
+                angle += rate * h;
+                t += h;
+            }
+            t
+        };
+        let mut marks = vec![0.5, 0.8, 1.1];
+        while field.time < 2.0 {
+            field.step();
+            if marks.first().is_some_and(|&to| lies(&field, &post).1 >= to) {
+                let to = marks.remove(0);
+                assert!(
+                    (field.time - would(to)).abs() < 0.02 + field.dt(),
+                    "sites {unit} m: to {to} rad in {} s, not {}",
+                    field.time,
+                    would(to)
+                );
+            }
+        }
+        let (at, turned) = lies(&field, &post);
+        let lying = (at[1] - half * unit).abs() < 1e-3 && (turned - std::f64::consts::FRAC_PI_2).abs() < 1e-3;
+        assert!(marks.is_empty() && lying && field.fastest() < 1e-3 && field.broke == 0, "sites {unit} m: lies {at:?}, turned {turned}");
+    }
+}
+
+/**
+ * A post a host tells of, standing on the ground and holding on to it,
+ * stands; cut through, what is over the cut drops down it, and is shown
+ * there: each site the voxel that was a site higher, holding on to those
+ * over it and not to what it lies on.
+ */
+#[test]
+fn what_a_host_tells_of_and_cuts_is_shown_where_it_comes_to_lie() {
+    let (ground, post) = (voxels([-3, -2, -3], [5, 0, 5]), voxels([0, 0, 0], [2, 8, 2]));
+    let all: FastSet<[i64; 3]> = ground.iter().chain(&post).copied().collect();
+    let told = |voxels: &[[i64; 3]], moves: bool| -> Vec<([i64; 3], Holds, bool)> {
+        let holds = |v: &[i64; 3]| (0..6).filter(|&f| all.contains(&plus(*v, VOXEL_FACES[f].map(i64::from)))).map(|f| 1 << f).sum();
+        voxels.iter().map(|v| (*v, holds(v), moves)).collect()
+    };
+    let mut field = Field::new(UNIT, WOOD, Rest::default());
+    field.tell(&told(&ground, false));
+    field.tell(&told(&post, true));
+    for _ in 0..60 {
+        field.step();
+    }
+    assert!(field.fastest() < 1e-6 && field.shown().iter().all(|&(site, voxel, ..)| site == voxel), "it stands: {} m/s", field.fastest());
+    field.cut(&voxels([0, 2, 0], [2, 3, 2]));
+    let (rests, _) = settled(&mut field, post.len() - 4, 2.0);
+    let shown: FastMap<[i64; 3], ([i64; 3], Holds)> =
+        field.shown().into_iter().map(|(site, voxel, _, holds)| (site, (voxel, holds))).collect();
+    assert!(rests && shown.len() == post.len() - 4, "at rest {rests}, {} sites shown", shown.len());
+    let (up, down) = (1 << 3, 1 << 2);
+    for (site, (voxel, holds)) in shown {
+        let dropped = i64::from(site[1] >= 2);
+        assert_eq!(voxel, plus(site, [0, dropped, 0]), "at {site:?}");
+        let over = site[1] != 1 && site[1] != 6;
+        assert!((holds & up != 0) == over && (holds & down != 0) == (site[1] != 2), "at {site:?}: holds {holds:06b}");
     }
 }

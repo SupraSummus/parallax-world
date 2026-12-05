@@ -1,8 +1,8 @@
-//! Flow, an experiment (docs/todo.md, "Matter that flows through the
-//! sites"): matter that moves, with no cell that has a place of its own.
+//! Flow: matter that moves, with no cell that has a place of its own
+//! (docs/mechanics.md).
 //!
 //! The world at rest (`Rest`) says which voxels hold matter, which of it
-//! never moves, and across which faces it holds on. A site that holds
+//! stands still, and across which faces it holds on. A site that holds
 //! matter keeps which voxel at rest it is matter of (`own`), where the
 //! matter at its middle came from (`xi`), how it is turned and how it
 //! moves: no more. Its matter is what at rest holds on to `own`
@@ -22,53 +22,24 @@
 //! of the two sides. A voxel's own matter never breaks, though several
 //! sites have it.
 //!
-//! A step is implicit, as mechanics' is: the speeds at its end are those
-//! the beams and contacts, as they would be then, leave balanced, found
-//! in rounds over the octree's groups, each moved as one rigid body
-//! (`balance`), never past where it balances: so rounds that end early
-//! leave matter as if heavier, not faster.
+//! A step is implicit: the speeds at its end are those the beams and
+//! contacts, as they would be then, leave balanced, found in rounds over
+//! the octree's groups, each moved as one rigid body (`balance`), never
+//! past where it balances: so rounds that end early leave matter as if
+//! heavier, not faster.
 //! Then matter moves, what is joined turned as one, and each site reads
 //! what is now at its middle from the sites it came from, each as rigid
 //! about itself (`flow`): so what has turned as a whole is carried with
 //! no error, and its shape is read anew from the world at rest.
 //!
-//! The world at rest is the world as it was last drawn, HORIZON steps
-//! ago at most. Then it is drawn anew, as it is (`anew`): each voxel
-//! that moves a site of its own, along the lattice, unstrained, and
-//! nothing reaches farther back. What lies along the lattice is drawn
-//! where it was. Two voxels that held on, drawn with only an edge or a
-//! corner between them, hold on across it: what is one voxel thick,
-//! drawn askew, has no faces to hold on across.
+//! Sites are as far across as a host has them, and the law is the same
+//! at any size: a step is as long as the most speed takes across one.
 //!
-//! A level up, sites are twice as far across (`over`): a voxel there is
-//! the eight in its cube, as much of it matter as of them, where what
-//! moves in the cube is one thing, whole (`coarser`). Where it is not,
-//! the eight stay voxels to step; the levels are stepped side by side,
-//! as one, at the pace of the finest that has sites, and all else is the
-//! same at each. Where voxels stepped at different levels hold on to
-//! each other, the faces of the finest level they do so across bear it
-//! (`ties`).
-//!
-//! The finest level is what is so. The world is drawn anew there, and
-//! each level above read from the one below (`redraw`); what matter
-//! meets is found there, whichever level's sites have it (`met`); what
-//! stands still is a voxel there alone; and matter breaks there alone.
-//! A level up is for what is whole and alone: a voxel one of whose beams
-//! is past its strength, or which is matter only in part and has another
-//! of its level come near, is stepped as its eight from there on
-//! (`split`), till the world is drawn anew.
-//!
-//! A host tells it of the world's matter that stands still, as what
-//! moves comes near it (`tell`), and wakes what a cut sets moving
-//! (`wake`); it shows each site the voxel at its middle (`shown`), and
-//! follows each voxel through the drawings of the world (`drew`).
-//!
-//! So a horizon that begins as the last one began would end as it
-//! ended, and need not be stepped: what holds together, none of it
-//! having left its site in a horizon, is asleep, and to what touches it
-//! it is the world, standing still. It wakes, all of it, when cut
-//! (`cut`), or when what it may have rested on leaves its site (`step`).
-//! What never moves is the worlds' to say.
+//! A host tells it of the world's matter, what is to move and what
+//! stands still near it (`tell`), and of what is cut out (`cut`); it
+//! shows each site the voxel at its middle (`shown`). The world at rest
+//! is the world as it was when its matter began to move: a host keeps a
+//! field no longer than that matter moves.
 
 // Small matrices and vectors by index read as the algebra does.
 #![allow(clippy::needless_range_loop)]
@@ -109,8 +80,6 @@ const JUST: f64 = 1e-3;
 /** Edges less askew than this, as 1 - cos², do not cross: they meet by their corners. */
 const SHARP: f64 = 0.05;
 const NONE: u32 = u32::MAX;
-/** Steps after which the world is drawn anew (`Field::anew`): as far back as anything in it reaches. */
-const HORIZON: usize = 256;
 
 fn add(a: V3, b: V3) -> V3 {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -210,33 +179,13 @@ fn bit(d: [i64; 3]) -> u32 {
 
 /**
  * A voxel of the world at rest that holds matter: whether it stands
- * still, no site stepped for it, and whether it does so for ever, as
- * what never moves; across which faces (of VOXEL_FACES) it holds on;
- * and across which of its edges and corners (of `askew`), as what has
- * been drawn askew may.
+ * still, no site stepped for it; and across which faces (of
+ * VOXEL_FACES) it holds on.
  */
 #[derive(Clone, Copy, Debug)]
 pub struct Voxel {
     pub still: bool,
-    pub fixed: bool,
     pub holds: Holds,
-    pub joins: u32,
-    /** How much of it is matter: all, at the finest level. */
-    pub matter: f64,
-    /** Whether it is one of the eight of a voxel a level up, which is stepped in its place. */
-    pub within: bool,
-}
-
-/** The ways from a voxel to those it meets at an edge or a corner: each the opposite of the one as far from the other end. */
-fn askew() -> impl Iterator<Item = [i64; 3]> {
-    around([0; 3], 1).filter(|d| d.iter().filter(|v| **v != 0).count() > 1)
-}
-const ASKEW: usize = 20;
-
-/** The ways from a voxel to those it holds on to: across the faces of `holds`, the edges and corners of `joins`. */
-fn ways(holds: Holds, joins: u32) -> impl Iterator<Item = [i64; 3]> {
-    let faces = (0..VOXEL_FACES.len()).filter(move |&f| holds >> f & 1 == 1).map(|f| VOXEL_FACES[f].map(i64::from));
-    faces.chain(askew().enumerate().filter(move |(k, _)| joins >> k & 1 == 1).map(|(_, g)| g))
 }
 
 /** The world at rest: its voxels that hold matter. */
@@ -250,84 +199,7 @@ pub type Rest = FastMap<[i64; 3], Voxel>;
 pub fn rest(voxels: impl Iterator<Item = ([i64; 3], bool)>, welded: bool) -> Rest {
     let still: FastMap<[i64; 3], bool> = voxels.collect();
     let holds = |s: [i64; 3], f: usize| still.get(&plus(s, VOXEL_FACES[f].map(i64::from))).is_some_and(|&o| welded || o == still[&s]);
-    still
-        .iter()
-        .map(|(&s, &is)| {
-            (
-                s,
-                Voxel {
-                    still: is,
-                    fixed: is,
-                    holds: (0..6).filter(|&f| holds(s, f)).map(|f| 1 << f).sum(),
-                    joins: 0,
-                    matter: 1.0,
-                    within: false,
-                },
-            )
-        })
-        .collect()
-}
-
-/**
- * What moves of `rest`, a level up: a cube is a voxel where what moves
- * in its eight is one thing, as whole as a solid: all of it holding
- * together within the cube, each of the eight holding on to each it
- * lies against. It is as much matter as they are of it, and holds on
- * wherever one of them holds on to one of another's; the eight are
- * marked as within it. Where a cube holds things that do not hold on,
- * or one cut most of the way through, its eight stay voxels to step,
- * and it is none: such cubes are told of too, as those a level down
- * were in `loose`, for no cube over one is a voxel. What stands still is
- * no voxel there: it is not stepped, and is met at the finest level.
- */
-fn coarser(rest: &mut Rest, loose: &FastSet<[i64; 3]>) -> (Rest, FastSet<[i64; 3]>) {
-    let up = |u: [i64; 3]| u.map(|x| x.div_euclid(2));
-    let mut cubes: FastMap<[i64; 3], Vec<[i64; 3]>> = loose.iter().map(|&u| (up(u), Vec::new())).collect();
-    for (&u, _) in rest.iter().filter(|(_, v)| !v.still) {
-        cubes.entry(up(u)).or_default().push(u);
-    }
-    let one = |c: &[i64; 3], eight: &[[i64; 3]]| {
-        let Some(&first) = eight.first() else { return false };
-        let (mut seen, mut todo) = (vec![first], vec![first]);
-        while let Some(u) = todo.pop() {
-            for to in ways(rest[&u].holds, rest[&u].joins).map(|way| plus(u, way)) {
-                if eight.contains(&to) && !seen.contains(&to) {
-                    seen.push(to);
-                    todo.push(to);
-                }
-            }
-        }
-        let against = |u: &[i64; 3], f: usize| eight.contains(&plus(*u, VOXEL_FACES[f].map(i64::from)));
-        let whole = eight.iter().all(|u| (0..VOXEL_FACES.len()).all(|f| rest[u].holds >> f & 1 == 1 || !against(u, f)));
-        whole && seen.len() == eight.len() && !(0..8).any(|i| loose.contains(&plus(c.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1])))
-    };
-    let whole = |eight: &[[i64; 3]]| Voxel {
-        still: false,
-        fixed: false,
-        holds: 0,
-        joins: 0,
-        matter: eight.iter().map(|u| rest[u].matter).sum::<f64>() / 8.0,
-        within: false,
-    };
-    let mut coarse: Rest = cubes.iter().filter(|(c, eight)| one(c, eight)).map(|(&c, eight)| (c, whole(eight))).collect();
-    for (c, eight) in &cubes {
-        for u in eight {
-            let (holds, joins) = (rest[u].holds, rest[u].joins);
-            rest.get_mut(u).expect("a voxel").within = coarse.contains_key(c);
-            let moves = |to: &[i64; 3]| rest.get(to).is_some_and(|v| !v.still) && up(*to) != *c && coarse.contains_key(&up(*to));
-            let out: Vec<[i64; 3]> = ways(holds, joins).map(|way| plus(*u, way)).filter(moves).map(up).collect();
-            for to in out {
-                let Some(voxel) = coarse.get_mut(c) else { continue };
-                match (VOXEL_FACES.iter().position(|f| plus(*c, f.map(i64::from)) == to), askew().position(|g| plus(*c, g) == to)) {
-                    (Some(f), _) => voxel.holds |= 1 << f,
-                    (_, Some(k)) => voxel.joins |= 1 << k,
-                    _ => unreachable!("a neighbour"),
-                }
-            }
-        }
-    }
-    let loose = cubes.keys().filter(|c| !coarse.contains_key(*c)).copied().collect();
-    (coarse, loose)
+    still.iter().map(|(&s, &is)| (s, Voxel { still: is, holds: (0..6).filter(|&f| holds(s, f)).map(|f| 1 << f).sum() })).collect()
 }
 
 /**
@@ -344,7 +216,7 @@ pub struct Site {
     pub w: V3,
 }
 
-/** A site as a step reads it: its turn as a matrix, and whether it is matter that never moves, at rest where it is. */
+/** A site as a step reads it: its turn as a matrix, and whether it is matter that stands still, at rest where it is. */
 #[derive(Clone, Copy)]
 struct Seen {
     site: Site,
@@ -398,7 +270,7 @@ struct Face {
 
 /**
  * A beam as a step's rounds read it: its sites, by index, none where the
- * matter never moves; where it holds each, from the site's middle, m;
+ * matter stands still; where it holds each, from the site's middle, m;
  * how stiff it is, N/m, alike along and across, and against turning,
  * N m; how far apart its ends are, the second's matter from the
  * first's, m, and how far turned.
@@ -442,10 +314,9 @@ impl Spring {
 
 /**
  * A voxel at rest where its matter is now, as a site has it: the site,
- * by index, NONE if it never moves, and its middle; the voxel's middle
+ * by index, NONE if it stands still, and its middle; the voxel's middle
  * and how it is turned; all in the lattice's units; the faces it
- * holds on across; how fast its middle moves, m/s, and it turns; and
- * how near it meets what does not move, stepped at its level: `reach`.
+ * holds on across; and how fast its middle moves, m/s.
  */
 #[derive(Clone, Copy)]
 struct Placed {
@@ -456,34 +327,6 @@ struct Placed {
     turn: M3,
     holds: Holds,
     speed: V3,
-    spin: V3,
-    reach: f64,
-}
-
-/**
- * A voxel at rest as the world is drawn anew from it: where its middle
- * is now, in the lattice's units, how it is turned, and how fast its
- * matter moves there, m/s, and turns.
- */
-#[derive(Clone, Copy)]
-struct Moved {
-    voxel: [i64; 3],
-    middle: V3,
-    turn: M3,
-    v: V3,
-    w: V3,
-}
-
-/**
- * A voxel of the finest level as a drawing of the world moved it: where
- * it was at rest, where it is drawn, and how it had turned: a way from
- * it at rest, times `turn`, row by row, is that way as it was drawn.
- */
-#[derive(Clone, Copy, Debug)]
-pub struct Drawn {
-    pub from: [i64; 3],
-    pub to: [i64; 3],
-    pub turn: M3,
 }
 
 /**
@@ -522,42 +365,6 @@ impl Meet {
     }
 }
 
-/**
- * The beam between two voxels that hold on to each other, as they are
- * placed, in sites `h` m across, each turned as `q` has it: at the
- * middle of what lies between them, as stiff as one of `e` across a
- * face, `long` m from end to end.
- */
-fn link(e: f64, h: f64, long: f64, a: &Placed, b: &Placed, q: [Q; 2]) -> Spring {
-    let half = scale(real([b.voxel[0] - a.voxel[0], b.voxel[1] - a.voxel[1], b.voxel[2] - a.voxel[2]]), 0.5);
-    let (from, to) = (add(a.middle, times(&a.turn, half)), sub(b.middle, times(&b.turn, half)));
-    let (at, stiff) = (scale(add(from, to), 0.5), e * h * h / long);
-    Spring {
-        at: [a.site, b.site],
-        arm: [scale(sub(at, a.from), h), scale(sub(at, b.from), h)],
-        k: stiff,
-        turn: std::array::from_fn(|r| std::array::from_fn(|c| f64::from(u8::from(r == c)) * stiff * h * h / 12.0)),
-        gap: scale(sub(to, from), h),
-        bend: between(q[0], q[1]),
-    }
-}
-
-/**
- * What a level brings to a step: its sites, in order, counted among all
- * the step's from `base`; how much matter each has; its beams, those
- * across the lattice's faces, then those across edges and corners, each
- * between two of the voxels it steps; and those voxels, where they are.
- */
-struct Part {
-    base: usize,
-    keys: Vec<[i64; 3]>,
-    shares: FastMap<[i64; 3], f64>,
-    faces: Vec<Face>,
-    joints: Vec<(usize, usize)>,
-    springs: Vec<Spring>,
-    moving: Vec<Placed>,
-}
-
 pub struct Field {
     unit: f64,
     pub material: Material,
@@ -566,27 +373,10 @@ pub struct Field {
     pub sites: FastMap<[i64; 3], Site>,
     /** Of each voxel at rest, which of those within NEAR of it it holds on to directly (`bit`). */
     reach: FastMap<[i64; 3], u128>,
-    /** Steps since the world was drawn, and the voxels that have woken since. */
-    drawn: usize,
-    woken: FastSet<[i64; 3]>,
     /** Rounds worked in the last step; faces at rest that have broken; seconds stepped. */
     pub rounds: usize,
     pub broke: usize,
     pub time: f64,
-    /** Of the finest level: the drawings of the world since a host last took them (`drew`). */
-    drew: Vec<Vec<Drawn>>,
-    /** The level below, its sites half as far across, if this is not the finest: what this one's world at rest is read from. */
-    pub finer: Option<Box<Field>>,
-    /** Above the finest level: the cubes that hold something standing still that may be met; and those that hold what moves, and are no voxel. */
-    stills: FastSet<[i64; 3]>,
-    loose: FastSet<[i64; 3]>,
-    /**
-     * Of the level a step is asked of: the voxels of the finest level
-     * that hold on to each other and are stepped at different levels, or
-     * one within a coarser voxel and one standing still: what no level's
-     * own beams bear.
-     */
-    ties: Vec<([i64; 3], [i64; 3])>,
 }
 
 impl Field {
@@ -597,132 +387,22 @@ impl Field {
             .filter(|(_, v)| !v.still)
             .map(|(&s, _)| (s, Site { own: s, xi: mid(s), q: ID, v: [0.0; 3], w: [0.0; 3] }))
             .collect();
-        let mut field = Field {
-            unit,
-            material,
-            gravity: [0.0, -9.81, 0.0],
-            rest,
-            sites,
-            reach: FastMap::default(),
-            drawn: 0,
-            woken: FastSet::default(),
-            rounds: 0,
-            broke: 0,
-            time: 0.0,
-            drew: Vec::new(),
-            finer: None,
-            stills: FastSet::default(),
-            loose: FastSet::default(),
-            ties: Vec::new(),
-        };
+        let reach = FastMap::default();
+        let mut field = Field { unit, material, gravity: [0.0, -9.81, 0.0], rest, sites, reach, rounds: 0, broke: 0, time: 0.0 };
         let all: Vec<[i64; 3]> = field.rest.keys().copied().collect();
         field.reached(all.into_iter());
         field
     }
 
-    /** The level above `finer`, all of which is at rest where it is: sites twice as far across, the world at rest read from that one. */
-    pub fn over(mut finer: Field) -> Field {
-        let mut field =
-            Field { unit: 2.0 * finer.unit, sites: FastMap::default(), ..Field::new(finer.unit, finer.material, Rest::default()) };
-        field.gravity = finer.gravity;
-        field.read(&mut finer);
-        field.finer = Some(Box::new(finer));
-        field.tie();
-        field
-    }
-
-    /** This level and those below it, coarse to fine. */
-    pub fn levels(&self) -> Vec<&Field> {
-        std::iter::successors(Some(self), |field| field.finer.as_deref()).collect()
-    }
-
-    /** The levels below this one, coarse to fine, taken apart from it; and put together again. */
-    fn apart(&mut self) -> Vec<Field> {
-        let mut below = Vec::new();
-        let mut next = self.finer.take();
-        while let Some(mut field) = next {
-            next = field.finer.take();
-            below.push(*field);
-        }
-        below
-    }
-    fn together(&mut self, mut below: Vec<Field>) {
-        let mut finer = None;
-        while let Some(mut field) = below.pop() {
-            field.finer = finer;
-            finer = Some(Box::new(field));
-        }
-        self.finer = finer;
-    }
-
-    /** The ties, found anew: see `ties`. */
-    fn tie(&mut self) {
-        let levels = self.levels();
-        let last = levels.len() - 1;
-        // The level a voxel of the finest is stepped at.
-        let stepped = |u: [i64; 3]| {
-            let (mut k, mut c) = (last, u);
-            while levels[k].rest.get(&c).is_some_and(|v| v.within) {
-                (k, c) = (k - 1, c.map(|x| x.div_euclid(2)));
-            }
-            k
-        };
-        let mut ties = Vec::new();
-        for (&u, voxel) in levels[last].rest.iter().filter(|(_, v)| !v.still) {
-            let own = stepped(u);
-            for t in ways(voxel.holds, voxel.joins).map(|way| plus(u, way)) {
-                let tied = match levels[last].rest.get(&t) {
-                    Some(other) if other.still => own != last,
-                    Some(_) => u < t && stepped(t) != own,
-                    None => false,
-                };
-                if tied {
-                    ties.push((u, t));
-                }
-            }
-        }
-        ties.sort_unstable();
-        self.ties = ties;
-    }
-
-    /**
-     * This level read from the one below, drawn anew: its world at
-     * rest; and of each voxel a site, at rest there, moving as its eight
-     * do, which then have none.
-     */
-    fn read(&mut self, finer: &mut Field) {
-        (self.rest, self.loose) = coarser(&mut finer.rest, &finer.loose);
-        let met = finer.rest.iter().filter(|(_, v)| v.still && v.holds != HOLDS_ALL).map(|(u, _)| u);
-        let met: Vec<&[i64; 3]> = if finer.finer.is_some() { finer.stills.iter().collect() } else { met.collect() };
-        self.stills = met.into_iter().map(|u| u.map(|x| x.div_euclid(2))).collect();
-        let mut eight: Vec<[i64; 3]> = finer.sites.keys().filter(|s| finer.rest[*s].within).copied().collect();
-        eight.sort_unstable();
-        let mut sums: FastMap<[i64; 3], (V3, V3, f64)> = FastMap::default();
-        for s in eight {
-            let (site, matter) = (finer.sites.remove(&s).expect("a site"), finer.rest[&s].matter);
-            let sum = sums.entry(s.map(|x| x.div_euclid(2))).or_insert(([0.0; 3], [0.0; 3], 0.0));
-            *sum = (add(sum.0, scale(site.v, matter)), add(sum.1, scale(site.w, matter)), sum.2 + matter);
-        }
-        let site = |(c, (v, w, matter)): ([i64; 3], (V3, V3, f64))| {
-            (c, Site { own: c, xi: mid(c), q: ID, v: scale(v, 1.0 / matter), w: scale(w, 1.0 / matter) })
-        };
-        self.sites = sums.into_iter().map(site).collect();
-        self.reach.clear();
-        let all: Vec<[i64; 3]> = self.rest.keys().copied().collect();
-        self.reached(all.into_iter());
-        self.woken.clear();
-    }
-
-    /** Seconds a step is: as long as the most speed takes across a site, of the finest level that steps any. */
+    /** Seconds a step is: as long as the most speed takes across a site. */
     pub fn dt(&self) -> f64 {
-        self.levels().iter().filter(|field| !field.sites.is_empty()).map(|field| field.unit).fold(self.unit, f64::min) / MOST_SPEED
+        self.unit / MOST_SPEED
     }
 
     /**
-     * What each of `voxels` holds on to directly: by faces, edges and
-     * corners held, each a step farther from it, within NEAR. Not round
-     * the end of a crack: what lies across one is other matter, though it
-     * be one piece.
+     * What each of `voxels` holds on to directly: by faces held, each a
+     * step farther from it, within NEAR. Not round the end of a crack:
+     * what lies across one is other matter, though it be one piece.
      */
     fn reached(&mut self, voxels: impl Iterator<Item = [i64; 3]>) {
         let mut order: Vec<[i64; 3]> = around([0; 3], NEAR).filter(|d| *d != [0; 3]).collect();
@@ -736,13 +416,7 @@ impl Field {
                     let f = 2 * a + usize::from(d[a] > 0);
                     d[a] != 0 && reach >> bit(before) & 1 == 1 && self.rest[&plus(own, before)].holds >> f & 1 == 1
                 };
-                let by = |(k, g): (usize, [i64; 3])| {
-                    let before = [d[0] - g[0], d[1] - g[1], d[2] - g[2]];
-                    (0..3).all(|a| g[a] == 0 || g[a] == d[a].signum())
-                        && reach >> bit(before) & 1 == 1
-                        && self.rest[&plus(own, before)].joins >> k & 1 == 1
-                };
-                if (0..3).any(from) || askew().enumerate().any(by) {
+                if (0..3).any(from) {
                     reach |= 1 << bit(d);
                 }
             }
@@ -750,16 +424,11 @@ impl Field {
         }
     }
 
-    /** Whether what is at rest at `p` holds on to `own` directly, near it. */
-    fn bound(&self, own: [i64; 3], p: V3) -> bool {
+    /** Whether the matter at rest at `p` is `own`'s: holding on to it directly, near it. */
+    fn mine(&self, own: [i64; 3], p: V3) -> bool {
         let v = floor(p);
         let d = [v[0] - own[0], v[1] - own[1], v[2] - own[2]];
         d.iter().all(|x| x.abs() <= NEAR) && self.reach.get(&own).is_some_and(|r| r >> bit(d) & 1 == 1)
-    }
-
-    /** Whether the matter at rest at `p` is `own`'s: holding on to it, near it, and a voxel to step at this level, as `own` is. */
-    fn mine(&self, own: [i64; 3], p: V3) -> bool {
-        self.bound(own, p) && self.rest.get(&floor(p)).is_some_and(|v| !v.within)
     }
 
     /** Whether what is at rest at `p` may move. */
@@ -767,7 +436,7 @@ impl Field {
         self.rest.get(&floor(p)).is_some_and(|v| !v.still)
     }
 
-    /** The site at `s`, if it holds matter: what moves, or what never does, at rest there. */
+    /** The site at `s`, if it holds matter: what moves, or what stands still, at rest there. */
     fn seen(&self, s: [i64; 3]) -> Option<Seen> {
         match self.sites.get(&s) {
             Some(&site) => Some(Seen { site, turn: matrix(site.q), still: false }),
@@ -932,7 +601,7 @@ impl Field {
         for c in cells {
             // The sites about it any of whose matter is in it, and how much of each voxel there is that.
             let has = |(t, seen): ([i64; 3], Seen)| {
-                let matter = |v: [i64; 3]| if self.mine(seen.site.own, mid(v)) { self.rest[&v].matter } else { 0.0 };
+                let matter = |v: [i64; 3]| f64::from(u8::from(self.mine(seen.site.own, mid(v))));
                 let among = self.among(seen.came(sub(mid(c), mid(t))), &seen.turn, matter);
                 among.some.then_some((t, seen, among))
             };
@@ -962,14 +631,14 @@ impl Field {
     }
 
     /**
-     * The voxels that move, of those `which` has, where their matter is
-     * now: each as the site has it whose middle came from nearest its
-     * own. `index`: the sites that move.
+     * The voxels that move, where their matter is now: each as the site
+     * has it whose middle came from nearest its own. `index`: the sites
+     * that move.
      */
-    fn placed(&self, index: &FastMap<[i64; 3], u32>, which: impl Fn(&Voxel) -> bool) -> Vec<Placed> {
+    fn placed(&self, index: &FastMap<[i64; 3], u32>) -> Vec<Placed> {
         let mut has: FastMap<[i64; 3], (f64, [i64; 3])> = FastMap::default();
         for (&s, site) in &self.sites {
-            let its = |u: &[i64; 3]| self.mine(site.own, mid(*u)) && self.moves(mid(*u)) && which(&self.rest[u]);
+            let its = |u: &[i64; 3]| self.mine(site.own, mid(*u)) && self.moves(mid(*u));
             for u in around(floor(site.xi), 1).filter(its) {
                 let off = sub(mid(u), site.xi).iter().fold(0.0, |m: f64, v| m.max(v.abs()));
                 if has.get(&u).is_none_or(|&was| (off, s) < was) {
@@ -981,17 +650,7 @@ impl Field {
             let a = self.seen(s).expect("a site");
             let middle = add(mid(s), times(&a.turn, sub(mid(u), a.site.xi)));
             let speed = add(a.site.v, scale(cross(a.site.w, sub(middle, mid(s))), self.unit));
-            Placed {
-                voxel: u,
-                site: index[&s],
-                from: mid(s),
-                middle,
-                turn: a.turn,
-                holds: self.rest[&u].holds,
-                speed,
-                spin: a.site.w,
-                reach: len(speed) / MOST_SPEED + SLACK,
-            }
+            Placed { voxel: u, site: index[&s], from: mid(s), middle, turn: a.turn, holds: self.rest[&u].holds, speed }
         };
         let mut moving: Vec<Placed> = has.iter().map(place).collect();
         moving.sort_unstable_by_key(|u| u.voxel);
@@ -1019,7 +678,8 @@ impl Field {
         let standing = |b: [i64; 3]| -> Vec<Placed> {
             let cells = (0..BUCKET.pow(3)).map(|i| plus(b.map(|x| x * BUCKET), [i % BUCKET, i / BUCKET % BUCKET, i / (BUCKET * BUCKET)]));
             let still = |cell: [i64; 3]| {
-                self.rest.get(&cell).filter(|v| v.still && v.holds != HOLDS_ALL).map(|v| Placed {
+                let still = self.rest.get(&cell).filter(|v| v.still && v.holds != HOLDS_ALL);
+                still.map(|v| Placed {
                     voxel: cell,
                     site: NONE,
                     from: mid(cell),
@@ -1027,8 +687,6 @@ impl Field {
                     turn: matrix(ID),
                     holds: v.holds,
                     speed: [0.0; 3],
-                    spin: [0.0; 3],
-                    reach: 0.0,
                 })
             };
             cells.filter_map(still).collect()
@@ -1052,7 +710,7 @@ impl Field {
                 let apart = len(u.speed) + len(v.speed) - len(sub(u.speed, v.speed));
                 let reach = looks(u) + looks(v) - apart * per;
                 let far = len(sub(u.middle, v.middle)) >= 3f64.sqrt() + reach;
-                if far || u.site == v.site || self.bound(u.voxel, mid(v.voxel)) {
+                if far || u.site == v.site || self.mine(u.voxel, mid(v.voxel)) {
                     continue;
                 }
                 self.corners(u, v, reach, &mut meets);
@@ -1061,101 +719,6 @@ impl Field {
             }
         }
         meets
-    }
-
-    /**
-     * Where the voxels the levels step meet other matter: found at the
-     * finest level, as `meets` finds it, each voxel's eight where it has
-     * them, down from those other matter is near; the sites are those
-     * that have the voxels. `dt`: the step, s.
-     */
-    fn met(levels: &[&Field], parts: &[Part], dt: f64) -> Vec<Meet> {
-        let mut here: Vec<Placed> = Vec::new();
-        for (k, field) in levels.iter().enumerate() {
-            here.extend(parts[k].moving.iter().copied());
-            let Some(finer) = levels.get(k + 1) else { break };
-            // The cubes that hold what a finer level steps; and how far anything here may look.
-            let mut busy: FastSet<[i64; 3]> = FastSet::default();
-            let mut most = here.iter().map(|u| u.reach).fold(0.0, f64::max);
-            for (j, part) in parts.iter().enumerate().skip(k + 1) {
-                let wide = f64::from(1u32 << (j - k));
-                busy.extend(part.moving.iter().map(|u| floor(scale(u.middle, 1.0 / wide))));
-                most = part.moving.iter().map(|u| u.reach / wide).fold(most, f64::max);
-            }
-            let mut by: FastMap<[i64; 3], Vec<usize>> = FastMap::default();
-            for (i, u) in here.iter().enumerate() {
-                by.entry(floor(u.middle)).or_default().push(i);
-            }
-            let other = |u: &Placed, j: &usize| here[*j].site != u.site && !field.bound(u.voxel, mid(here[*j].voxel));
-            let near = |u: &&Placed| {
-                around(floor(u.middle), (3f64.sqrt() + u.reach + most).ceil() as i64).any(|cell| {
-                    field.stills.contains(&cell)
-                        || busy.contains(&cell)
-                        || by.get(&cell).is_some_and(|there| there.iter().any(|j| other(u, j)))
-                })
-            };
-            let mut eight = Vec::new();
-            for u in here.iter().filter(near) {
-                for t in (0..8).map(|i| plus(u.voxel.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1])) {
-                    if let Some(voxel) = finer.rest.get(&t).filter(|v| !v.still) {
-                        let middle = add(scale(u.middle, 2.0), times(&u.turn, sub(mid(t), scale(mid(u.voxel), 2.0))));
-                        let speed = add(u.speed, scale(cross(u.spin, sub(middle, scale(u.middle, 2.0))), finer.unit));
-                        let (from, reach) = (scale(u.from, 2.0), 2.0 * u.reach);
-                        eight.push(Placed { voxel: t, site: u.site, from, middle, holds: voxel.holds, speed, reach, ..*u });
-                    }
-                }
-            }
-            here = eight;
-        }
-        here.retain(|u| u.holds != HOLDS_ALL);
-        levels.last().expect("a level").meets(&here, dt)
-    }
-
-    /**
-     * The beams of the ties: of each whose two voxels different sites
-     * have, which tie it is, its beam, the way from one voxel to the
-     * other, as they are, and how long the beam is: from the middle of
-     * one's site to the other's, each as far across as its level has it.
-     * `site`: the step's sites.
-     */
-    fn tied(&self, levels: &[&Field], parts: &[Part], site: &[Site]) -> Vec<(usize, Spring, V3, f64)> {
-        let last = levels.len() - 1;
-        let index = |part: &Part| part.moving.iter().enumerate().map(|(i, u)| (u.voxel, i)).collect();
-        let which: Vec<FastMap<[i64; 3], usize>> = parts.iter().map(index).collect();
-        // A voxel of the finest level where the voxel that is stepped for it has it; what stands still, where it stands.
-        let placed = |u: [i64; 3]| -> Option<(Placed, f64)> {
-            let voxel = levels[last].rest.get(&u)?;
-            if voxel.still {
-                let (turn, none) = (matrix(ID), [0.0; 3]);
-                let still = Placed {
-                    voxel: u,
-                    site: NONE,
-                    from: mid(u),
-                    middle: mid(u),
-                    turn,
-                    holds: voxel.holds,
-                    speed: none,
-                    spin: none,
-                    reach: 0.0,
-                };
-                return Some((still, levels[last].unit));
-            }
-            let (mut k, mut c, mut wide) = (last, u, 1.0);
-            while levels[k].rest.get(&c).is_some_and(|v| v.within) {
-                (k, c, wide) = (k - 1, c.map(|x| x.div_euclid(2)), 2.0 * wide);
-            }
-            let over = parts[k].moving[*which[k].get(&c)?];
-            let middle = add(scale(over.middle, wide), times(&over.turn, sub(mid(u), scale(mid(c), wide))));
-            Some((Placed { voxel: u, from: scale(over.from, wide), middle, ..over }, levels[k].unit))
-        };
-        let turned = |u: &Placed| if u.site == NONE { ID } else { site[u.site as usize].q };
-        let beam = |(i, &(a, b)): (usize, &([i64; 3], [i64; 3]))| {
-            let ((a, wide), (b, wide2)) = (placed(a)?, placed(b)?);
-            let (way, long) = (sub(b.middle, a.middle), (wide + wide2) / 2.0);
-            let beam = link(self.material.e, levels[last].unit, long, &a, &b, [turned(&a), turned(&b)]);
-            (a.site != b.site).then(|| (i, beam, scale(way, 1.0 / len(way)), long))
-        };
-        self.ties.iter().enumerate().filter_map(beam).collect()
     }
 
     /** `u` and `v` meet at `p`, in the lattice's units, `gap` of them out of `v`, along `n`. */
@@ -1174,7 +737,7 @@ impl Field {
     fn corners(&self, u: &Placed, v: &Placed, reach: f64, meets: &mut Vec<Meet>) {
         let bits = |i: i64| [i & 1, i >> 1 & 1, i >> 2 & 1];
         for c in (0..8).map(|i| plus(u.voxel, bits(i))) {
-            let its: Vec<[i64; 3]> = (0..8).map(|i| plus(c, bits(i).map(|b| -b))).filter(|w| self.bound(u.voxel, mid(*w))).collect();
+            let its: Vec<[i64; 3]> = (0..8).map(|i| plus(c, bits(i).map(|b| -b))).filter(|w| self.mine(u.voxel, mid(*w))).collect();
             if its.len() == 8 || its.iter().min() != Some(&u.voxel) {
                 continue;
             }
@@ -1270,58 +833,33 @@ impl Field {
         self.reached(about.into_iter());
     }
 
-    /** Two voxels next to each other hold on to each other no more. */
-    fn part(&mut self, a: [i64; 3], b: [i64; 3]) {
-        let to = |from: [i64; 3], to: [i64; 3]| [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-        for (u, way) in [(a, to(a, b)), (b, to(b, a))] {
-            let voxel = self.rest.get_mut(&u).expect("a voxel");
-            match (VOXEL_FACES.iter().position(|f| f.map(i64::from) == way), askew().position(|g| g == way)) {
-                (Some(f), _) => voxel.holds &= !(1 << f),
-                (_, Some(k)) => voxel.joins &= !(1 << k),
-                _ => unreachable!("a neighbour"),
-            }
-        }
-        let about: FastSet<[i64; 3]> = [a, b].iter().flat_map(|&v| around(v, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
-        self.reached(about.into_iter());
-    }
-
-    /** Whether any of it is stepped: not all asleep. */
-    pub fn awake(&self) -> bool {
-        self.levels().iter().any(|field| !field.sites.is_empty())
+    /** How fast the fastest of its matter moves, m/s: a site's middle, and its corners about it. */
+    pub fn fastest(&self) -> f64 {
+        self.sites.values().map(|s| len(s.v) + len(s.w) * self.unit).fold(0.0, f64::max)
     }
 
     /**
-     * Matter of the world a host tells of, of the finest level, standing
-     * still: each voxel, the faces it would hold on across, and whether
-     * it never moves, or is asleep and may be woken. It holds on across
-     * those faces to what stands still there, which holds on back: a
-     * host tells both alike. Told of again, a voxel that stands still is
-     * as it is told then.
+     * Matter of the world a host tells of: each voxel, the faces it
+     * would hold on across, and whether it is to move, a site at rest
+     * where it is, or stands still. It holds on across those faces to
+     * what there it was told of, which holds on back: a host tells both
+     * alike. What was told to move before is as it is: it is where it
+     * was no longer.
      */
     pub fn tell(&mut self, voxels: &[([i64; 3], Holds, bool)]) {
-        let mut below = self.apart();
-        let levels = below.len();
-        below.last_mut().map_or(&mut *self, |finest| finest).stand(voxels);
-        // What moves a level up may meet it: see `stills`.
-        for (k, field) in std::iter::once(&mut *self).chain(below.iter_mut()).enumerate().take(levels) {
-            field.stills.extend(voxels.iter().map(|(u, ..)| u.map(|x| x >> (levels - k))));
-        }
-        self.together(below);
-    }
-
-    /** `voxels` stand still in this level's world at rest: see `tell`. */
-    fn stand(&mut self, voxels: &[([i64; 3], Holds, bool)]) {
-        for &(u, _, fixed) in voxels {
-            let voxel = self.rest.entry(u).or_insert(Voxel { still: true, fixed, holds: 0, joins: 0, matter: 1.0, within: false });
-            if voxel.still {
-                voxel.fixed = fixed;
+        let was: FastMap<[i64; 3], bool> = voxels.iter().map(|&(u, ..)| (u, self.moves(mid(u)))).collect();
+        for &(u, _, moves) in voxels {
+            let voxel = self.rest.entry(u).or_insert(Voxel { still: true, holds: 0 });
+            if voxel.still && moves {
+                voxel.still = false;
+                self.sites.insert(u, Site { own: u, xi: mid(u), q: ID, v: [0.0; 3], w: [0.0; 3] });
             }
         }
-        for &(u, wants, _) in voxels {
-            let stands = |rest: &Rest, u: [i64; 3]| rest.get(&u).is_some_and(|voxel| voxel.still);
+        let moved = |rest: &Rest, u: [i64; 3]| was.get(&u).copied().unwrap_or_else(|| rest.get(&u).is_none_or(|voxel| !voxel.still));
+        for &(u, wants, _) in voxels.iter().filter(|(u, ..)| !was[u]) {
             for f in (0..VOXEL_FACES.len()).filter(|&f| wants >> f & 1 == 1) {
                 let other = plus(u, VOXEL_FACES[f].map(i64::from));
-                if stands(&self.rest, u) && stands(&self.rest, other) {
+                if !moved(&self.rest, other) {
                     self.rest.get_mut(&other).expect("a voxel").holds |= 1 << opposite(f);
                     self.rest.get_mut(&u).expect("a voxel").holds |= 1 << f;
                 }
@@ -1332,90 +870,45 @@ impl Field {
         self.reached(near.into_iter());
     }
 
-    /** The drawings of the world since this was last asked, in order: of each, the voxels it moved. */
-    pub fn drew(&mut self) -> Vec<Vec<Drawn>> {
-        let mut finest = self;
-        while finest.finer.is_some() {
-            finest = finest.finer.as_deref_mut().expect("a level");
-        }
-        std::mem::take(&mut finest.drew)
-    }
-
     /**
-     * What is where, for a host to show: of each site of the finest
-     * level whose middle is in matter that moves, the voxel of that
-     * level at rest it is matter of, and how that is turned. As the
-     * nearest site that has such matter there says, of whichever level.
+     * What is where, for a host to show: of each site whose middle is in
+     * matter that moves, the voxel at rest it is matter of, how that is
+     * turned, and the faces across which it holds on to what the next
+     * site shows, or to what stands still there. As the nearest site
+     * that has such matter there says.
      */
-    pub fn shown(&self) -> Vec<([i64; 3], [i64; 3], M3)> {
-        let levels = self.levels();
-        let finest = levels.last().expect("a level");
-        let mut shown = Vec::new();
-        for (k, field) in levels.iter().enumerate() {
-            let wide = 1i64 << (levels.len() - 1 - k);
-            let mut cells: Vec<[i64; 3]> = field.sites.keys().flat_map(|&s| around(s, 1)).collect();
-            cells.sort_unstable();
-            cells.dedup();
-            for c in cells {
-                let about: Vec<([i64; 3], Seen)> =
-                    around(c, 1).filter(|t| field.sites.contains_key(t)).map(|t| (t, field.seen(t).expect("a site"))).collect();
-                for f in (0..wide.pow(3)).map(|i| plus(c.map(|x| x * wide), [i % wide, i / wide % wide, i / (wide * wide)])) {
-                    let p = scale(mid(f), 1.0 / wide as f64);
-                    let says = about.iter().filter_map(|(t, seen)| {
-                        let rel = sub(p, mid(*t));
-                        let xi = seen.came(rel);
-                        (field.mine(seen.site.own, xi) && field.moves(xi)).then_some((dot(rel, rel), xi, seen.turn))
-                    });
-                    let Some((_, xi, turn)) = says.min_by(|a, b| a.0.total_cmp(&b.0)) else { continue };
-                    let voxel = floor(scale(xi, wide as f64));
-                    if finest.rest.get(&voxel).is_some_and(|v| !v.still) {
-                        shown.push((f, voxel, turn));
-                    }
+    pub fn shown(&self) -> Vec<([i64; 3], [i64; 3], M3, Holds)> {
+        let mut cells: Vec<[i64; 3]> =
+            self.sites.keys().flat_map(|&s| around(s, 1)).filter(|c| !self.rest.get(c).is_some_and(|v| v.still)).collect();
+        cells.sort_unstable();
+        cells.dedup();
+        let mut at: FastMap<[i64; 3], ([i64; 3], M3)> = FastMap::default();
+        for &c in &cells {
+            let says = around(c, 1).filter(|t| self.sites.contains_key(t)).filter_map(|t| {
+                let (seen, rel) = (self.seen(t).expect("a site"), sub(mid(c), mid(t)));
+                let xi = seen.came(rel);
+                (self.mine(seen.site.own, xi) && self.moves(xi)).then_some((dot(rel, rel), floor(xi), seen.turn))
+            });
+            at.extend(says.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, voxel, turn)| (c, (voxel, turn))));
+        }
+        let holds = |c: [i64; 3], voxel: [i64; 3]| -> Holds {
+            let held = |f: &usize| {
+                let next = plus(c, VOXEL_FACES[*f].map(i64::from));
+                match at.get(&next) {
+                    Some(&(other, _)) => self.mine(voxel, mid(other)),
+                    None => self.rest.get(&next).is_some_and(|v| v.still) && self.mine(voxel, mid(next)),
                 }
-            }
-        }
-        shown
-    }
-
-    /** The matter asleep at `at`, a voxel of the finest level, wakes, and all that holds on to it. */
-    pub fn wake(&mut self, at: [i64; 3]) {
-        let mut below = self.apart();
-        below.last_mut().map_or(&mut *self, |finest| finest).rouse(at);
-        self.together(below);
-        self.tie();
-    }
-
-    /** The matter asleep at `at` wakes, and all that holds on to it: each voxel a site again, at rest where it is. */
-    fn rouse(&mut self, at: [i64; 3]) {
-        let mut todo = vec![at];
-        while let Some(u) = todo.pop() {
-            let Some(voxel) = self.rest.get_mut(&u).filter(|v| v.still && !v.fixed) else { continue };
-            voxel.still = false;
-            let (holds, joins) = (voxel.holds, voxel.joins);
-            self.sites.insert(u, Site { own: u, xi: mid(u), q: ID, v: [0.0; 3], w: [0.0; 3] });
-            self.woken.insert(u);
-            todo.extend(ways(holds, joins).map(|way| plus(u, way)));
-        }
+            };
+            (0..VOXEL_FACES.len()).filter(held).map(|f| 1 << f).sum()
+        };
+        cells.iter().filter_map(|c| at.get(c).map(|&(voxel, turn)| (*c, voxel, turn, holds(*c, voxel)))).collect()
     }
 
     /**
-     * `voxels`, of the finest level, taken out of the world at rest,
-     * their matter with them: what held on to them holds on to nothing
-     * there, and what was asleep about them wakes. Where coarser levels
-     * step, the world is then drawn anew, for them to be read from it.
+     * `voxels` taken out of the world at rest, their matter with them:
+     * what held on to them holds on to nothing there.
      */
     pub fn cut(&mut self, voxels: &[[i64; 3]]) {
-        let mut below = self.apart();
-        below.last_mut().map_or(&mut *self, |finest| finest).excise(voxels);
-        let levels = !below.is_empty();
-        self.together(below);
-        if levels {
-            self.anew();
-        }
-    }
-
-    /** `voxels` taken out of this level's world at rest: see `cut`. */
-    fn excise(&mut self, voxels: &[[i64; 3]]) {
         let gone: FastSet<[i64; 3]> = voxels.iter().copied().collect();
         self.sites.retain(|_, site| !gone.contains(&site.own));
         let mut about = Vec::new();
@@ -1431,389 +924,25 @@ impl Field {
                     about.push(t);
                 }
             }
-            for (k, g) in askew().enumerate() {
-                if let Some(other) = self.rest.get_mut(&plus(u, g)) {
-                    other.joins &= !(1 << (ASKEW - 1 - k));
-                }
-            }
         }
         let near: FastSet<[i64; 3]> = about.iter().flat_map(|&t| around(t, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
         self.reached(near.into_iter());
-        // What was by them is as if woken: it is not to sleep for having stood till now.
-        for t in about {
-            self.rouse(t);
-            self.woken.insert(t);
-        }
-    }
-
-    /**
-     * The world drawn anew, as it is now: each voxel that moves a site of
-     * its own, at rest there, its matter as fast as it was. From here
-     * the world at rest is this one, and what was strained is not.
-     */
-    pub fn anew(&mut self) {
-        self.drawn = 0;
-        self.redraw(Vec::new());
-        self.tie();
-    }
-
-    /** The voxels this level steps, as the world is drawn anew from them. */
-    fn moved(&self) -> Vec<Moved> {
-        let mut keys: Vec<[i64; 3]> = self.sites.keys().copied().collect();
-        keys.sort_unstable();
-        let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
-        let moved = |u: &Placed| {
-            let was = self.sites[&keys[u.site as usize]];
-            let v = add(was.v, scale(cross(was.w, sub(u.middle, u.from)), self.unit));
-            Moved { voxel: u.voxel, middle: u.middle, turn: u.turn, v, w: was.w }
-        };
-        self.placed(&index, |_| true).iter().map(moved).collect()
-    }
-
-    /**
-     * The world drawn anew, at the finest level, which is what is so,
-     * from the voxels this level steps and `moving`, those a level up
-     * had within them: there each of a voxel's eight is as the voxel has
-     * it, rigid, the voxel's momentum theirs; and each level above is
-     * read from the one below.
-     */
-    fn redraw(&mut self, mut moving: Vec<Moved>) {
-        moving.extend(self.moved());
-        let Some(mut finer) = self.finer.take() else { return self.draw(&moving) };
-        let mut within = Vec::new();
-        for u in &moving {
-            let eight = (0..8).map(|i| plus(u.voxel.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1]));
-            let eight: Vec<(V3, V3, f64)> = eight
-                .filter(|t| finer.rest.get(t).is_some_and(|v| !v.still))
-                .map(|t| (t, add(scale(u.middle, 2.0), times(&u.turn, sub(mid(t), scale(mid(u.voxel), 2.0)))), finer.rest[&t].matter))
-                .map(|(t, middle, matter)| (real(t), middle, matter))
-                .collect();
-            let matter: f64 = eight.iter().map(|each| each.2).sum();
-            let centre = scale(eight.iter().fold([0.0; 3], |m, each| add(m, scale(each.1, each.2))), 1.0 / matter);
-            for &(t, middle, _) in &eight {
-                let v = add(u.v, scale(cross(u.w, sub(middle, centre)), finer.unit));
-                within.push(Moved { voxel: floor(t), middle, turn: u.turn, v, w: u.w });
-            }
-        }
-        finer.redraw(within);
-        self.read(&mut finer);
-        self.finer = Some(finer);
-    }
-
-    /**
-     * The world, at the finest level, drawn anew from `moving`. The
-     * fullest site first takes the voxel nearest it, of those left that
-     * lie in it in part: so matter gathers in whole sites, where most of
-     * it is, and none is lost. Two voxels hold on where they are
-     * neighbours now and held on to each other directly before: across a
-     * face, or an edge or a corner that no faces held lead round.
-     */
-    fn draw(&mut self, moving: &[Moved]) {
-        let free = |c: &[i64; 3]| !self.rest.get(c).is_some_and(|v| v.still);
-        // How much of what moves each site has, in samples; and the voxels left, by the site each one's middle is in.
-        let mut share: FastMap<[i64; 3], u32> = FastMap::default();
-        let mut left: FastMap<[i64; 3], Vec<usize>> = FastMap::default();
-        for (i, u) in moving.iter().enumerate() {
-            for x in cube() {
-                *share.entry(floor(add(u.middle, times(&u.turn, x)))).or_default() += 1;
-            }
-            left.entry(floor(u.middle)).or_default().push(i);
-        }
-        let mut drawn: FastMap<[i64; 3], usize> = FastMap::default();
-        let mut far = 1;
-        while !left.is_empty() {
-            let mut order: Vec<(std::cmp::Reverse<u32>, [i64; 3])> = left
-                .keys()
-                .flat_map(|&b| around(b, far))
-                .filter(|c| free(c) && !drawn.contains_key(c))
-                .map(|c| (std::cmp::Reverse(share.get(&c).copied().unwrap_or(0)), c))
-                .collect();
-            order.sort_unstable();
-            order.dedup();
-            for (_, c) in order {
-                // A site may have been given a voxel since, by one before it.
-                if drawn.contains_key(&c) {
-                    continue;
-                }
-                let off = |&(_, i): &([i64; 3], usize)| len(sub(moving[i].middle, mid(c)));
-                let near = around(c, far).flat_map(|b| left.get(&b).into_iter().flatten().map(move |&i| (b, i)));
-                let near = near.filter(|&(_, i)| sub(moving[i].middle, mid(c)).iter().all(|d| d.abs() < far as f64));
-                let Some((b, i)) = near.min_by(|x, y| off(x).total_cmp(&off(y)).then(x.1.cmp(&y.1))) else { continue };
-                // A site the voxel does not lie in takes its neighbour's, towards it, and that one's site the next one's:
-                // so none is drawn far from where it lay, nor from those it held on to.
-                let mut site = c;
-                loop {
-                    let to = sub(moving[i].middle, mid(site));
-                    let a = (0..3).max_by(|&x, &y| to[x].abs().total_cmp(&to[y].abs())).expect("an axis");
-                    let mut next = site;
-                    next[a] += to[a].signum() as i64;
-                    if to[a].abs() < 1.0 || !free(&next) {
-                        break;
-                    }
-                    if let Some(j) = drawn.remove(&next) {
-                        drawn.insert(site, j);
-                    }
-                    site = next;
-                }
-                drawn.insert(site, i);
-                let of = left.get_mut(&b).expect("voxels");
-                of.retain(|&o| o != i);
-                if of.is_empty() {
-                    left.remove(&b);
-                }
-            }
-            far += 1;
-        }
-        let held = |c: [i64; 3], i: usize, f: usize| {
-            let t = plus(c, VOXEL_FACES[f].map(i64::from));
-            match drawn.get(&t) {
-                Some(&j) => self.bound(moving[i.min(j)].voxel, mid(moving[i.max(j)].voxel)),
-                None => !free(&t) && self.bound(moving[i].voxel, mid(t)),
-            }
-        };
-        // Two drawn with only an edge or a corner between them hold on across it as across a face,
-        // unless faces held lead from one to the other through what is drawn between them.
-        let joined = |c: [i64; 3], i: usize| -> u32 {
-            let mut joins = 0;
-            for (k, to) in askew().map(|way| plus(c, way)).enumerate() {
-                let Some(&j) = drawn.get(&to) else { continue };
-                if !self.bound(moving[i.min(j)].voxel, mid(moving[i.max(j)].voxel)) {
-                    continue;
-                }
-                let between = |t: &[i64; 3]| (0..3).all(|a| t[a] == c[a] || t[a] == to[a]) && drawn.contains_key(t);
-                let (mut seen, mut todo) = (vec![c], vec![c]);
-                while let Some(t) = todo.pop() {
-                    for f in (0..VOXEL_FACES.len()).filter(|&f| held(t, drawn[&t], f)) {
-                        let next = plus(t, VOXEL_FACES[f].map(i64::from));
-                        if between(&next) && !seen.contains(&next) {
-                            seen.push(next);
-                            todo.push(next);
-                        }
-                    }
-                }
-                if !seen.contains(&to) {
-                    joins |= 1 << k;
-                }
-            }
-            joins
-        };
-        let draw = |(&c, &i): (&[i64; 3], &usize)| {
-            let u = &moving[i];
-            let holds: Holds = (0..VOXEL_FACES.len()).filter(|&f| held(c, i, f)).map(|f| 1 << f).sum();
-            let site = Site { own: c, xi: mid(c), q: ID, v: u.v, w: u.w };
-            (c, holds, joined(c, i), site, u.voxel == c && !self.woken.contains(&c))
-        };
-        let now: Vec<([i64; 3], Holds, u32, Site, bool)> = drawn.iter().map(draw).collect();
-        if !drawn.is_empty() {
-            self.drew.push(drawn.iter().map(|(&c, &i)| Drawn { from: moving[i].voxel, to: c, turn: moving[i].turn }).collect());
-        }
-        // What holds together sleeps together: where no voxel of it has left its site since the world was drawn,
-        // nor woken since, it would only do again what it did, and stands still till it is woken.
-        let at: FastMap<[i64; 3], u32> = now.iter().enumerate().map(|(k, each)| (each.0, k as u32)).collect();
-        let mut top: Vec<u32> = (0..now.len() as u32).collect();
-        for (k, &(c, holds, joins, ..)) in now.iter().enumerate() {
-            for way in ways(holds, joins) {
-                if let Some(&other) = at.get(&plus(c, way)) {
-                    let (a, b) = (found(&mut top, k as u32), found(&mut top, other));
-                    top[a as usize] = b;
-                }
-            }
-        }
-        let mut stirred = vec![false; now.len()];
-        for (k, each) in now.iter().enumerate() {
-            stirred[found(&mut top, k as u32) as usize] |= !each.4;
-        }
-        self.woken.clear();
-        let mut changed: Vec<[i64; 3]> = self.rest.iter().filter(|(_, v)| !v.still).map(|(&u, _)| u).collect();
-        for u in &changed {
-            self.rest.remove(u);
-            self.reach.remove(u);
-        }
-        self.sites.clear();
-        for (k, &(c, holds, joins, site, _)) in now.iter().enumerate() {
-            let still = !stirred[found(&mut top, k as u32) as usize];
-            self.rest.insert(c, Voxel { still, fixed: false, holds, joins, matter: 1.0, within: false });
-            if !still {
-                self.sites.insert(c, site);
-            }
-            changed.push(c);
-        }
-        // What never moves holds on to what holds on to it.
-        let mut about: Vec<[i64; 3]> = changed.iter().flat_map(|&u| around(u, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
-        about.sort_unstable();
-        about.dedup();
-        let still: Vec<[i64; 3]> = about.iter().filter(|t| self.rest[*t].still).copied().collect();
-        for t in still {
-            for f in 0..VOXEL_FACES.len() {
-                let holds = match self.rest.get(&plus(t, VOXEL_FACES[f].map(i64::from))) {
-                    Some(other) if other.still => continue,
-                    Some(other) => other.holds >> opposite(f) & 1,
-                    None => 0,
-                };
-                let own = &mut self.rest.get_mut(&t).expect("a voxel").holds;
-                *own = *own & !(1 << f) | holds << f;
-            }
-        }
-        self.reached(about.into_iter());
     }
 
     /** A step: the speeds its beams and contacts leave balanced; then matter moves, and each site reads what is at its middle anew. */
     pub fn step(&mut self) {
-        if self.drawn == HORIZON {
-            self.anew();
-        }
-        self.drawn += 1;
-        let mut below = self.apart();
-        if self.refine(&mut below) {
-            self.together(below);
-            self.tie();
-            below = self.apart();
-        }
-        self.time += self.dt_of(&below);
-        let woke = self.stepped(&mut below);
-        self.broke += below.iter_mut().map(|field| std::mem::take(&mut field.broke)).sum::<usize>();
-        self.together(below);
-        if woke {
-            self.tie();
-        }
-    }
-
-    /**
-     * The voxels of this level, not all matter, that another of them
-     * comes as near as to meet, which does not hold on to it. Where one
-     * is not matter, other matter may come to be, and a site cannot hold
-     * both.
-     */
-    fn crowded(&self) -> FastSet<[i64; 3]> {
-        let mut keys: Vec<[i64; 3]> = self.sites.keys().copied().collect();
-        keys.sort_unstable();
-        let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
-        let moving = self.placed(&index, |_| true);
-        let speed = |u: &Placed| {
-            let site = self.sites[&keys[u.site as usize]];
-            add(site.v, scale(cross(site.w, sub(u.middle, u.from)), self.unit))
-        };
-        let mut by: FastMap<[i64; 3], Vec<usize>> = FastMap::default();
-        for (i, u) in moving.iter().enumerate() {
-            by.entry(floor(u.middle)).or_default().push(i);
-        }
-        let comes = |u: &Placed, o: &Placed| {
-            let way = sub(o.middle, u.middle);
-            let closing = dot(sub(speed(u), speed(o)), way) / len(way).max(JUST);
-            o.site != u.site && !self.bound(u.voxel, mid(o.voxel)) && len(way) < 3f64.sqrt() + 2.0 * SLACK + closing.max(0.0) / MOST_SPEED
-        };
-        let most = moving.iter().map(|u| u.reach).fold(0.0, f64::max);
-        let near = |u: &&Placed| {
-            around(floor(u.middle), (3f64.sqrt() + u.reach + most).ceil() as i64)
-                .any(|cell| by.get(&cell).is_some_and(|there| there.iter().any(|&o| comes(u, &moving[o]))))
-        };
-        moving.iter().filter(|u| self.rest[&u.voxel].matter < 1.0).filter(near).map(|u| u.voxel).collect()
-    }
-
-    /**
-     * Each level's crowded voxels are stepped as their eights from here,
-     * and so on down: at the finest level a voxel is all matter. Whether
-     * any was. `below`: the levels below this one.
-     */
-    fn refine(&mut self, below: &mut [Field]) -> bool {
-        let mut any = false;
-        for k in 0..below.len() {
-            let (above, finer) = below.split_at_mut(k);
-            let field = above.last_mut().map_or(&mut *self, |field| field);
-            let crowded = field.crowded();
-            if !crowded.is_empty() {
-                field.split(&mut finer[0], &crowded);
-                any = true;
-            }
-        }
-        any
-    }
-
-    /**
-     * `voxels` of this level are stepped as their eights from here, at
-     * `finer`, the level below: where a site has matter of one, the eight
-     * sites in it have it, each as that site does.
-     */
-    fn split(&mut self, finer: &mut Field, voxels: &FastSet<[i64; 3]>) {
-        let eight = |c: [i64; 3]| (0..8).map(move |i| plus(c.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1]));
-        for t in voxels.iter().flat_map(|&u| eight(u)) {
-            if let Some(voxel) = finer.rest.get_mut(&t) {
-                voxel.within = false;
-            }
-        }
-        let mut cells: Vec<[i64; 3]> = self.sites.keys().copied().collect();
-        cells.sort_unstable();
-        let mut gone = Vec::new();
-        for c in cells {
-            let s = self.seen(c).expect("a site");
-            if !around(floor(s.site.xi), 1).any(|u| voxels.contains(&u) && self.mine(s.site.own, mid(u))) {
-                continue;
-            }
-            let has = |o: &[i64; 3]| self.sites.get(o).is_some_and(|site| self.mine(s.site.own, mid(site.own)));
-            let about: Vec<([i64; 3], Seen)> = around(c, 1).filter(has).map(|o| (o, self.seen(o).expect("a site"))).collect();
-            for t in eight(c) {
-                // What is at its middle, as `flow` reads it: from the sites about it that have that matter, the nearer the more.
-                let at = scale(mid(t), 0.5);
-                let held = s.came(sub(at, mid(c)));
-                let (mut total, mut xi, mut q, mut v, mut w) = (0.0, [0.0; 3], [0.0; 4], [0.0; 3], [0.0; 3]);
-                for (o, seen) in &about {
-                    let rel = sub(at, mid(*o));
-                    let weight: f64 = rel.iter().map(|r| (1.0 - r.abs()).clamp(0.0, 1.0)).product();
-                    if weight == 0.0 || !near(seen.came(rel), held) {
-                        continue;
-                    }
-                    total += weight;
-                    xi = add(xi, scale(seen.came(rel), weight));
-                    v = add(v, scale(add(seen.site.v, scale(cross(seen.site.w, rel), self.unit)), weight));
-                    w = add(w, scale(seen.site.w, weight));
-                    let turned = aligned(seen.site.q, s.site.q);
-                    q = std::array::from_fn(|k| q[k] + weight * turned[k]);
-                }
-                let xi = scale(xi, 2.0 / total);
-                let parted = |o: &[i64; 3]| voxels.contains(&o.map(|x| x.div_euclid(2))) && finer.rest.get(o).is_some_and(|v| !v.still);
-                let nearest = around(floor(xi), 1).filter(parted).min_by(|a, b| len(sub(mid(*a), xi)).total_cmp(&len(sub(mid(*b), xi))));
-                let Some(own) = nearest else { continue };
-                let site = Site { own, xi, q: normal(q), v: scale(v, 1.0 / total), w: scale(w, 1.0 / total) };
-                if finer.seen(t).is_none() && finer.fill(&Seen { site, turn: matrix(site.q), still: false }) > 0.0 {
-                    finer.sites.insert(t, site);
-                }
-            }
-            if voxels.contains(&s.site.own) {
-                gone.push(c);
-            }
-        }
-        for c in gone {
-            self.sites.remove(&c);
-        }
-        // They are voxels of this level no more, and nothing here holds on to them.
-        let mut about = Vec::new();
-        for &u in voxels {
-            let Some(voxel) = self.rest.remove(&u) else { continue };
-            self.reach.remove(&u);
-            self.loose.insert(u);
-            for f in (0..VOXEL_FACES.len()).filter(|&f| voxel.holds >> f & 1 == 1) {
-                let t = plus(u, VOXEL_FACES[f].map(i64::from));
-                self.rest.get_mut(&t).expect("a voxel").holds &= !(1 << opposite(f));
-                about.push(t);
-            }
-            for (k, g) in askew().enumerate().filter(|(k, _)| voxel.joins >> k & 1 == 1) {
-                self.rest.get_mut(&plus(u, g)).expect("a voxel").joins &= !(1 << (ASKEW - 1 - k));
-                about.push(plus(u, g));
-            }
-        }
-        let near: FastSet<[i64; 3]> = about.iter().flat_map(|&t| around(t, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
-        self.reached(near.into_iter());
-    }
-
-    /** What this level brings to a step, its sites counted from `base`. */
-    fn gather(&mut self, base: usize) -> Part {
+        let (h, dt) = (self.unit, self.dt());
+        self.time += dt;
         let faces = self.settle();
         let shares = self.shares();
         let mut keys: Vec<[i64; 3]> = self.sites.keys().copied().collect();
         keys.sort_unstable();
-        let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, (base + i) as u32)).collect();
-        let h = self.unit;
-        let mut springs: Vec<Spring> = faces
+        let n = keys.len();
+        if n == 0 {
+            return;
+        }
+        let index: FastMap<[i64; 3], u32> = keys.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
+        let springs: Vec<Spring> = faces
             .iter()
             .map(|f| {
                 let (s, t) = (self.seen(f.at[0]).expect("a site"), self.seen(f.at[1]).expect("a site"));
@@ -1830,168 +959,34 @@ impl Field {
                 }
             })
             .collect();
-        let moving = self.placed(&index, |_| true);
-        // Between two voxels that hold on across an edge or a corner, a beam at the middle of it.
-        let which: FastMap<[i64; 3], usize> = moving.iter().enumerate().map(|(i, u)| (u.voxel, i)).collect();
-        let turned = |u: &Placed| self.sites[&keys[u.site as usize - base]].q;
-        let mut joints = Vec::new();
-        for (i, u) in moving.iter().enumerate() {
-            let joins = self.rest[&u.voxel].joins;
-            for (_, g) in askew().enumerate().take(ASKEW / 2).filter(|(k, _)| joins >> k & 1 == 1) {
-                let Some(&j) = which.get(&plus(u.voxel, g)) else { continue };
-                joints.push((i, j));
-                springs.push(link(self.material.e, h, h, u, &moving[j], [turned(u), turned(&moving[j])]));
+        let mut moving = self.placed(&index);
+        moving.retain(|u| u.holds != HOLDS_ALL);
+        let meets = self.meets(&moving, dt);
+        let site: Vec<Site> = keys.iter().map(|s| self.sites[s]).collect();
+        let mass: Vec<f64> = keys.iter().map(|s| self.material.rho * h.powi(3) * shares[s].max(1e-6)).collect();
+        let x: Vec<V3> = keys.iter().map(|s| scale(mid(*s), h)).collect();
+        // What beams join is one body.
+        let mut top: Vec<u32> = (0..n as u32).collect();
+        for s in springs.iter().filter(|s| !s.at.contains(&NONE)) {
+            let (a, b) = (found(&mut top, s.at[0]), found(&mut top, s.at[1]));
+            top[a as usize] = b;
+        }
+        let mut bodies: FastMap<u32, Vec<usize>> = FastMap::default();
+        for i in 0..n {
+            bodies.entry(found(&mut top, i as u32)).or_default().push(i);
+        }
+        // The most speed: momentum carries a body for less of the step the faster its fastest matter is.
+        let mut carry = vec![dt; n];
+        for members in bodies.values() {
+            let fastest = members.iter().map(|&i| len(site[i].v)).fold(0.0, f64::max);
+            for &i in members {
+                carry[i] = dt / (fastest / MOST_SPEED).hypot(1.0);
             }
         }
-        Part { base, keys, shares, faces, joints, springs, moving }
-    }
-
-    /**
-     * Whether a beam between two voxels that hold on to each other, `way`
-     * from one to the other as they are, in sites `h` m across, `long` m
-     * from end to end, is past its strength as the step ends: pulled
-     * along `way`, bent and slid across it.
-     */
-    #[allow(clippy::too_many_arguments)]
-    fn parted(&self, h: f64, long: f64, spring: &Spring, way: V3, v: &[V3], w: &[V3], carry: &[f64]) -> bool {
-        let (speed, spin) = rate(spring.at, spring.arm, v, w);
-        let carry = carry[spring.moves()];
-        let (gap, bend) = (add(spring.gap, scale(speed, carry)), add(spring.bend, scale(spin, carry)));
-        let (along, twist) = (dot(gap, way), dot(bend, way));
-        let (across, bent) = (len(sub(gap, scale(way, along))), len(sub(bend, scale(way, twist))));
-        let e = self.material.e;
-        self.past(e * along / long, e * bent * h / (2.0 * long), e / 2.0 * (1.5 * across + twist.abs() * h / 2f64.sqrt()) / long)
-    }
-
-    /** Whether a beam pulled, bent and slid so, Pa, is past what the material bears, as mechanics has it. */
-    fn past(&self, pull: f64, bent: f64, slid: f64) -> bool {
-        let m = self.material;
-        ((pull + bent) / m.tension).max((bent - pull) / m.compression).max(slid / m.shear) > 1.0
-    }
-
-    /**
-     * This level's beams that are past their strength as the step ends:
-     * those across faces, each with its two sites, and the voxels of
-     * those across edges and corners. Only a beam across a face at rest:
-     * a voxel's own matter, though several sites have it, never breaks.
-     */
-    #[allow(clippy::type_complexity)]
-    fn strained(&self, part: &Part, v: &[V3], w: &[V3], carry: &[f64]) -> (Vec<(Seen, Seen, usize, V3)>, Vec<([i64; 3], [i64; 3])>) {
-        let h = self.unit;
-        let mut faces = Vec::new();
-        for (f, spring) in part.faces.iter().zip(&part.springs) {
-            let (s, t) = (self.seen(f.at[0]).expect("a site"), self.seen(f.at[1]).expect("a site"));
-            if s.site.own == t.site.own {
-                continue;
-            }
-            let (speed, spin) = rate(spring.at, spring.arm, v, w);
-            let carry = carry[spring.moves()];
-            let (gap, bend) = (add(spring.gap, scale(speed, carry)), add(spring.bend, scale(spin, carry)));
-            let (b, c) = ((f.axis + 1) % 3, (f.axis + 2) % 3);
-            let reach = |k: usize| (3.0 * f.second[k][k] / f.share).sqrt();
-            let e = self.material.e;
-            let pull = e * gap[f.axis] / h;
-            let bent = e * (bend[b].abs() * reach(b) + bend[c].abs() * reach(c));
-            let slid = e / 2.0 * (1.5 * gap[b].hypot(gap[c]) / h + bend[f.axis].abs() * reach(b).hypot(reach(c)));
-            if self.past(pull, bent, slid) {
-                faces.push((s, t, f.axis, f.arm));
-            }
-        }
-        let mut joints = Vec::new();
-        for (&(i, j), spring) in part.joints.iter().zip(&part.springs[part.faces.len()..]) {
-            let way = sub(part.moving[j].middle, part.moving[i].middle);
-            if self.parted(h, h, spring, scale(way, 1.0 / len(way)), v, w, carry) {
-                joints.push((part.moving[i].voxel, part.moving[j].voxel));
-            }
-        }
-        (faces, joints)
-    }
-
-    /**
-     * The step, of this level and those `below` it, taken apart from it:
-     * all their sites are balanced together, at the pace of the finest
-     * that has any. Whether anything woke, or is stepped finer from here.
-     */
-    fn stepped(&mut self, below: &mut [Field]) -> bool {
-        let mut parts = vec![self.gather(0)];
-        for field in below.iter_mut() {
-            let base = parts.last().map(|part| part.base + part.keys.len()).expect("a level");
-            parts.push(field.gather(base));
-        }
-        let n = parts.iter().map(|part| part.keys.len()).sum::<usize>();
-        if n == 0 {
-            return false;
-        }
-        let (dt, least) = (self.dt_of(below), below.last().map_or(self.unit, |finest| finest.unit));
-        // All the levels' sites as one list: each as it is, its matter, its middle, how far across it is, and its corner in the finest level's sites.
-        let (mut site, mut mass, mut x, mut size, mut cells) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-        let (v, w, carry, bodies, tied) = {
-            let levels: Vec<&Field> = std::iter::once(&*self).chain(below.iter()).collect();
-            for (field, part) in levels.iter().zip(&parts) {
-                let (h, wide) = (field.unit, (field.unit / least).round() as i64);
-                for s in &part.keys {
-                    site.push(field.sites[s]);
-                    mass.push(field.material.rho * h.powi(3) * part.shares[s].max(1e-6));
-                    x.push(scale(mid(*s), h));
-                    size.push(h);
-                    cells.push(s.map(|c| c * wide));
-                }
-            }
-            let tied = self.tied(&levels, &parts, &site);
-            let springs: Vec<Spring> = parts.iter().flat_map(|part| &part.springs).chain(tied.iter().map(|tie| &tie.1)).copied().collect();
-            let meets = Field::met(&levels, &parts, dt);
-            // What beams join is one body.
-            let mut top: Vec<u32> = (0..n as u32).collect();
-            for s in springs.iter().filter(|s| !s.at.contains(&NONE)) {
-                let (a, b) = (found(&mut top, s.at[0]), found(&mut top, s.at[1]));
-                top[a as usize] = b;
-            }
-            let mut bodies: FastMap<u32, Vec<usize>> = FastMap::default();
-            for i in 0..n {
-                bodies.entry(found(&mut top, i as u32)).or_default().push(i);
-            }
-            // The most speed: momentum carries a body for less of the step the faster its fastest matter is.
-            let mut carry = vec![dt; n];
-            for members in bodies.values() {
-                let fastest = members.iter().map(|&i| len(site[i].v)).fold(0.0, f64::max);
-                for &i in members {
-                    carry[i] = dt / (fastest / MOST_SPEED).hypot(1.0);
-                }
-            }
-            let (v, w, rounds) = self.balance(&cells, &x, &mass, &size, &site, &springs, &meets, &carry, dt, least);
-            (v, w, carry, bodies, (rounds, tied))
-        };
-        self.rounds = tied.0;
-        // What is past its strength breaks, at the finest level; above it, its voxels are stepped as their eights from here.
-        let mut strained: Vec<FastSet<[i64; 3]>> = Vec::new();
-        let levels = below.len();
-        for (k, part) in parts.iter().enumerate() {
-            let field = if k == 0 { &mut *self } else { &mut below[k - 1] };
-            let (faces, joints) = field.strained(part, &v, &w, &carry);
-            if k < levels {
-                let own = faces.iter().flat_map(|(s, t, ..)| [s.site.own, t.site.own]);
-                strained.push(own.chain(joints.iter().flat_map(|&(u, t)| [u, t])).collect());
-                continue;
-            }
-            for (u, t) in joints {
-                field.part(u, t);
-                field.broke += 1;
-            }
-            for (s, t, axis, arm) in faces {
-                field.crack(&s, &t, axis, arm);
-            }
-        }
-        let mut broken = Vec::new();
-        for (tie, spring, way, long) in &tied.1 {
-            if self.parted(least, *long, spring, *way, &v, &w, &carry) {
-                let (a, b) = self.ties[*tie];
-                below.last_mut().expect("levels").part(a, b);
-                self.broke += 1;
-                broken.push(*tie);
-            }
-        }
-        for tie in broken.into_iter().rev() {
-            self.ties.remove(tie);
+        let (v, w, rounds) = self.balance(&keys, &x, &mass, &site, &springs, &meets, &carry);
+        self.rounds = rounds;
+        for (s, t, axis, arm) in self.strained(&faces, &springs, &v, &w, &carry) {
+            self.crack(&s, &t, axis, arm);
         }
         // A body is carried as one, turned exactly; only what bends it moves along a line.
         let mut moved: Vec<(V3, Site)> = site.iter().map(|s| ([0.0; 3], *s)).collect();
@@ -2002,7 +997,7 @@ impl Field {
             let (middle, speed) = (mean(&x), mean(&v));
             let (mut inertia, mut momentum) = ([[0.0; 3]; 3], [0.0; 3]);
             for &i in members {
-                let (r, own) = (sub(x[i], middle), mass[i] * size[i] * size[i] / 6.0);
+                let (r, own) = (sub(x[i], middle), mass[i] * h * h / 6.0);
                 momentum = add(momentum, add(scale(cross(r, v[i]), mass[i]), scale(w[i], own)));
                 for a in 0..3 {
                     for b in 0..3 {
@@ -2023,43 +1018,44 @@ impl Field {
                     w: w[i],
                     ..site[i]
                 };
-                moved[i] = (scale(at, 1.0 / size[i]), now);
+                moved[i] = (scale(at, 1.0 / h), now);
             }
         }
-        // What is asleep by a voxel that has left its site may have rested on it: it wakes. It is of the finest level.
-        let mut left = Vec::new();
-        for (k, part) in parts.iter().enumerate() {
-            let field = if k == 0 { &mut *self } else { &mut below[k - 1] };
-            field.flow(&part.keys, &part.shares, &moved[part.base..part.base + part.keys.len()]);
-            let mut eight: Vec<[i64; 3]> =
-                part.moving.iter().filter(|u| sub(u.middle, mid(u.voxel)).iter().any(|d| d.abs() > 0.5)).map(|u| u.voxel).collect();
-            for finer in &below[k..] {
-                let within = |u: &[i64; 3]| (0..8).map(|i| plus(u.map(|x| 2 * x), [i & 1, i >> 1 & 1, i >> 2 & 1])).collect::<Vec<_>>();
-                eight = eight.iter().flat_map(within).filter(|t| finer.rest.contains_key(t)).collect();
-            }
-            left.extend(eight);
-        }
-        let finest = below.last_mut().map_or(&mut *self, |finest| finest);
-        let awake = finest.sites.len();
-        for u in left {
-            for face in VOXEL_FACES {
-                finest.rouse(plus(u, face.map(i64::from)));
-            }
-        }
-        let woke = finest.sites.len() != awake;
-        let mut split = false;
-        for (k, strained) in strained.iter().enumerate().filter(|(_, strained)| !strained.is_empty()) {
-            let (above, finer) = below.split_at_mut(k);
-            above.last_mut().map_or(&mut *self, |field| field).split(&mut finer[0], strained);
-            split = true;
-        }
-        woke || split
+        self.flow(&keys, &shares, &moved);
     }
 
-    /** Seconds a step of this level and those `below` it is. */
-    fn dt_of(&self, below: &[Field]) -> f64 {
-        let stepping = std::iter::once(self).chain(below.iter()).filter(|field| !field.sites.is_empty());
-        stepping.map(|field| field.unit).fold(self.unit, f64::min) / MOST_SPEED
+    /** Whether a beam pulled, bent and slid so, Pa, is past what the material bears. */
+    fn past(&self, pull: f64, bent: f64, slid: f64) -> bool {
+        let m = self.material;
+        ((pull + bent) / m.tension).max((bent - pull) / m.compression).max(slid / m.shear) > 1.0
+    }
+
+    /**
+     * The beams that are past their strength as the step ends, each with
+     * its two sites. Only a beam across a face at rest: a voxel's own
+     * matter, though several sites have it, never breaks.
+     */
+    fn strained(&self, faces: &[Face], springs: &[Spring], v: &[V3], w: &[V3], carry: &[f64]) -> Vec<(Seen, Seen, usize, V3)> {
+        let (h, e) = (self.unit, self.material.e);
+        let mut strained = Vec::new();
+        for (f, spring) in faces.iter().zip(springs) {
+            let (s, t) = (self.seen(f.at[0]).expect("a site"), self.seen(f.at[1]).expect("a site"));
+            if s.site.own == t.site.own {
+                continue;
+            }
+            let (speed, spin) = rate(spring.at, spring.arm, v, w);
+            let carry = carry[spring.moves()];
+            let (gap, bend) = (add(spring.gap, scale(speed, carry)), add(spring.bend, scale(spin, carry)));
+            let (b, c) = ((f.axis + 1) % 3, (f.axis + 2) % 3);
+            let reach = |k: usize| (3.0 * f.second[k][k] / f.share).sqrt();
+            let pull = e * gap[f.axis] / h;
+            let bent = e * (bend[b].abs() * reach(b) + bend[c].abs() * reach(c));
+            let slid = e / 2.0 * (1.5 * gap[b].hypot(gap[c]) / h + bend[f.axis].abs() * reach(b).hypot(reach(c)));
+            if self.past(pull, bent, slid) {
+                strained.push((s, t, f.axis, f.arm));
+            }
+        }
+        strained
     }
 
     /**
@@ -2075,6 +1071,8 @@ impl Field {
      * group's move is found in tries, each no farther than leaves it
      * less unbalanced: a round never takes matter past where it
      * balances, and one that ends early leaves it short of there.
+     * `cells`: the sites, each with where it is, m, its matter, kg, and
+     * how it is; `carry`: for how long of the step each is carried, s.
      */
     #[allow(clippy::too_many_arguments)]
     fn balance(
@@ -2082,22 +1080,18 @@ impl Field {
         cells: &[[i64; 3]],
         x: &[V3],
         mass: &[f64],
-        size: &[f64],
         site: &[Site],
         springs: &[Spring],
         meets: &[Meet],
         carry: &[f64],
-        dt: f64,
-        least: f64,
     ) -> (Vec<V3>, Vec<V3>, usize) {
-        let n = cells.len();
+        let (n, h, dt) = (cells.len(), self.unit, self.dt());
         let held = |s: &Spring| (dt + DAMPING) * carry[s.moves()] / dt;
-        // The speed that, held a step, strains a beam of the least site TOLERANCE of the least it bears.
-        let (m, widest) = (self.material, size.iter().copied().fold(0.0, f64::max));
-        let narrowest = size.iter().copied().fold(widest, f64::min);
-        let enough = TOLERANCE * m.tension.min(m.compression).min(m.shear) / m.e * narrowest / (dt + DAMPING);
-        // A contact is as stiff as half a site of the material, of the finest level, where it is found.
-        let stiff = self.material.e * least / 2.0;
+        // The speed that, held a step, strains a beam TOLERANCE of the least it bears.
+        let m = self.material;
+        let enough = TOLERANCE * m.tension.min(m.compression).min(m.shear) / m.e * h / (dt + DAMPING);
+        // A contact is as stiff as half a site of the material.
+        let stiff = self.material.e * h / 2.0;
         let mut of = vec![Vec::<(u32, usize)>::new(); n];
         let mut met = of.clone();
         for end in 0..2 {
@@ -2164,7 +1158,7 @@ impl Field {
                         std::array::from_fn(|r| std::array::from_fn(|c| one(k[1])[r][c] + (k[0] - k[1]) * n[r] * n[c]))
                     };
                     for &i in members {
-                        let (arm, own) = (sub(x[i], middle), mass[i] * size[i] * size[i] / 6.0);
+                        let (arm, own) = (sub(x[i], middle), mass[i] * h * h / 6.0);
                         let mut force = add(scale(sub(site[i].v, v[i]), mass[i] / dt), scale(self.gravity, mass[i]));
                         let mut moment = scale(sub(site[i].w, w[i]), own / dt);
                         holds(&mut a, arm, &one(mass[i] / dt), &one(own / dt));
@@ -2241,7 +1235,7 @@ impl Field {
                         v[i] = add(v[i], add(dv, cross(dw, sub(x[i], middle))));
                         w[i] = add(w[i], dw);
                     }
-                    most = most.max(len(dv)).max(len(dw) * widest);
+                    most = most.max(len(dv)).max(len(dw) * h);
                 }
             }
             if most < enough {
