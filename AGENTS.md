@@ -44,6 +44,7 @@ web/                         # The frontend in a browser
 Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a default one
 .cargo/config.toml           # Builds for x86-64-v3, and WebAssembly with threads (see there)
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
+scripts/flow/                # An experiment in Python: matter that flows through the sites (docs/todo.md, "Ideas")
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
 ├── lib.rs                   # Faces, levels, Grid, tiles; the most speed there is
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over

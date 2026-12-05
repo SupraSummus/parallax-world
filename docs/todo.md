@@ -928,17 +928,53 @@ Numbers are for the forest at 1280×800, as measured when written.
   Then every spring would sit on a face, and what falls asleep could keep
   each spring's strain instead of where its matter lies (`still`):
   asleep at its site's middle, it would bear as it did, and wake as it slept.
-- Matter that flows through the sites, no cell with a place of its own:
-  each site keeping where its matter came from, its place at rest.
+- Matter that flows through the sites, no cell with a place of its own.
+  A site keeps where the matter at its middle came from, its place at rest,
+  how that matter is turned, and which voxel at rest it is matter of;
+  how much matter it has, and how much of each face holds on,
+  are read from those and the world at rest: its matter, and the faces that hold.
   That is what sway keeps ([sway.md](sway.md)), far from rest as near it,
   so what turns would turn, not shear, and nothing would hop.
   What has turned as a whole is a turned map,
-  which interpolating carries with no error, so its shape is kept.
-  One rule across each face, for holding on, breaking and touching:
-  a site is not filled more than once, so a face would stand on a face.
-  Tried in Python, with explicit steps, on a material far softer than wood
-  ([#398](https://github.com/SupraSummus/parallax-world/pull/398)),
-  and not kept: what landed shattered, and some of what broke was lost.
+  which each site carries with no error, as rigid about itself:
+  its shape is read anew from the world at rest, so nothing blurs.
+  One rule where pieces meet, read at rest, where matter lies along the lattice:
+  a corner of one's voxels may not lie in the other's, so a face stands on a face.
+  What breaks is a face at rest, which holds no more; a voxel never,
+  though several sites have its matter.
+  A site's matter is what holds on to its voxel directly, near it,
+  so either side of a crack is other matter, and the one rule keeps them apart.
+  Tried in Python, in 2D (`scripts/flow/`), at wood's stiffness, by implicit steps.
+  Posts one, two and four cells thick topple off a stump, or are dropped askew,
+  land whole and lie still, their matter kept to a part in a hundred (`flow.py`).
+  Of matter a hundredth as strong, a post that falls across a second stump
+  breaks in two there, and a beam too weak to bear itself breaks off its wall;
+  the pieces lie still, as voxels dropped one by one do, their matter kept as well.
+  Pushed over, not left to fall, a post four thick lost three parts in a hundred, in crumbs.
+  A beam out of a wall sags alike however it is turned against the lattice
+  (`turned.py`), given two things:
+  a site has the share of matter that lies in it, not all or none,
+  or a beam one thick falls apart at any turn;
+  and a beam across a face is as stiff against sliding as along, so `NU` goes.
+  Breaking wanted two more.
+  A corner on the other's lattice, as either side of a crack is,
+  is asked which voxel it is in just inside its own:
+  at the lattice itself it was found a voxel deep, and one crack burst the post.
+  And a contact never pulls, at no time while a step is found:
+  a step that ended with one pulling made energy, and rubble flew.
+  Without a turn of its own a site reads how it is turned from its neighbours,
+  which matter one thick has none of: so it was loose as soon as it moved
+  when this was first tried, with explicit steps
+  ([#398](https://github.com/SupraSummus/parallax-world/pull/398)).
+  Not local in it yet: a step is solved over all sites at once,
+  and what is joined is carried as one body, as `mechanics/`'s groups are.
+  It need not be (`rounds.py`):
+  the beams' balance found in rounds over the quadtree's groups,
+  each moved as one rigid body, as `mechanics/` finds its own,
+  is found in a round where a post topples,
+  and as slowly as there where a beam bends.
+  Not tried: loose matter, sleep, levels, 3D,
+  where an edge may cross an edge and no corner lie in either.
 - Worlds that move: a world at each time, as it is one at each place and level,
   nothing simulated and no state kept.
   A layer would read where what moves has got to, a step its level's site,
