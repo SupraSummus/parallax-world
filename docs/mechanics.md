@@ -7,7 +7,7 @@ and none of it has a place of its own.
 A tree standing, cut and toppling, and lying where it lands are one model.
 It is generic: it knows voxels, which of them stand still,
 across which faces each holds on, and nothing of trees, nor of bodies.
-Only what is free is computed, and only while it moves.
+Only what a cut loosens is computed, and what that meets, and only while it moves.
 Where a world does not suit it, the world changes ("What it asks of worlds").
 
 ## The model
@@ -125,13 +125,15 @@ Edits keep the bits of the sites they change (`worldgen/src/edits.rs`).
 
 ## In the engine
 
-What wakes is what is free:
-joined, across faces that hold, to fewer than `BUDGET` sites,
-and so not to the world (`View::free`).
-A cut (C) wakes what it frees;
-and what moves wakes what is free near it, to be moved by what meets it.
-What still holds on to the world stands, however little holds it:
-strength is asked only of what is awake.
+A cut (C) wakes what it loosens (`View::loosened`):
+what bears within `WIDE` of it,
+and what would be free without that:
+joined, across faces that hold, to fewer than `BUDGET` sites.
+It wakes held by what it still holds on to, which stands still,
+and flow's beams there bear it or break:
+a tree cut all but a hinge stands on it, or breaks it and falls.
+What moves wakes what is free near it (`View::free`), to be moved by what meets it;
+its strength is not asked.
 Each site woken is at rest where it is.
 Of the world that stands still the field is told block by block,
 as what moves comes near, and only of what has a face to meet.
@@ -186,7 +188,8 @@ as heavy as if full, meeting as a whole cube,
 holding on as its whole face does.
 So what does not fill its cubes lies as far over what it lies on as they are empty,
 a site at most a level up:
-a kerf that ends within a cube stays open under what stands on it.
+a kerf that ends within a cube stays open under what stands on it,
+and a hinge thinner than a cube bears as all of the cube's face.
 And a thin branch is as heavy and as strong as a thick one.
 Two things woken in one cube move as one;
 what stands still in a cube that moves is not met,
@@ -221,6 +224,13 @@ Drawing anew wore what spun, and took apart what is one voxel thick;
 what was asleep, hit, stayed asleep;
 and what was stepped coarsely had to be stepped finer
 wherever it met, bent past its strength, or was cut.
+
+A coarser cube weighing as much as its sites woken fill of it,
+and holding on across each face as much as they do, all of that in one place:
+a thin branch as heavy and as strong as it is, not as its cube.
+But what hangs on little is loaded slowly ([todo.md](todo.md), "Mechanics"):
+softer branches kept a fallen tree moving till `LONGEST`,
+and a post a metre square left on a site of it still stood.
 
 Cells with a place of their own, rigid cubes that hop from site to site,
 gathered into rigid pieces by the octree's groups, on threads

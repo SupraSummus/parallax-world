@@ -170,13 +170,14 @@ fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
 
 /**
  * A tree of the forest, notched 0.75 m over its foot on the side it
- * leans to, then cut through under the notch, falls towards it and lies
- * on the ground, whole, its leaves with it, at every level: none left
- * where it stood. Cut flat through, its weight over its stump, it would
- * stand on it, as a tree does.
+ * leans to, stands on what is left; cut under the notch then, all but
+ * the site of its trunk the most towards the notch, it breaks that,
+ * falls towards the notch and lies on the ground, whole, its leaves with
+ * it, at every level: none left where it stood. Cut flat through, its
+ * weight over its stump, it would stand on it, as a tree does.
  */
 #[test]
-fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
+fn a_tree_of_the_forest_notched_and_cut_but_for_a_hinge_breaks_it_and_falls_towards_the_notch() {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
     let mut voxels = View::new(&world, &world.edits.sites());
     // The nearest trunk to the spawn: bearing 3 m high and more, with none half a metre to its side.
@@ -208,8 +209,10 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     let notch: Vec<[i64; 3]> = (y + 1..=y + 4).flat_map(|y| trunk(y, &mut voxels)).filter(|s| lean(s) > -across / 6.0).collect();
     let (changed, found) = cut(&world, notch, f64::INFINITY);
     assert!(changed.is_empty(), "notched, it stands: {found}");
-    // Cut through under it, two sites high, as a stroke cuts at least.
-    let (changed, found) = cut(&world, low.iter().flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]).collect(), f64::INFINITY);
+    // Cut under it, two sites high, as a stroke cuts at least: all but the site the most towards the notch.
+    let hinge = *low.iter().max_by(|a, b| lean(a).total_cmp(&lean(b))).expect("a trunk");
+    let back = low.iter().filter(|&&s| s != hinge).flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]);
+    let (changed, found) = cut(&world, back.collect(), f64::INFINITY);
     // What bore and is gone, and what bears where nothing was: the tree as it stood, and as it lies.
     let (mut left, mut came) = (Vec::new(), Vec::new());
     for (&s, h) in &changed {
