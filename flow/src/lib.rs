@@ -11,8 +11,9 @@
 //! each site reading what is now at its middle (`flow`).
 //!
 //! A host tells it of the world's matter, what is to move and what
-//! stands still near it (`tell`), and of what is cut out (`cut`); it
-//! shows each site the voxel at its middle (`shown`). The world at rest
+//! stands still near it (`tell`), and of what is cut out or lets go
+//! (`cut`, `part`); it says where the matter at a site's middle came
+//! from (`shown`), a site of its own or of a finer level. The world at rest
 //! is the world as it was when its matter began to move: a host keeps a
 //! field no longer than that matter moves.
 
@@ -52,10 +53,12 @@ const DAMPING: f64 = 0.3;
 /**
  * A step goes over the levels till no group's speed changes by what
  * would strain a beam TOLERANCE of what it bears, lest one break by what
- * the rounds left unsettled; MOST times at most.
+ * the rounds left unsettled; MOST times at most, so a step that is hard
+ * to balance, as when a thing lands, takes little longer than another:
+ * what it leaves unsettled moves short of where it balances.
  */
 const TOLERANCE: f64 = 0.05;
-const MOST: usize = 256;
+const MOST: usize = 32;
 /** How often a group's move is found again, from where the last one left the contacts it closes or opens. */
 const TRIES: usize = 8;
 const FRICTION: f64 = 0.6;
@@ -161,6 +164,12 @@ fn cube() -> impl Iterator<Item = V3> {
 fn bit(d: [i64; 3]) -> u32 {
     let wide = 2 * NEAR + 1;
     ((d[0] + NEAR) + wide * ((d[1] + NEAR) + wide * (d[2] + NEAR))) as u32
+}
+
+/** Whether the voxel `v` is of `reach`, a voxel's at `own`. */
+fn has(reach: u128, own: [i64; 3], v: [i64; 3]) -> bool {
+    let d = [v[0] - own[0], v[1] - own[1], v[2] - own[2]];
+    d.iter().all(|x| x.abs() <= NEAR) && reach >> bit(d) & 1 == 1
 }
 
 /**
@@ -346,8 +355,8 @@ pub struct Field {
     gravity: V3,
     pub rest: Rest,
     pub sites: FastMap<[i64; 3], Site>,
-    /** Of each voxel at rest, which of those within NEAR of it it holds on to directly (`bit`). */
-    reach: FastMap<[i64; 3], u128>,
+    /** Of each voxel at rest, which of those within NEAR of it it holds on to directly (`bit`); and which of those may move. */
+    reach: FastMap<[i64; 3], [u128; 2]>,
     /** Rounds worked in the last step; faces at rest that have broken; seconds stepped. */
     pub rounds: usize,
     pub broke: usize,
@@ -396,15 +405,15 @@ impl Field {
                     reach |= 1 << bit(d);
                 }
             }
-            self.reach.insert(own, reach);
+            let moves = |d: &[i64; 3]| reach >> bit(*d) & 1 == 1 && !self.rest[&plus(own, *d)].still;
+            let moving = order.iter().chain([&[0; 3]]).filter(|d| moves(d)).fold(0, |m, d| m | 1 << bit(*d));
+            self.reach.insert(own, [reach, moving]);
         }
     }
 
     /** Whether the matter at rest at `p` is `own`'s: holding on to it directly, near it. */
     fn mine(&self, own: [i64; 3], p: V3) -> bool {
-        let v = floor(p);
-        let d = [v[0] - own[0], v[1] - own[1], v[2] - own[2]];
-        d.iter().all(|x| x.abs() <= NEAR) && self.reach.get(&own).is_some_and(|r| r >> bit(d) & 1 == 1)
+        self.reach.get(&own).is_some_and(|r| has(r[0], own, floor(p)))
     }
 
     /** Whether what is at rest at `p` may move. */
@@ -442,9 +451,19 @@ impl Field {
         among
     }
 
-    /** How full of its own matter a site is. */
-    fn fill(&self, s: &Seen) -> f64 {
-        cube().filter(|&x| self.mine(s.site.own, s.came(x))).count() as f64 / SAMPLES.pow(3) as f64
+    /**
+     * How full a site is of the matter of `own` that moves, its middle
+     * come from `xi` and its matter turned by `turn`: sample by sample
+     * only where that is some of what is there.
+     */
+    fn fill(&self, own: [i64; 3], xi: V3, turn: &M3) -> f64 {
+        let Some(&[_, moving]) = self.reach.get(&own) else { return 0.0 };
+        let its = self.among(xi, turn, |v| f64::from(u8::from(has(moving, own, v))));
+        match (its.some, its.every) {
+            (false, _) => 0.0,
+            (_, true) => 1.0,
+            _ => cube().filter(|x| its.at(add(xi, times_t(turn, *x))) > 0.0).count() as f64 / SAMPLES.pow(3) as f64,
+        }
     }
 
     /** Whether the site at `t` holds the matter the site at `s` does: it holds on to it at rest, and says `s`'s middle came from where `s` says. */
@@ -514,14 +533,13 @@ impl Field {
     /**
      * The beams, once no site is one too many: a site whose matter
      * reaches no face it is joined across is no site of its own, if a
-     * neighbour has that matter and is joined, or fuller of it: that one
-     * has its share.
+     * neighbour has that matter and is joined, or fuller of it.
      */
     fn settle(&mut self) -> Vec<Face> {
         loop {
             let faces = self.faces();
             let joined: FastSet<[i64; 3]> = faces.iter().flat_map(|f| f.at).collect();
-            let full = |s: [i64; 3]| (self.seen(s).map_or(0.0, |x| self.fill(&x)), s);
+            let full = |s: [i64; 3]| (self.seen(s).map_or(0.0, |x| self.fill(x.site.own, x.site.xi, &x.turn)), s);
             let lone = self.sites.keys().filter(|s| !joined.contains(*s));
             let drop: Vec<[i64; 3]> = lone
                 .filter(|&&s| around(s, 1).any(|t| t != s && self.same(s, t) && (joined.contains(&t) || full(t) > full(s))))
@@ -536,48 +554,9 @@ impl Field {
         }
     }
 
-    /**
-     * How much matter each site that moves has, in voxels: of each sample
-     * of space about it that is its matter, it has those no nearer site
-     * of that matter has.
-     */
+    /** How much matter each site that moves has, in voxels: how full it is of its own. */
     fn shares(&self) -> FastMap<[i64; 3], f64> {
-        let mut cells: Vec<[i64; 3]> = self.sites.keys().flat_map(|&s| around(s, 1)).collect();
-        cells.sort_unstable();
-        cells.dedup();
-        let part = 1.0 / SAMPLES.pow(3) as f64;
-        let mut mass: FastMap<[i64; 3], f64> = self.sites.keys().map(|&s| (s, 0.0)).collect();
-        let mut claims: Vec<(usize, V3, f64, f64)> = Vec::new();
-        for c in cells {
-            // The sites about it any of whose matter is in it, and how much of each voxel there is that.
-            let has = |(t, seen): ([i64; 3], Seen)| {
-                let matter = |v: [i64; 3]| f64::from(u8::from(self.mine(seen.site.own, mid(v))));
-                let among = self.among(seen.came(sub(mid(c), mid(t))), &seen.turn, matter);
-                among.some.then_some((t, seen, among))
-            };
-            let about: Vec<([i64; 3], Seen, Among)> = around(c, 1).filter_map(|t| self.seen(t).map(|x| (t, x))).filter_map(has).collect();
-            for x in cube() {
-                claims.clear();
-                for (k, (t, seen, among)) in about.iter().enumerate() {
-                    let rel = add(sub(mid(c), mid(*t)), x);
-                    let p = seen.came(rel);
-                    let matter = among.at(p);
-                    if matter > 0.0 {
-                        claims.push((k, p, dot(rel, rel) + 1e-9 * k as f64, matter));
-                    }
-                }
-                for &(k, p, far, matter) in &claims {
-                    // A nearer site's, if it is the same matter: from the same place at rest, and holding on to it.
-                    let nearer = |&(_, p2, far2, _): &(usize, V3, f64, f64)| {
-                        far2 < far && near(p, p2) && (floor(p) == floor(p2) || self.mine(floor(p), p2))
-                    };
-                    if !about[k].1.still && !claims.iter().any(nearer) {
-                        *mass.get_mut(&about[k].0).expect("a site") += part * matter;
-                    }
-                }
-            }
-        }
-        mass
+        self.sites.iter().map(|(&s, site)| (s, self.fill(site.own, site.xi, &matrix(site.q)))).collect()
     }
 
     /**
@@ -770,17 +749,12 @@ impl Field {
                 (below[way], below[b], below[c]) = (plane - 1, u, v);
                 let up = 2 * way + 1;
                 if self.rest.get(&below).is_some_and(|x| x.holds >> up & 1 == 1) {
-                    let mut above = below;
-                    above[way] += 1;
-                    self.rest.get_mut(&below).expect("a voxel").holds &= !(1 << up);
-                    self.rest.get_mut(&above).expect("a voxel").holds &= !(1 << (up - 1));
-                    self.broke += 1;
-                    let_go.push(below);
+                    let_go.push((below, up));
                 }
             }
         }
-        let about: Vec<[i64; 3]> = let_go.iter().flat_map(|&v| around(v, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
-        self.reached(about.into_iter());
+        self.broke += let_go.len();
+        self.part(&let_go);
     }
 
     /** How fast the fastest of its matter moves, m/s: a site's middle, and its corners about it. */
@@ -821,37 +795,50 @@ impl Field {
     }
 
     /**
-     * What is where, for a host to show: of each site whose middle is in
-     * matter that moves, the voxel at rest it is matter of, how that is
-     * turned, and the faces across which it holds on to what the next
-     * site shows, or to what stands still there. As the nearest site
-     * that has such matter there says.
+     * What is where, for a host to show, at a level `parts` of whose
+     * sites lie along one here: of each such site whose middle is in
+     * matter that moves, where that came from at rest, in those sites,
+     * and how it is turned. As the site it is in says, if it has such
+     * matter there, or else the nearest that has.
      */
-    pub fn shown(&self) -> Vec<([i64; 3], [i64; 3], M3, Holds)> {
+    pub fn shown(&self, parts: i64) -> Vec<([i64; 3], V3, M3)> {
         let mut cells: Vec<[i64; 3]> =
             self.sites.keys().flat_map(|&s| around(s, 1)).filter(|c| !self.rest.get(c).is_some_and(|v| v.still)).collect();
         cells.sort_unstable();
         cells.dedup();
-        let mut at: FastMap<[i64; 3], ([i64; 3], M3)> = FastMap::default();
-        for &c in &cells {
-            let says = around(c, 1).filter(|t| self.sites.contains_key(t)).filter_map(|t| {
-                let (seen, rel) = (self.seen(t).expect("a site"), sub(mid(c), mid(t)));
-                let xi = seen.came(rel);
-                (self.mine(seen.site.own, xi) && self.moves(xi)).then_some((dot(rel, rel), floor(xi), seen.turn))
-            });
-            at.extend(says.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, voxel, turn)| (c, (voxel, turn))));
+        let mut shown = Vec::new();
+        for c in cells {
+            // The sites about it, its own first, each with which voxels at rest are its matter that moves.
+            let moving = |t: [i64; 3]| self.seen(t).filter(|x| !x.still).map(|x| (mid(t), x, self.reach[&x.site.own][1]));
+            let about: Vec<(V3, Seen, u128)> = moving(c).into_iter().chain(around(c, 1).filter(|&t| t != c).filter_map(moving)).collect();
+            for part in around([0; 3], parts).filter(|part| part.iter().all(|&i| (0..parts).contains(&i))) {
+                let p = add(real(c), part.map(|i| (i as f64 + 0.5) / parts as f64));
+                let says = |(at, seen, moving): &(V3, Seen, u128)| {
+                    let rel = sub(p, *at);
+                    let xi = seen.came(rel);
+                    has(*moving, seen.site.own, floor(xi)).then_some((dot(rel, rel), xi, seen.turn))
+                };
+                let own = about.first().filter(|x| x.0 == mid(c)).and_then(says);
+                let said = own.or_else(|| about.iter().filter_map(says).min_by(|a, b| a.0.total_cmp(&b.0)));
+                shown.extend(said.map(|(_, xi, turn)| (plus(c.map(|x| x * parts), part), scale(xi, parts as f64), turn)));
+            }
         }
-        let holds = |c: [i64; 3], voxel: [i64; 3]| -> Holds {
-            let held = |f: &usize| {
-                let next = plus(c, VOXEL_FACES[*f].map(i64::from));
-                match at.get(&next) {
-                    Some(&(other, _)) => self.mine(voxel, mid(other)),
-                    None => self.rest.get(&next).is_some_and(|v| v.still) && self.mine(voxel, mid(next)),
+        shown
+    }
+
+    /** The voxels of `faces` hold on no more across them, nor what is across each, back. */
+    pub fn part(&mut self, faces: &[([i64; 3], usize)]) {
+        let mut about = Vec::new();
+        for &(u, f) in faces {
+            for (v, f) in [(u, f), (plus(u, VOXEL_FACES[f].map(i64::from)), opposite(f))] {
+                if let Some(voxel) = self.rest.get_mut(&v) {
+                    voxel.holds &= !(1 << f);
+                    about.push(v);
                 }
-            };
-            (0..VOXEL_FACES.len()).filter(held).map(|f| 1 << f).sum()
-        };
-        cells.iter().filter_map(|c| at.get(c).map(|&(voxel, turn)| (*c, voxel, turn, holds(*c, voxel)))).collect()
+            }
+        }
+        let near: FastSet<[i64; 3]> = about.iter().flat_map(|&t| around(t, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
+        self.reached(near.into_iter());
     }
 
     /**
@@ -859,24 +846,13 @@ impl Field {
      * what held on to them holds on to nothing there.
      */
     pub fn cut(&mut self, voxels: &[[i64; 3]]) {
-        let gone: FastSet<[i64; 3]> = voxels.iter().copied().collect();
-        self.sites.retain(|_, site| !gone.contains(&site.own));
-        let mut about = Vec::new();
-        for &u in voxels {
-            if self.rest.remove(&u).is_none() {
-                continue;
-            }
-            self.reach.remove(&u);
-            for f in 0..VOXEL_FACES.len() {
-                let t = plus(u, VOXEL_FACES[f].map(i64::from));
-                if let Some(other) = self.rest.get_mut(&t) {
-                    other.holds &= !(1 << opposite(f));
-                    about.push(t);
-                }
-            }
+        let faces: Vec<([i64; 3], usize)> = voxels.iter().flat_map(|&u| (0..VOXEL_FACES.len()).map(move |f| (u, f))).collect();
+        self.part(&faces);
+        for u in voxels {
+            self.rest.remove(u);
+            self.reach.remove(u);
         }
-        let near: FastSet<[i64; 3]> = about.iter().flat_map(|&t| around(t, NEAR + 1)).filter(|v| self.rest.contains_key(v)).collect();
-        self.reached(near.into_iter());
+        self.sites.retain(|_, site| self.rest.contains_key(&site.own));
     }
 
     /** A step: the speeds its beams and contacts leave balanced; then matter moves, and each site reads what is at its middle anew. */
@@ -1224,15 +1200,8 @@ impl Field {
                     let (rel, turn) = (sub(mid(c), at), matrix(was.q));
                     let xi = add(was.xi, times_t(&turn, rel));
                     let tent: f64 = rel.iter().map(|r| (1.0 - r.abs()).clamp(0.0, 1.0)).product();
-                    // Sample by sample only where its matter is some of what is there.
-                    let its = self.among(xi, &turn, |v| f64::from(u8::from(self.mine(was.own, mid(v)) && self.moves(mid(v)))));
-                    let fill = match (its.some, its.every) {
-                        (false, _) => 0.0,
-                        (_, true) => 1.0,
-                        _ => cube().filter(|x| its.at(add(xi, times_t(&turn, *x))) > 0.0).count() as f64 / SAMPLES.pow(3) as f64,
-                    };
                     Said {
-                        fill,
+                        fill: self.fill(was.own, xi, &turn),
                         weight: shares[&keys[i]] * (tent + 1e-9),
                         site: Site { xi, v: add(was.v, scale(cross(was.w, rel), self.unit)), ..was },
                         turn,

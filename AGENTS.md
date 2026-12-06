@@ -188,6 +188,8 @@ Without a GPU, `pnpm shot --world moor --look 30,-10 --shot out.png`
 saves a picture of a view once it is complete,
 headless (`pnpm shot --help` lists the options),
 and wants Mesa's software Vulkan (`apt-get install mesa-vulkan-drivers`).
+For mechanics, `--cut N` strokes where it looks first, as C cuts;
+a `--record` keeps its strokes, so a `--replay` with `--shots` shows a fall.
 A software GPU takes the cores the world's threads work on:
 to time those, moving, add `--stroll SECONDS --by-work`,
 which gives them each frame's time to themselves.

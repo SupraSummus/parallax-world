@@ -787,24 +787,30 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Mechanics
 
-- **It is slow, on one thread** ([mechanics.md](mechanics.md)):
-  all that a cut wakes is stepped at the finest level till all of it lies still,
-  so a tree of the forest falls in half a minute for each second of it.
-  Half a step is counting how much matter each site has (`shares`),
-  sample by sample, of each site near.
+- **It is slow at level 0, on one thread** ([mechanics.md](mechanics.md)):
+  as many sites as a motion may have there (`SITES`)
+  are stepped at about half the speed they move at;
+  a level coarser, at nearly that speed.
   What lies still is stepped as what moves is: one piece rocking keeps a heap awake.
+- **A level coarser, a cube is whole**, however little of it is matter
+  ([mechanics.md](mechanics.md), "What it gets wrong"):
+  a kerf stays open under a tree that stands, a branch lies a site over the ground,
+  as heavy and as strong as a trunk.
+  A cube could meet as the box of what it holds,
+  and weigh and hold on as much as it holds.
+- **A motion's level is set by its first cut**, by how much that wakes:
+  a cut meanwhile wakes into it however large, and far off is as fine as near.
 - **A site reads its shape from where its matter stood when it woke**,
   however far it has flown, and the world there must be kept as it was.
   It reads no farther than two voxels from its own (`NEAR`),
   so it could carry that much of the world with it ("Ideas").
-- **What a cut wakes is a rule of thumb** (`Around` in `native/src/mechanics.rs`):
-  what is over it, near it, as much as `BUDGET` sites.
-  A branch cut at its foot whose tip droops lower stays, held by its tip,
-  and what is farther stands still, and may hold up what should fall.
-  What falls depends on what holds it up, which is not local.
-- **What stands still never wakes**:
-  a stone a log lands on stays put, a tree hit stands,
-  and neither breaks under what lands on it.
+- **What holds on to the world never wakes**, however little holds it
+  (`View::free` in `native/src/mechanics.rs`):
+  a tree cut all but through stands on what is left, a tree hit stands,
+  and neither breaks.
+  Where little joins it to the world, it could wake for its strength to be asked.
+- **What is free is counted**: joined to fewer sites than `BUDGET`.
+  A tower of more, cut through, stands in the air.
 - **What is slow may still be loading** (`STILL`, `RESTS`):
   it is the world's again once slow for a while.
   At rest could be what is balanced, not what is slow.
@@ -818,13 +824,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   a voxel shows at two sites, or at none, and what is one voxel thick as a staircase,
   its sites meeting at edges, which hold on to nothing,
   so a second fall takes it apart.
-- **A tree of the forest stands on what bears nothing**:
-  its floor is loose matter metres deep, so a tree cut through falls through it
-  and lands far lower.
-  `native/src/mechanics/tests.rs` follows its fall, not its landing.
-- **What lands is settled in the step it lands in**,
-  so that step, and steps in which pieces touch as they turn,
-  take many times the rounds of another (`MOST`).
+- **What lands is settled in the step it lands in**, as far as `MOST` rounds do:
+  that step, and steps in which pieces touch as they turn,
+  take a few times the rounds of another, and may end short of balanced.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
 - **All that bears is wood.** Worlds give no materials.
@@ -869,19 +871,10 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Ideas
 
-- Mechanics at a coarser level.
-  The law is the same at any size of site,
-  and sites twice as far across are a sixteenth of the work
-  ([mechanics.md](mechanics.md), "The most speed"):
-  what a cut wakes could be stepped whole at a level coarser.
-  A voxel there is the eight in its cube, as much of it matter as of them,
-  holding on wherever one of them holds on out of it.
-  Levels mixed in one step were tried, and cut
-  ([mechanics.md](mechanics.md), "Tried before, and not kept"):
+- Levels mixed in one motion: fine where matter meets or breaks, coarse where it is whole.
+  Tried, and cut ([mechanics.md](mechanics.md), "Tried before, and not kept"):
   a cube that holds two things, or one cut, is no voxel,
   and what matter met, and where it broke, was found at the finest level all the same.
-  Open: how what a level steps shows at the finer ones;
-  edits are level 0's (`worldgen/src/edits.rs`).
 - A site that carries its matter's world with it:
   which of the voxels within two of its own are its matter, and across which faces they hold on.
   Where its middle moves on to the next voxel, it would read the layer it lacks from its neighbours,
@@ -889,13 +882,12 @@ Numbers are for the forest at 1280×800, as measured when written.
   Then nothing would be read from where matter stood, nor the world there kept as it was.
   Not tried: a face would be kept by many sites, which are to agree.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
-- Mechanics is yet to be seen, a tree cut in the window:
-  nothing cuts headless, so `pnpm shot` cannot show a fall.
-  Nor is the most speed: a fall, the tree's and the body's, is slower for it,
+- Mechanics has been seen only in pictures, a tree of the forest felled headless
+  (`pnpm shot --replay` of strokes, with `--shots`): not in the window, as one cuts.
+  Nor has the most speed: a fall, the tree's and the body's, is slower for it,
   by how much to the eye is not known.
 - Mechanics faster.
   What lies still could be left unstepped, as what would only be done again;
-  a site whose samples all lie in its own matter has all of it, with nothing counted;
   a level's groups could share the cores.
   A compute shader, a site reading only its neighbours and its groups.
 - Worlds that move: a world at each time, as it is one at each place and level,
