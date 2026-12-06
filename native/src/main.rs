@@ -106,6 +106,9 @@ struct Args {
     /** How fast it flies to begin with, in units a second, as the panel's slider. */
     #[arg(long, value_name = "UNITS", default_value_t = SPEED, help_heading = "Steering")]
     speed: f64,
+    /** Strokes where the camera looks, as C cuts, before it steers: each once the view shows all the last left. Not steered, it ends once what they set moving lies still. A --record's frames say theirs. */
+    #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Steering")]
+    cut: usize,
     /** Steers for SECONDS, from the first frame that shows all it is to, as keys held would, a frame every 60th of a second: forward, or --heading degrees off it, turning --turn degrees a second. */
     #[arg(long, value_name = "SECONDS", help_heading = "Steering")]
     stroll: Option<f64>,
@@ -571,6 +574,10 @@ struct App {
     steered: f64,
     /** Whether the last frame showed all it was to: a stroll starts from one. */
     shown: bool,
+    /** --cut: strokes still to come; those made since the last frame, for --record; and whether what was cut still moves. */
+    cuts: usize,
+    strokes: usize,
+    moving: bool,
     stats: String,
     times: Times,
     /** How long the engine took to make the last frame, ms. */
@@ -643,6 +650,7 @@ impl window::Content for App {
             }
             if ui.input(|i| i.key_pressed(egui::Key::C)) {
                 self.view.cut();
+                self.strokes += 1;
             }
             // Where the pointer is on the picture, as a share of its sides, while what its ray meets is told of.
             let telling = self.view.inspecting && self.view.kind == Kind::Voxels && !response.dragged();
@@ -701,6 +709,9 @@ impl App {
             pilot: Some(pilot),
             steered: 0.0,
             shown: false,
+            cuts: args.cut,
+            strokes: 0,
+            moving: false,
             stats: String::new(),
             times: Times::default(),
             framing: 0.0,
@@ -726,8 +737,12 @@ impl App {
      */
     fn frame(&mut self, keys: Keys, dt: f64, size: Option<[f64; 2]>) -> bool {
         let view = &mut self.view;
+        if self.cuts > 0 && self.shown {
+            (self.cuts, self.strokes) = (self.cuts - 1, self.strokes + 1);
+            view.cut();
+        }
         let steered = match &mut self.pilot {
-            Some(Pilot::Stroll { held, left, started }) if *started || self.shown => {
+            Some(Pilot::Stroll { held, left, started }) if *started || self.shown && self.cuts == 0 => {
                 (*started, *left) = (true, *left - 1);
                 self.steered += FRAME;
                 view.steer(*held, FRAME);
@@ -737,6 +752,9 @@ impl App {
                 let (t, args) = replay.next();
                 self.steered = t;
                 view.apply(&args);
+                // A stroke recorded is made in its frame, as it was.
+                (0..args.cut).for_each(|_| _ = view.cut());
+                self.strokes += args.cut;
                 true
             }
             _ => {
@@ -749,6 +767,7 @@ impl App {
         }
         view.light_look();
         let moving = view.mechanics.moving(&mut view.world);
+        self.moving = moving;
         if let Some(swayed) = view.sway.frame(view.look.camera, dt) {
             view.world.swayed = swayed;
         }
@@ -777,7 +796,9 @@ impl App {
         let options = format!("{} {}", view.world_args, view.options());
         if let Some((file, start)) = &mut self.recording {
             // Line by line, all there should the window panic.
-            let line = format!("{:.4}\t{options}\t{}", start.elapsed().as_secs_f64(), self.stats.replace('\n', ", "));
+            let strokes = std::mem::take(&mut self.strokes);
+            let cut = if strokes > 0 { format!(" --cut {strokes}") } else { String::new() };
+            let line = format!("{:.4}\t{options}{cut}\t{}", start.elapsed().as_secs_f64(), self.stats.replace('\n', ", "));
             writeln!(file, "{line}").and_then(|()| file.flush()).expect("--record file");
         }
         *LAST_FRAME.lock().unwrap_or_else(|e| e.into_inner()) = format!("{options}\n{}", self.stats);
@@ -801,9 +822,10 @@ impl App {
         self.samples.push(sample);
     }
 
-    /** Whether the pilot has no frames more to steer, and `end` is due. */
+    /** Whether the pilot has no frames more to steer, and `end` is due: with none to steer, once what --cut set moving lies still. */
     fn ended(&self) -> bool {
-        self.pilot.as_ref().is_some_and(Pilot::ended)
+        let waits = |pilot: &Pilot| self.cuts > 0 || matches!(pilot, Pilot::Still) && self.moving;
+        self.pilot.as_ref().is_some_and(|pilot| pilot.ended() && !waits(pilot))
     }
 
     /**

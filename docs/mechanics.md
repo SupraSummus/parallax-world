@@ -7,7 +7,7 @@ and none of it has a place of its own.
 A tree standing, cut and toppling, and lying where it lands are one model.
 It is generic: it knows voxels, which of them stand still,
 across which faces each holds on, and nothing of trees, nor of bodies.
-Only what a cut sets moving is computed, and only while it moves.
+Only what is free is computed, and only while it moves.
 Where a world does not suit it, the world changes ("What it asks of worlds").
 
 ## The model
@@ -21,7 +21,7 @@ how that matter is turned; how fast it moves; and how fast it turns.
 Its matter is rigid about its middle,
 and is what at rest holds on to its voxel directly, near it (`Field::mine`).
 All else is read from those and the world at rest, each step.
-How much matter a site has (`shares`) is the share of it that lies in the site,
+How much matter a site has (`shares`) is how full it is of its own (`fill`),
 not all or none: or what is one voxel thick falls apart at any turn.
 Its shape is the world's at rest, so it never blurs;
 and what has turned as a whole is a turned map,
@@ -115,7 +115,7 @@ unless what came holds on back.
 
 What a site shows holds on across a face
 where its voxel and the next site's hold on to each other at rest, or are one
-(`Field::shown`):
+(`Field::joined` in `native/src/mechanics.rs`):
 so what turned holds on to whichever neighbours it now faces.
 What broke lets go; what only touches never holds on.
 
@@ -125,14 +125,31 @@ Edits keep the bits of the sites they change (`worldgen/src/edits.rs`).
 
 ## In the engine
 
-A cut (C) wakes what it sets moving:
-what bears touching it across faces, held on or not, over it and near it,
-the nearest `BUDGET` sites (`Around`):
-a cut bears what is over it, so what lies lower stands.
-Each is a voxel of the world at rest, at rest where it is.
+What wakes is what is free:
+joined, across faces that hold, to fewer than `BUDGET` sites,
+and so not to the world (`View::free`).
+A cut (C) wakes what it frees;
+and what moves wakes what is free near it, to be moved by what meets it.
+What still holds on to the world stands, however little holds it:
+strength is asked only of what is awake.
+Each site woken is at rest where it is.
 Of the world that stands still the field is told block by block,
 as what moves comes near, and only of what has a face to meet.
 What bears is all wood; the worlds give no materials.
+
+A motion is stepped at a level of its own:
+the finest at which what its first cut wakes is in `SITES` cubes.
+A voxel of flow's is a cube of that level, whole:
+what of its sites was woken moves as one, as heavy as if all were,
+holding on across a face where any site of it does.
+So a tree is no more work than a post:
+sites twice as far across are an eighth as many, stepped half as often.
+The world shows it site by site all the same.
+Flow says where the matter at each level-0 site's middle came from (`shown`),
+and the site woken that stood there is shown:
+what moves keeps its shape at any level.
+What a level costs is that its cubes are whole ("What it gets wrong").
+
 Loose matter (leaves) is not simulated:
 it goes with the voxel that bears nearest it, turned as that is,
 and shows where nothing that bears is.
@@ -142,7 +159,8 @@ and the changes show when due:
 each site the voxel at its middle, as often as it is told, not each step.
 When all of it has lain still for a while (`STILL`, `RESTS`),
 or been followed for long enough (`LONGEST`),
-it is the world's again as it shows, and the field is kept no longer.
+it is the world's again as it shows, and the field is kept no longer,
+nor its level.
 So the world at rest is the world as it was when its matter began to move,
 never older; a cut meanwhile wakes into what is awake.
 
@@ -160,6 +178,19 @@ A site is rigid, so matter bends only between sites,
 and a beam sags as one a site or so longer would.
 Matter is carried for as long as its speed when the step began has it,
 and looked for `SLACK` of a site farther than that carries it, no more.
+Where two things share a site, the site counts the one it holds:
+pieces in a heap weigh less than they are.
+
+A level coarser, a cube is one thing, and whole:
+as heavy as if full, meeting as a whole cube,
+holding on as its whole face does.
+So what does not fill its cubes lies as far over what it lies on as they are empty,
+a site at most a level up:
+a kerf that ends within a cube stays open under what stands on it.
+And a thin branch is as heavy and as strong as a thick one.
+Two things woken in one cube move as one;
+what stands still in a cube that moves is not met,
+and what a later cut frees there stays where it is.
 How slow it is, and what it does not do yet,
 is in [todo.md](todo.md), "Mechanics".
 

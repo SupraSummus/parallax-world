@@ -1,7 +1,12 @@
 use super::*;
 use lattice::GRID_LEVELS;
 
-/** Ground under y = 0; two posts of wood half a metre square and 6 m high, 5 m apart; leaves about the first's top. */
+/**
+ * Ground under y = 0; two posts of wood half a metre square and 6 m high,
+ * 5 m apart; leaves about the first's top; 5 m on, a post 1 m square
+ * and 8 m high; and 5 m to the first's side, a post with an arm out of its
+ * side, whose end droops lower than its foot.
+ */
 pub fn grove() -> worldgen::World {
     use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
     let kinds = vec![
@@ -11,10 +16,14 @@ pub fn grove() -> worldgen::World {
     ];
     let field = Field::at("grove", 0.0, Op::Fill, |x, y, z| {
         let post = |x0: i64| (x0..x0 + 4).contains(&x) && (0..4).contains(&z) && (0..48).contains(&y);
+        let thick = (80..88).contains(&x) && (0..8).contains(&z) && (0..64).contains(&y);
+        let armed = (0..4).contains(&x) && (40..44).contains(&z) && (0..48).contains(&y);
+        let arm =
+            (41..43).contains(&z) && ((4..12).contains(&x) && (30..32).contains(&y) || (10..12).contains(&x) && (20..30).contains(&y));
         let leaves = (x - 2).pow(2) + (y - 52).pow(2) + (z - 2).pow(2) <= 100;
         match () {
             _ if y < 0 => Some((0, None)),
-            _ if post(0) || post(40) => Some((1, None)),
+            _ if post(0) || post(40) || thick || armed || arm => Some((1, None)),
             _ if leaves => Some((2, None)),
             _ => None,
         }
@@ -22,13 +31,6 @@ pub fn grove() -> worldgen::World {
     let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(field)] };
     worldgen::World { generator, spawn: [0; 3], heights: Some((-64, 128)), points: Vec::new(), edits: Default::default() }
 }
-
-/**
- * How long the forest's tree is followed as it falls, s: long enough to
- * tell which way, at half a minute of work a second; not to land, 12 m
- * lower (docs/todo.md, "A tree of the forest stands on what bears nothing").
- */
-const SECONDS: f64 = 1.5;
 
 /**
  * Cuts `sites` of `world`, as a stroke does, and simulates what that sets
@@ -110,10 +112,68 @@ fn a_post_nicked_stands() {
 }
 
 /**
+ * What a cut frees falls, all of it: an arm cut at its foot, and
+ * its end with it, which droops lower than the cut, and lands on the
+ * ground first; the post it was an arm of stands.
+ */
+#[test]
+fn an_arm_cut_at_its_foot_falls_with_its_end_that_droops_lower() {
+    let world = Arc::new(grove());
+    let foot = (0..8).map(|i| [4 + i % 2, 30 + i / 2 % 2, 41 + i / 4]).collect();
+    let (changed, found) = cut(&world, foot, f64::INFINITY);
+    let lies: Vec<[i64; 3]> = changed.iter().filter(|(_, h)| kind(h) == Kind::Bearing).map(|(&s, _)| s).collect();
+    assert!(lies.len() == 64 && lies.iter().all(|s| s[1] < 12 && s[0] >= 4), "{} sites, {lies:?}: {found}", lies.len());
+    assert!(now(&world, [11, 25, 41]) == Kind::Empty && now(&world, [1, 30, 41]) == Kind::Bearing, "{found}");
+}
+
+/** A layer of the grove's thick post, from `x` on. */
+fn slab(y: i64, x: i64) -> impl Iterator<Item = [i64; 3]> {
+    (0..64).map(move |i| [80 + i % 8, y, i / 8]).filter(move |s| s[0] >= x)
+}
+
+/**
+ * A post of more sites than flow steps at level 0 is stepped a level
+ * coarser, cubes of two sites, and shown at level 0 all the same: cut
+ * through along the cubes' faces, it drops down its kerf, each site of it.
+ */
+#[test]
+fn a_thick_post_cut_through_is_stepped_a_level_coarser_and_shown_site_by_site() {
+    let world = Arc::new(grove());
+    let (_, found) = cut(&world, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
+    assert!(found.contains("level 1"), "{found}");
+    for site in (8..64).flat_map(|y| slab(y, 80)) {
+        assert_eq!(now(&world, site) == Kind::Bearing, site[1] < 62, "at {site:?}: {found}");
+    }
+}
+
+/**
+ * Notched and cut through under the notch, it falls towards the notch
+ * and lies on the ground, whole: as many sites of it as stood, none far
+ * over the ground.
+ */
+#[test]
+fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
+    let world = Arc::new(grove());
+    let (changed, found) = cut(&world, (10..14).flat_map(|y| slab(y, 82)).collect(), f64::INFINITY);
+    assert!(changed.is_empty(), "notched, it stands: {found}");
+    let (changed, found) = cut(&world, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
+    let lies: Vec<[i64; 3]> = changed.iter().filter(|(_, h)| kind(h) == Kind::Bearing).map(|(&s, _)| s).collect();
+    let stood = 54 * 64 - 4 * 48;
+    assert!(
+        found.contains("level 1") && (lies.len() as f64 / f64::from(stood) - 1.0).abs() < 0.05,
+        "{} of {stood} sites: {found}",
+        lies.len()
+    );
+    let (far, high) = (lies.iter().map(|s| s[0]).max().expect("a site"), lies.iter().map(|s| s[1]).max().expect("a site"));
+    assert!(far > 120 && high < 14, "as far as x = {far}, as high as {high}: {found}");
+}
+
+/**
  * A tree of the forest, notched 0.75 m over its foot on the side it
- * leans to, then cut through under the notch, falls towards it, its
- * leaves with it, at every level: none left where it stood. Cut flat
- * through, its weight over its stump, it would stand on it, as a tree does.
+ * leans to, then cut through under the notch, falls towards it and lies
+ * on the ground, whole, its leaves with it, at every level: none left
+ * where it stood. Cut flat through, its weight over its stump, it would
+ * stand on it, as a tree does.
  */
 #[test]
 fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
@@ -146,10 +206,10 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
     let across = low.iter().map(lean).fold(f64::NEG_INFINITY, f64::max) - low.iter().map(lean).fold(f64::INFINITY, f64::min);
     // The notch: two thirds of the trunk on the side it leans to, half a metre high, over the cut.
     let notch: Vec<[i64; 3]> = (y + 1..=y + 4).flat_map(|y| trunk(y, &mut voxels)).filter(|s| lean(s) > -across / 6.0).collect();
-    let (changed, found) = cut(&world, notch, SECONDS);
+    let (changed, found) = cut(&world, notch, f64::INFINITY);
     assert!(changed.is_empty(), "notched, it stands: {found}");
     // Cut through under it, two sites high, as a stroke cuts at least.
-    let (changed, found) = cut(&world, low.iter().flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]).collect(), SECONDS);
+    let (changed, found) = cut(&world, low.iter().flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]).collect(), f64::INFINITY);
     // What bore and is gone, and what bears where nothing was: the tree as it stood, and as it lies.
     let (mut left, mut came) = (Vec::new(), Vec::new());
     for (&s, h) in &changed {
@@ -159,10 +219,10 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
             _ => {}
         }
     }
-    assert!(came.len() > 500, "{found}");
+    assert!(came.len().abs_diff(left.len()) * 50 < left.len(), "whole: {} sites of {}; {found}", came.len(), left.len());
     assert!(changed.iter().any(|(_, h)| kind(h) == Kind::Loose), "its leaves with it: {found}");
     let top = |sites: &[[i64; 3]]| sites.iter().map(|s| s[1]).max();
-    assert!(top(&came) < top(&left), "lower than it stood: {found}");
+    assert!(top(&came) < Some(foot[1] + m(3.0)), "on the ground: as high as {:?}, its foot at {}; {found}", top(&came), foot[1]);
     let mean = |sites: &[[i64; 3]]| sites.iter().map(lean).sum::<f64>() / sites.len() as f64;
     assert!(mean(&came) > mean(&left) + 8.0, "towards the notch: {} to {}; {found}", mean(&left), mean(&came));
     // Every level draws nothing where level 0 holds nothing now: no leaves left in the air where it stood.
@@ -184,13 +244,14 @@ fn a_tree_of_the_forest_notched_and_cut_through_falls_towards_the_notch() {
 /**
  * The world is one lattice, a part of it awake: a cut while what another
  * set moving is still awake wakes into it, and both come to rest as one
- * motion, each post a site lower.
+ * motion, each post a site lower. The second post is cut in two strokes:
+ * nicked, it stands, and cut through then, it is free.
  */
 #[test]
 fn a_cut_while_another_moves_wakes_into_what_is_awake() {
     let world = Arc::new(grove());
-    let other: Vec<[i64; 3]> = layer(8).map(|[x, y, z]| [x + 40, y, z]).collect();
-    world.edits.change(layer(8).chain(other.iter().copied()).map(|s| (s, (Held::default(), 0))));
+    let (nick, rest): (Vec<[i64; 3]>, Vec<[i64; 3]>) = layer(8).map(|[x, y, z]| [x + 40, y, z]).partition(|s| s[2] == 0);
+    let strokes = [layer(8).collect(), nick, rest];
     let mut field = Field::new(world.clone());
     let (mut starts, mut cuts, mut changed) = (0, 0, FastMap::default());
     {
@@ -199,15 +260,16 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
             Told::Frame(_, changes) => changed.extend(changes),
             Told::Done(done, _) => cuts += done,
         };
-        field.cut(layer(8).collect(), &mut tell);
-        for _ in 0..5 {
-            assert!(field.step(&mut tell), "the first still falls");
+        for stroke in &strokes {
+            field.cut(stroke.clone(), &mut tell);
+            for _ in 0..5 {
+                assert!(field.step(&mut tell), "the first still falls");
+            }
         }
-        field.cut(other, &mut tell);
         while field.step(&mut tell) {}
     }
-    assert_eq!((starts, cuts), (1, 2), "one motion, both cuts done");
-    world.edits.change(changed);
+    assert_eq!((starts, cuts), (1, 3), "one motion, all its cuts done");
+    world.edits.change(strokes.concat().into_iter().map(|s| (s, (Held::default(), 0))).chain(changed));
     for x in [1, 41] {
         assert!((8..48).all(|y| (y == 47) != (now(&world, [x, y, 1]) == Kind::Bearing)), "post at x = {x} a site lower");
     }
