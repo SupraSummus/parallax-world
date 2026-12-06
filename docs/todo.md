@@ -792,12 +792,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   are stepped at about half the speed they move at;
   a level coarser, at nearly that speed.
   What lies still is stepped as what moves is: one piece rocking keeps a heap awake.
-- **A level coarser, a cube is whole**, however little of it is matter
+- **A level coarser, a cube knows only how full it is**
   ([mechanics.md](mechanics.md), "What it gets wrong"):
-  a kerf stays open under a tree that stands, a branch lies a site over the ground,
-  as heavy and as strong as a trunk.
-  A cube could meet as the box of what it holds,
-  and weigh and hold on as much as it holds:
+  a branch sinks into the ground, a kerf closes but for a tenth of a cube;
+  and a cube holds on as its whole face does, a branch as strongly as a trunk.
+  It could hold on as much as it is full:
   tried, it waits on what hangs on little being loaded at once
   ([mechanics.md](mechanics.md), "Tried before, and not kept").
 - **A motion's level is set by its first cut**, by how much that wakes:
