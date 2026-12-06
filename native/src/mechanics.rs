@@ -4,9 +4,10 @@
 //!
 //! The world is one lattice, a part of it awake (`Field`). Its level-0
 //! sites, as generated and edited since, are all there is (`View`). What
-//! wakes is what is free: joined, across faces that hold, to few sites
-//! and so not to the world (`View::free`); what a cut frees, and what
-//! is free near what moves (`wake`, `near`). Flow steps it at a level of
+//! wakes is what a cut loosens: what bears about it, and what hangs on
+//! that, held by what it still holds on to (`View::loosened`); and what is
+//! free near what moves: joined, across faces that hold, to few sites and
+//! so not to the world (`View::free`, `near`). Flow steps it at a level of
 //! its own, the finest that has it in few enough cubes, each cube a
 //! voxel of flow's. Of the world that stands still flow is told as what
 //! moves comes near: block by block, and only what has a face to meet.
@@ -37,6 +38,8 @@ use crate::world::World;
 pub const MATTER: Material = WOOD;
 /** What is joined to fewer sites than this is free, and may wake; to more, the world's. */
 const BUDGET: usize = 1 << 14;
+/** How far about a cut what bears wakes, in sites, with what hangs on it: what a cut leaves no wider is asked to bear it. */
+const WIDE: i64 = m(0.5);
 /** Flow's sites a motion begins with at most: what its first cut wakes is stepped at the finest level that has it in so many cubes. */
 const SITES: usize = 1024;
 /** How far from loose matter what bears, that it goes with, is looked for, lattice units. */
@@ -62,9 +65,9 @@ pub fn faces(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
     VOXEL_FACES.into_iter().map(move |f| plus(s, f.map(i64::from)))
 }
 
-/** The sites about a site, across its faces, edges and corners: what it may meet. */
-fn about(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
-    (0..27).map(move |d| plus(s, [d % 3 - 1, d / 3 % 3 - 1, d / 9 - 1])).filter(move |&t| t != s)
+/** The sites within `r` of a site along each axis, itself among them. */
+fn around(s: [i64; 3], r: i64) -> impl Iterator<Item = [i64; 3]> {
+    (-r..=r).flat_map(move |x| (-r..=r).flat_map(move |y| (-r..=r).map(move |z| plus(s, [x, y, z]))))
 }
 
 /** The cube of `level` a site is in; and the sites in a cube. */
@@ -177,31 +180,49 @@ impl View {
     }
 
     /**
-     * What is free with `seed`: all that it is joined to, across faces
-     * that hold, of what bears and is asleep, if that is fewer than
-     * BUDGET sites; it is awake from now on. None if `seed` is not
-     * asleep, or is joined to more: that is the world's, and stands.
+     * What is free with `seeds`: all each is joined to, across faces that
+     * hold, of what bears and is asleep, where that is fewer than BUDGET
+     * sites; it is awake from now on. What is joined to more is the
+     * world's, and stands.
      */
-    fn free(&mut self, seed: [i64; 3]) -> Option<Vec<[i64; 3]>> {
-        if self.stands.contains(&seed) || !self.asleep(seed) {
-            return None;
-        }
-        let (mut part, mut seen, mut next) = (vec![seed], FastSet::from_iter([seed]), 0);
-        while let Some(&site) = part.get(next) {
-            next += 1;
-            let joined = self.joined(site);
-            for (_, to) in faces(site).enumerate().filter(|(f, _)| joined >> f & 1 == 1) {
-                if self.stands.contains(&to) || part.len() >= BUDGET {
-                    self.stands.extend(part);
-                    return None;
-                }
-                if self.asleep(to) && seen.insert(to) {
-                    part.push(to);
+    fn free(&mut self, seeds: impl IntoIterator<Item = [i64; 3]>) -> Vec<[i64; 3]> {
+        let mut free = Vec::new();
+        'seeds: for seed in seeds {
+            if self.stands.contains(&seed) || !self.asleep(seed) {
+                continue;
+            }
+            let (mut part, mut seen, mut next) = (vec![seed], FastSet::from_iter([seed]), 0);
+            while let Some(&site) = part.get(next) {
+                next += 1;
+                let joined = self.joined(site);
+                for (_, to) in faces(site).enumerate().filter(|(f, _)| joined >> f & 1 == 1) {
+                    if self.stands.contains(&to) || part.len() >= BUDGET {
+                        self.stands.extend(part);
+                        continue 'seeds;
+                    }
+                    if self.asleep(to) && seen.insert(to) {
+                        part.push(to);
+                    }
                 }
             }
+            self.awake.extend(&part);
+            free.extend(part);
         }
-        self.awake.extend(&part);
-        Some(part)
+        free
+    }
+
+    /**
+     * What a cut of `cut` loosens, to wake: what bears within WIDE of it,
+     * and what is free without that. So what hangs on little by a cut
+     * wakes, held by that little, and flow asks whether it bears it.
+     */
+    fn loosened(&mut self, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
+        let about: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| around(s, WIDE)).collect();
+        let mut near: Vec<[i64; 3]> = about.into_iter().filter(|&s| self.asleep(s)).collect();
+        self.awake.extend(&near);
+        let seeds: Vec<[i64; 3]> = near.iter().chain(cut).flat_map(|&s| faces(s)).collect();
+        near.extend(self.free(seeds));
+        near
     }
 
     /**
@@ -215,7 +236,7 @@ impl View {
         let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
         let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
         while let Some(site) = queue.pop_front() {
-            for next in about(site) {
+            for next in around(site, 1) {
                 if seen.insert(next)
                     && !self.carried.contains(&next)
                     && self.kind(next) == Kind::Loose
@@ -353,12 +374,13 @@ impl Field {
                 }
             }
         }
-        self.wake(bare.iter().flat_map(|&c| sites(c, self.level)).collect());
+        let free = self.view.free(bare.iter().flat_map(|&c| sites(c, self.level)));
+        self.wake(free);
         self.stand(bare);
     }
 
     /**
-     * Wakes what is free with any of `seeds` (`View::free`): each site
+     * Wakes `region`, as `View` found it to wake: each site
      * with what it is and the loose matter that goes with it; of flow's,
      * each cube that holds any of them a voxel. A motion begins at the
      * finest level that has what it first wakes in SITES cubes, and
@@ -366,8 +388,7 @@ impl Field {
      * it is, and flow knows nothing of it; and where a cube has moved,
      * nothing more wakes.
      */
-    fn wake(&mut self, seeds: Vec<[i64; 3]>) {
-        let mut region: Vec<[i64; 3]> = seeds.into_iter().filter_map(|seed| self.view.free(seed)).flatten().collect();
+    fn wake(&mut self, mut region: Vec<[i64; 3]>) {
         if self.woken == 0 && !region.is_empty() {
             let cubes = |level: u32| region.iter().map(|&s| cube(s, level)).collect::<FastSet<_>>().len();
             self.level = (0..).find(|&level| cubes(level) <= SITES).expect("a level");
@@ -388,7 +409,7 @@ impl Field {
             self.at.insert(s, (s, ID));
         }
         // What stands about them, for them to rest on; then they, to move.
-        let by: FastSet<[i64; 3]> = cubes.iter().flat_map(|&c| about(c)).filter(|c| !cubes.contains(c)).collect();
+        let by: FastSet<[i64; 3]> = cubes.iter().flat_map(|&c| around(c, 1)).filter(|c| !cubes.contains(c)).collect();
         self.stand(by);
         let told: Vec<([i64; 3], Holds, bool)> = cubes.iter().map(|&c| (c, self.holds(c, true).expect("a site woken"), true)).collect();
         self.field.tell(&told);
@@ -536,9 +557,10 @@ impl Field {
         }
         self.field.cut(&gone);
         self.field.part(&parted);
-        // What the cut frees wakes: what was found the world's may be so no more.
+        // What the cut loosens wakes: what was found the world's may be so no more.
         self.view.stands.clear();
-        self.wake(cut.iter().flat_map(|&s| faces(s)).collect());
+        let loosened = self.view.loosened(&cut);
+        self.wake(loosened);
         // What the cut bared of the world that stands.
         let bared: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| faces(s)).map(|s| cube(s, self.level)).collect();
         self.stand(bared);

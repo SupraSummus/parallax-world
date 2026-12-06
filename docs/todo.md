@@ -797,23 +797,28 @@ Numbers are for the forest at 1280×800, as measured when written.
   a kerf stays open under a tree that stands, a branch lies a site over the ground,
   as heavy and as strong as a trunk.
   A cube could meet as the box of what it holds,
-  and weigh and hold on as much as it holds.
+  and weigh and hold on as much as it holds:
+  tried, it waits on what hangs on little being loaded at once
+  ([mechanics.md](mechanics.md), "Tried before, and not kept").
 - **A motion's level is set by its first cut**, by how much that wakes:
   a cut meanwhile wakes into it however large, and far off is as fine as near.
 - **A site reads its shape from where its matter stood when it woke**,
   however far it has flown, and the world there must be kept as it was.
   It reads no farther than two voxels from its own (`NEAR`),
   so it could carry that much of the world with it ("Ideas").
-- **What holds on to the world never wakes**, however little holds it
-  (`View::free` in `native/src/mechanics.rs`):
-  a tree cut all but through stands on what is left, a tree hit stands,
-  and neither breaks.
-  Where little joins it to the world, it could wake for its strength to be asked.
+- **What is hit is only pushed** (`near` in `native/src/mechanics.rs`):
+  what moves wakes only what is free near it,
+  so a tree hit stands however little holds it, and does not break.
+  What it meets could be loosened as a cut is (`View::loosened`).
 - **What is free is counted**: joined to fewer sites than `BUDGET`.
   A tower of more, cut through, stands in the air.
-- **What is slow may still be loading** (`STILL`, `RESTS`):
-  it is the world's again once slow for a while.
-  At rest could be what is balanced, not what is slow.
+- **What hangs on little is loaded slowly, and may lie still first**
+  (`STILL`, `RESTS`), as what a cut loosens with the world about it does:
+  the octree's groups do not follow where it is weak,
+  each is held by its neighbours' stiff beams, a round moves none much,
+  and the rounds end after one, short of balanced.
+  At rest could be what is balanced, not what is slow;
+  groups could follow how strongly sites are joined, not only where they lie.
 - **What moves for longer than `LONGEST` is the world's where it is**
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
