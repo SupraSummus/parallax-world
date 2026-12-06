@@ -15,8 +15,10 @@ fn world(unit: f64, material: Material, still: &[[i64; 3]], moving: &[[i64; 3]],
     let moves: FastMap<[i64; 3], bool> = still.iter().map(|&v| (v, false)).chain(moving.iter().map(|&v| (v, true))).collect();
     let holds =
         |v: [i64; 3], f: usize| moves.get(&plus(v, VOXEL_FACES[f].map(i64::from))).is_some_and(|&other| welded || other == moves[&v]);
-    let told: Vec<([i64; 3], Holds, bool)> =
-        moves.iter().map(|(&v, &moves)| (v, (0..6).filter(|&f| holds(v, f)).map(|f| 1 << f).sum(), moves)).collect();
+    let told: Vec<([i64; 3], Voxel)> = moves
+        .iter()
+        .map(|(&v, &moves)| (v, Voxel { still: !moves, holds: (0..6).filter(|&f| holds(v, f)).map(|f| 1 << f).sum(), fill: 1.0 }))
+        .collect();
     let mut field = Field::new(unit, material);
     field.tell(&told);
     field
@@ -232,6 +234,31 @@ fn a_voxel_dropped_on_another_lies_on_it_however_it_is_placed() {
 }
 
 /**
+ * A block dropped onto the ground, the ground's top and the block each
+ * as full as said, weighs that much of a full one and sinks a site
+ * less the product of the two: not at all when both are full, as far
+ * either way, and never half a site.
+ */
+#[test]
+fn a_block_lies_as_far_into_the_ground_as_the_two_are_not_full() {
+    for (ground, block, sinks) in [(1.0, 1.0, 0.0), (0.75, 1.0, 0.25), (1.0, 0.75, 0.25), (0.75, 0.875, 0.34375), (0.5, 1.0, 0.4)] {
+        let (under, falls) = (voxels([-3, -2, -3], [5, 0, 5]), voxels([0, 1, 0], [2, 3, 2]));
+        let mut field = world(UNIT, WOOD, &under, &falls, false);
+        for (u, voxel) in field.rest.iter_mut() {
+            voxel.fill = if voxel.still { if u[1] == -1 { ground } else { 1.0 } } else { block };
+        }
+        let weighs = matter(&field) / falls.len() as f64;
+        let (rests, _) = settled(&mut field, falls.len(), 2.0);
+        let (at, turned) = lies(&field, &falls);
+        let into = 1.0 - at[1] / UNIT;
+        assert!(
+            (weighs - block).abs() < 1e-9 && rests && (into - sinks).abs() < 0.02 && turned < 1e-3,
+            "ground {ground} full, block {block}: weighs {weighs} of a full one, at rest {rests}, {into} sites in, turned {turned}"
+        );
+    }
+}
+
+/**
  * What matter does is no matter of what else moves far from it: a post
  * dropped askew lands alike with a voxel flying off, far away and fast,
  * as with none. To what the rounds leave: they end for all at once.
@@ -416,9 +443,9 @@ fn a_post_topples_as_a_rigid_slab_does_whatever_the_size_of_its_sites() {
 fn what_a_host_tells_of_and_cuts_is_shown_where_it_comes_to_lie() {
     let (ground, post) = (voxels([-3, -2, -3], [5, 0, 5]), voxels([0, 0, 0], [2, 8, 2]));
     let all: FastSet<[i64; 3]> = ground.iter().chain(&post).copied().collect();
-    let told = |voxels: &[[i64; 3]], moves: bool| -> Vec<([i64; 3], Holds, bool)> {
+    let told = |voxels: &[[i64; 3]], moves: bool| -> Vec<([i64; 3], Voxel)> {
         let holds = |v: &[i64; 3]| (0..6).filter(|&f| all.contains(&plus(*v, VOXEL_FACES[f].map(i64::from)))).map(|f| 1 << f).sum();
-        voxels.iter().map(|v| (*v, holds(v), moves)).collect()
+        voxels.iter().map(|v| (*v, Voxel { still: !moves, holds: holds(v), fill: 1.0 })).collect()
     };
     let mut field = Field::new(UNIT, WOOD);
     field.tell(&told(&ground, false));
@@ -426,11 +453,15 @@ fn what_a_host_tells_of_and_cuts_is_shown_where_it_comes_to_lie() {
     for _ in 0..60 {
         field.step();
     }
-    assert!(field.fastest() < 1e-6 && field.shown(1).iter().all(|&(site, xi, _)| site == floor(xi)), "it stands: {} m/s", field.fastest());
-    field.cut(&voxels([0, 2, 0], [2, 3, 2]));
+    assert!(
+        field.fastest() < 1e-6 && field.shown(1, |_| true).iter().all(|&(site, xi, _)| site == floor(xi)),
+        "it stands: {} m/s",
+        field.fastest()
+    );
+    field.cut(&voxels([0, 2, 0], [2, 3, 2]).into_iter().map(|v| (v, None)).collect::<Vec<_>>());
     let (rests, _) = settled(&mut field, post.len() - 4, 2.0);
     for parts in [1, 2] {
-        let shown = field.shown(parts);
+        let shown = field.shown(parts, |_| true);
         assert!(rests && shown.len() == (post.len() - 4) * parts.pow(3) as usize, "at rest {rests}, {} sites shown", shown.len());
         for (site, xi, _) in shown {
             let dropped = i64::from(site[1] >= 2 * parts);

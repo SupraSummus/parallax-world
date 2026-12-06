@@ -266,9 +266,9 @@ type Loose = ([i64; 3], Held, Holds);
 
 /**
  * The world's lattice, and the part of it awake: what flow steps, at a
- * level of its own. A voxel of flow's is a cube of that level, whole:
- * one that holds any site woken moves; else, any that stands still,
- * it stands still.
+ * level of its own. A voxel of flow's is a cube of that level, as full
+ * as its sites woken, if it holds any, and it moves; else as full as
+ * those that stand still, and it stands still.
  */
 pub struct Field {
     view: View,
@@ -322,19 +322,22 @@ impl Field {
     }
 
     /**
-     * Across which of its faces a cube holds on, out of it: where any
-     * does of its sites woken, if it `moves`, or else of those that
-     * stand still. None if it has no such site.
+     * A cube as flow's voxel, of its sites woken, if it `moves`, or else
+     * of those that stand still: across which of its faces it holds on,
+     * out of it, where any of them does; and how full it is of them.
+     * None if it has no such site.
      */
-    fn holds(&mut self, c: [i64; 3], moves: bool) -> Option<Holds> {
-        let mut holds = None;
+    fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<flow::Voxel> {
+        let (mut holds, mut count) = (0, 0);
         for v in sites(c, self.level) {
             let joined = if moves { self.looks.get(&v).map(|look| look.1) } else { self.view.asleep(v).then(|| self.view.joined(v)) };
             if let Some(joined) = joined {
-                *holds.get_or_insert(0) |= out(v, joined, self.level);
+                holds |= out(v, joined, self.level);
+                count += 1;
             }
         }
-        holds
+        let fill = f64::from(count) / f64::from(1u32 << (3 * self.level));
+        (count > 0).then_some(flow::Voxel { still: !moves, holds, fill })
     }
 
     /** Flow is told of those of `cubes` that hold what stands still, and none of what moves. */
@@ -342,9 +345,9 @@ impl Field {
         let mut told = Vec::new();
         for c in cubes {
             if !self.field.rest.get(&c).is_some_and(|v| !v.still)
-                && let Some(holds) = self.holds(c, false)
+                && let Some(voxel) = self.voxel(c, false)
             {
-                told.push((c, holds, false));
+                told.push((c, voxel));
             }
         }
         if !told.is_empty() {
@@ -369,7 +372,7 @@ impl Field {
         for b in blocks {
             self.asked.insert(b);
             for c in sites(b, BLOCK) {
-                if self.holds(c, false).is_some_and(|holds| holds != HOLDS_ALL) {
+                if self.voxel(c, false).is_some_and(|voxel| voxel.holds != HOLDS_ALL) {
                     bare.push(c);
                 }
             }
@@ -384,9 +387,9 @@ impl Field {
      * with what it is and the loose matter that goes with it; of flow's,
      * each cube that holds any of them a voxel. A motion begins at the
      * finest level that has what it first wakes in SITES cubes, and
-     * keeps to it. What else a cube that is to move holds stands where
-     * it is, and flow knows nothing of it; and where a cube has moved,
-     * nothing more wakes.
+     * keeps to it. What in a cube is joined to what wakes is woken with
+     * it; what else it holds stands where it is, and flow knows nothing
+     * of it; and where a cube has moved, nothing more wakes.
      */
     fn wake(&mut self, mut region: Vec<[i64; 3]>) {
         if self.woken == 0 && !region.is_empty() {
@@ -400,6 +403,18 @@ impl Field {
         if region.is_empty() {
             return;
         }
+        // What in its cubes is joined to it, with it.
+        let mut next = 0;
+        while let Some(&s) = region.get(next) {
+            next += 1;
+            let joined = self.view.joined(s);
+            for (f, to) in faces(s).enumerate() {
+                if joined >> f & 1 == 1 && cube(to, level) == cube(s, level) && self.view.asleep(to) {
+                    self.view.awake.insert(to);
+                    region.push(to);
+                }
+            }
+        }
         let cubes: FastSet<[i64; 3]> = region.iter().map(|&s| cube(s, level)).collect();
         let index: FastMap<[i64; 3], u32> = region.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
         for &s in &region {
@@ -411,7 +426,7 @@ impl Field {
         // What stands about them, for them to rest on; then they, to move.
         let by: FastSet<[i64; 3]> = cubes.iter().flat_map(|&c| around(c, 1)).filter(|c| !cubes.contains(c)).collect();
         self.stand(by);
-        let told: Vec<([i64; 3], Holds, bool)> = cubes.iter().map(|&c| (c, self.holds(c, true).expect("a site woken"), true)).collect();
+        let told: Vec<([i64; 3], flow::Voxel)> = cubes.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
         self.field.tell(&told);
         for (site, c) in self.view.loose_with(&index) {
             let (owner, held, holds) = (region[c as usize], self.view.held(site), self.view.holds(site));
@@ -461,9 +476,9 @@ impl Field {
      */
     fn show(&mut self) {
         let mut at: FastMap<[i64; 3], ([i64; 3], M3)> = FastMap::default();
-        for (site, came, turn) in self.field.shown(1 << self.level) {
+        for (site, came, turn) in self.field.shown(1 << self.level, |voxel| self.looks.contains_key(&voxel)) {
             let voxel = came.map(|x| x.floor() as i64);
-            if self.looks.contains_key(&voxel) && !self.view.asleep(site) {
+            if !self.view.asleep(site) {
                 at.insert(site, (voxel, turn));
             }
         }
@@ -546,17 +561,13 @@ impl Field {
                 }
             }
         }
-        // Of each, what is left: none of it, and flow's voxel is gone; or some, holding on across fewer faces.
-        let (mut gone, mut parted) = (Vec::new(), Vec::new());
+        // Of each, what is left: none of it, and flow's voxel is gone; or some, less full, holding on across fewer faces.
+        let mut left = Vec::new();
         for c in cubes {
             let Some(&voxel) = self.field.rest.get(&c) else { continue };
-            match self.holds(c, !voxel.still) {
-                None => gone.push(c),
-                Some(holds) => parted.extend((0..VOXEL_FACES.len()).filter(|f| (voxel.holds & !holds) >> f & 1 == 1).map(|f| (c, f))),
-            }
+            left.push((c, self.voxel(c, !voxel.still)));
         }
-        self.field.cut(&gone);
-        self.field.part(&parted);
+        self.field.cut(&left);
         // What the cut loosens wakes: what was found the world's may be so no more.
         self.view.stands.clear();
         let loosened = self.view.loosened(&cut);

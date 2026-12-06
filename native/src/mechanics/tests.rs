@@ -134,15 +134,18 @@ fn slab(y: i64, x: i64) -> impl Iterator<Item = [i64; 3]> {
 /**
  * A post of more sites than flow steps at level 0 is stepped a level
  * coarser, cubes of two sites, and shown at level 0 all the same: cut
- * through along the cubes' faces, it drops down its kerf, each site of it.
+ * through three sites high, its kerf ending within the stump's cube,
+ * it drops down the whole of it, each site of it: the trunk sinks into
+ * that half empty cube as far as any two may, and the fifth of a site
+ * left between them shows as none.
  */
 #[test]
 fn a_thick_post_cut_through_is_stepped_a_level_coarser_and_shown_site_by_site() {
     let world = Arc::new(grove());
-    let (_, found) = cut(&world, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
+    let (_, found) = cut(&world, (9..12).flat_map(|y| slab(y, 80)).collect(), f64::INFINITY);
     assert!(found.contains("level 1"), "{found}");
     for site in (8..64).flat_map(|y| slab(y, 80)) {
-        assert_eq!(now(&world, site) == Kind::Bearing, site[1] < 62, "at {site:?}: {found}");
+        assert_eq!(now(&world, site) == Kind::Bearing, site[1] < 61, "at {site:?}: {found}");
     }
 }
 

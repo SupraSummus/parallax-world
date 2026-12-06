@@ -44,6 +44,13 @@ There they push apart, never pull,
 and hold against sliding as far as friction lets them.
 So a face stands on a face, and a voxel on another however it is dropped.
 
+A voxel is told how full of matter it is (`Voxel`), not where in it that is.
+It weighs that much of a full one.
+Two that meet may sink into each other by as much of a site
+as would not be full of both, were their matter strewn evenly (`give`):
+full voxels are cubes, and a full one sinks as far into another as that is empty.
+Never half a site, though: deeper, a site could not tell the two apart.
+
 What breaks is a face at rest: a beam past its strength,
 and the faces it lies across hold on no more (`crack`).
 That is all that makes other matter of the two sides.
@@ -141,16 +148,18 @@ What bears is all wood; the worlds give no materials.
 
 A motion is stepped at a level of its own:
 the finest at which what its first cut wakes is in `SITES` cubes.
-A voxel of flow's is a cube of that level, whole:
-what of its sites was woken moves as one, as heavy as if all were,
-holding on across a face where any site of it does.
+A voxel of flow's is a cube of that level, as full as its sites woken,
+moving as one and holding on across a face where any site of it does.
+What in a cube is joined to what wakes is woken with it.
+A cube that stands is as full as what stands in it.
 So a tree is no more work than a post:
 sites twice as far across are an eighth as many, stepped half as often.
 The world shows it site by site all the same.
 Flow says where the matter at each level-0 site's middle came from (`shown`),
-and the site woken that stood there is shown:
+of the level-0 sites that held matter,
+and the site woken that stood there is shown where nothing stands:
 what moves keeps its shape at any level.
-What a level costs is that its cubes are whole ("What it gets wrong").
+What a level costs is that its cubes know only how full they are ("What it gets wrong").
 
 Loose matter (leaves) is not simulated:
 it goes with the voxel that bears nearest it, turned as that is,
@@ -183,14 +192,16 @@ and looked for `SLACK` of a site farther than that carries it, no more.
 Where two things share a site, the site counts the one it holds:
 pieces in a heap weigh less than they are.
 
-A level coarser, a cube is one thing, and whole:
-as heavy as if full, meeting as a whole cube,
-holding on as its whole face does.
-So what does not fill its cubes lies as far over what it lies on as they are empty,
-a site at most a level up:
-a kerf that ends within a cube stays open under what stands on it,
+A level coarser, a cube is one thing, and knows only how full it is.
+Two that meet sink into each other as if their matter were strewn evenly.
+Across a kerf, a full cube facing the empty part of another, that is right,
+but short of half a site: a kerf of half a cube closes but for a tenth of one.
+Where matter faces matter, as a branch lying on the ground,
+the two sink into each other;
+where empty faces empty, they sink too little.
+And a cube holds on as its whole face does:
+a thin branch is as strong as a thick one,
 and a hinge thinner than a cube bears as all of the cube's face.
-And a thin branch is as heavy and as strong as a thick one.
 Two things woken in one cube move as one;
 what stands still in a cube that moves is not met,
 and what a later cut frees there stays where it is.
@@ -225,9 +236,9 @@ what was asleep, hit, stayed asleep;
 and what was stepped coarsely had to be stepped finer
 wherever it met, bent past its strength, or was cut.
 
-A coarser cube weighing as much as its sites woken fill of it,
-and holding on across each face as much as they do, all of that in one place:
-a thin branch as heavy and as strong as it is, not as its cube.
+A coarser cube holding on across each face as much as its sites do,
+all of that in one place:
+a thin branch as strong as it is, not as its cube.
 But what hangs on little is loaded slowly ([todo.md](todo.md), "Mechanics"):
 softer branches kept a fallen tree moving till `LONGEST`,
 and a post a metre square left on a site of it still stood.
