@@ -1,0 +1,133 @@
+# Reading
+
+Work by others near ours: physics on a voxel lattice, at many levels, that breaks.
+Gathered in December 2026, mostly from abstracts and project pages;
+_(read)_ marks what was read whole.
+No one was found who lets matter flow through a fixed lattice,
+breaks it and coarsens it at once, let alone in a world without end:
+this gives pieces, not an architecture.
+What to try is in [todo.md](todo.md).
+
+## A coarse cell is pieces, not whole
+
+What [statics.md](statics.md) does in `gather.rs`, and `flow/` does not yet
+([mechanics.md](mechanics.md), "What it gets wrong").
+
+- Molino, Bao, Fedkiw, [A virtual node algorithm](https://doi.org/10.1145/1015706.1015734) (2004):
+  an element a crack parts is copied, a copy to each piece of matter in it.
+- Wang, Jiang, Schroeder, Teran, [adaptive virtual nodes](https://math.ucdavis.edu/~jteran/papers/WJST14.pdf) (2014):
+  the same on an adaptive grid: flags per element, pieces found,
+  copies stitched across faces.
+- Nesme, Kry, Jeřábková, Faure, [composite elements](https://www.cs.mcgill.ca/~cg/projects/composite/composite.pdf) (2009) _(read)_:
+  an octree of hexahedra, a coarse cell to each piece of the finer cells' matter,
+  joined only where finer matter crosses the face;
+  mass and stiffness condensed from the level below, so a cut cell is softer.
+- Dick, Georgii, Westermann, [cuts on a hexahedral multigrid](https://www.cs.cit.tum.de/fileadmin/w00cfj/cg/Research/Publications/2011/Hexahedral_Multigrid_Approach/TVCG11Cutting.pdf) (2011):
+  cut coarse cells copied, the hierarchy updated only along the cut;
+  gluing parted matter into one coarse cell spoils convergence.
+- Patterson, Mitchell, Sifakis, [lattice deformers](https://pages.cs.wisc.edu/~sifakis/papers/nonlinear_lattice_deformer.pdf) (2012):
+  fingers move apart only where a layer of empty voxels parts them; the same flaw.
+
+## Strength does not average as mass does
+
+- Strang, maximal flow through a domain (1983):
+  what a region bears is bounded by its weakest cut.
+  Never stronger for less matter;
+  blind to bending, which depends on the cut's arm.
+  Statics' beams bear their weakest cut ([statics.md](statics.md), "The model").
+- Bažant's crack band ([Cedolin & Bažant](https://store.astm.org/stp28308s.html));
+  peridynamics ([Seleson and others](https://arxiv.org/html/2602.12061v1)):
+  for a coarse element to spend the right energy breaking,
+  its strength must fall as its size to the −1/2.
+  Coarse cells of the same strength are too strong by √(2^l).
+- Gitman, Askes, Sluys (2007):
+  for a material that softens, a representative volume may not exist.
+
+## Lattices that break, at many levels
+
+- Schlangen, van Mier, [the Delft lattice model](https://link.springer.com/doi/10.1007/BF02472449) (1992):
+  beams that bear tension, shear and moment,
+  brittle in tension, removed one by one;
+  near statics' model. Beams oriented at random matched experiments best.
+- Quasicontinuum for lattices: full detail only near a crack's tip.
+  Beex, Peerlings, Geers ([2011](https://orbilu.uni.lu/bitstream/10993/17430/1/BeexPeerlingsGeers2011.pdf), [2014](https://orbilu.uni.lu/handle/10993/17426));
+  Rokoš and others, [with damage](https://arxiv.org/abs/1604.04754) and [extended](https://arxiv.org/abs/1612.03876) (2017),
+  who coarsen again behind the crack, and warn that refining frees elastic energy.
+- Every adaptive scheme found keeps coarse levels elastic, never breaking:
+  they only say where to go finer, as load against strength passes a threshold.
+  Rokoš 2017, a bond's energy, 0.5;
+  Eliáš 2016 ([Mašek, Květoň, Eliáš 2023](https://arxiv.org/abs/2306.15547)), a cell's stress, 0.7,
+  the step thrown away and taken again finer;
+  [Ongaro and others](https://link.springer.com/article/10.1007/s10704-023-00709-8) (2023), peridynamics in dynamics, 0.9;
+  [Rezakhani, Zhou, Cusatis](https://arxiv.org/abs/1702.00695) (2017), 1.0.
+
+## Groups of the octree moved rigidly (`balance`)
+
+- Gräser, Kornhuber, [multigrid for obstacle problems](https://opus4.kobv.de/opus4-matheon/files/511/5266_matheon_graeser_kornhuber_obstacle.pdf) (2009) _(read)_:
+  `balance`'s rounds are projected multilevel relaxation.
+  A coarse group touching a closed contact cannot move,
+  so settling spreads a site a round;
+  truncated coarse moves (all but into the contact) and a warm start help.
+- Gräser, Sander, [TNNMG](https://arxiv.org/abs/1709.04992) (2019):
+  rounds decide which contacts close,
+  one linear V-cycle with them held, then a line search;
+  converges from any start.
+- [Tai, Xu](https://www.ams.org/mcom/2002-71-237/S0025-5718-01-01311-4/) (2002):
+  convergence wants each move to lower the step's energy,
+  not how unbalanced it is.
+- [Smoothed aggregation](https://arxiv.org/pdf/2202.09056):
+  a coarse space of aggregates, each with its six rigid motions;
+  a piece broken off needs its own, or the cycles multiply.
+- Mercier-Aubin, Kry, Winter, Levin, [adaptive rigidification](https://history.siggraph.org/?p=117845) (2022);
+  [Servin, Wang](https://arxiv.org/abs/1510.01507), adaptive model reduction:
+  what does not deform is made rigid, or joined to what it rests on,
+  with hysteresis,
+  so one piece rocking wakes only itself.
+  Mercier-Aubin, Kry (2024), a solver in layers of such groups, coarse to fine:
+  the nearest to `balance` found, its groups from strain rate, not the octree.
+- [Guendelman, Bridson, Fedkiw](https://www.cs.ubc.ca/~rbridson/docs/rigid_bodies.pdf) (2003), shock propagation:
+  a stack settled in one pass up from the ground.
+- [Augmented VBD](https://graphics.cs.utah.edu/research/projects/avbd/Augmented_VBD-SIGGRAPH25_RTL.pdf) (2025):
+  warm-started, a stack of 40 settles in 4 iterations.
+
+## The lattice still, matter flowing through it
+
+What [mechanics.md](mechanics.md) does.
+
+- Kamrin, Rycroft, Nave, [the reference map technique](https://www.math.mcgill.ca/jcnave/papers/elasticity.pdf) (2012):
+  each node of a fixed grid keeps where its matter came from, as `Site` does,
+  strain read from that by differences.
+- Rycroft and others, [many bodies](https://arxiv.org/abs/1810.03015) (2020) _(read)_:
+  a site keeps a few (body, map, share), so two things may share it;
+  one shared velocity kept bodies from parting.
+  Fracture is their open goal;
+  no reference map with fracture or adaptivity was found.
+- [Valkov and others](https://arxiv.org/abs/1409.6183) (2015):
+  a body's shape read through the map from its shape at rest, as ours is.
+- Levin and others, [Eulerian solids with contact](https://www.cs.ubc.ca/paper/eulerian-solid-simulation-contact) (2011);
+  Fan and others, [Eulerian-on-Lagrangian](https://www.cs.ubc.ca/~yefan/EoL_preprint.pdf) (2013):
+  rigid motion carried exactly, only what is off it read from the grid.
+- Yin, Mercier, Nave, [characteristic maps](https://arxiv.org/abs/1309.2731):
+  |det ∇ξ − 1| shows where a map shows matter twice or not at all.
+- Hu and others, [CPIC](https://par.nsf.gov/servlets/purl/10088895) (2018):
+  a node and a particle trade only on the same side of a cut.
+- Wolper and others, [AnisoMPM](https://par.nsf.gov/servlets/purl/10180979) (2020):
+  strength by the direction of a grain, for wood.
+- Gao and others, [adaptive GIMP](https://www.math.ucla.edu/~cffjiang/research/agimp/AGIMP.pdf) (2017);
+  Bird and others, [an implicit octree MPM](https://arxiv.org/abs/2606.09275) (2026).
+
+## A coarse element's stiffness
+
+For [todo.md](todo.md)'s cell from the continuum.
+
+- Kharevych and others, [numerical coarsening](https://history.siggraph.org/?p=108809) (2009);
+  Chen, Levin, Matusik, Kaufman, [dynamics-aware](https://people.csail.mit.edu/desaic/projects/desdyn.html) (2017):
+  a coarse element fitted so its lowest modes are the fine structure's.
+- Grinspun, Krysl, Schröder, [CHARMS](https://history.siggraph.org/?p=118412) (2002):
+  levels of detail by refining the basis, not splitting elements.
+
+## In games
+
+- Teardown: voxels as rigid bodies, a prototype of structural integrity.
+- NVIDIA Blast, [its stress solver](https://nvidia-omniverse.github.io/PhysX/blast/docs/api/extensions/ext_stress.html):
+  bonds of prefractured chunks, broken by the stress they bear.
