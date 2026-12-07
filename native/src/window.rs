@@ -3,7 +3,8 @@
 //! the device by its engine's painter (gpu.rs), egui over it. A device can
 //! be lost (a hang the driver resets, memory running out): then all that
 //! lives on it is made again, and the window goes on from where it was,
-//! the world and what engines made of it kept.
+//! the world and what engines made of it kept. Hangs were seen after minutes
+//! of walking on Intel UHD with Mesa, never headless.
 
 use std::cell::RefCell;
 use std::rc::Rc;

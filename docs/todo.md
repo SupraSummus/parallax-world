@@ -1,6 +1,7 @@
 # To do
 
-Known problems, measured or derived, by the part they are in, then open ideas.
+Known problems, measured or derived, by the part they are in, then open ideas:
+each one a commit here can finish now.
 Numbers are for the forest at 1280×800, as measured when written.
 
 ## Generating
@@ -541,14 +542,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   of the forest from its spawn it hid a few dozen of fourteen thousand chunks,
   and the GPU found a third of those it hid showing after all.
 
-- **The native frontend is missing pieces.**
-  Its camera is f64, not fixed point,
+- **Native's camera is f64, not fixed point**,
   and the GPU gets the eye in f32:
   far from the origin it loses its fraction.
-  Walking in the window for minutes, a frame sometimes takes seconds
-  until the driver resets the GPU (seen on Intel UHD with Mesa);
-  the window then makes its device again (`window.rs`).
-  Why is open: the same views and paths, drawn headless, take milliseconds.
 - **Native's world lists all it is asked for every frame** (`World::update`),
   thousands of tiles when flying fast, and frees what comes far:
   a tile is made with all those above and below it (`made_with`),
@@ -752,22 +748,6 @@ Numbers are for the forest at 1280×800, as measured when written.
   A seed's regions take longest, then its survey.
   If CI is still too slow, the contract at seeds but `SEED`
   (`worldgen/src/entry.rs`) could run only on main.
-- **LLVM 21 compiles AVX-512 code wrong (lavapipe).**
-  It may rematerialise a vector of all ones into a register past 15
-  in an encoding that cannot name one: the ones land in another register,
-  and that one keeps what it held
-  ([llvm/llvm-project#169009](https://github.com/llvm/llvm-project/pull/169009),
-  fixed in LLVM 22).
-  Where it strikes moves with the CPU LLVM tunes for and the shader's shape.
-  Ubuntu 26.04's Mesa 26.0.8 on LLVM 21.1.8, tuned for Zen 4
-  (CI's EPYC 9V74 runners), reads ymm29 in `voxels.wgsl`'s march unwritten,
-  and most rays run out of steps.
-  So CI's `native-gpu` runs without AVX-512, until its Mesa is on LLVM 22.
-  To reproduce on a CPU with Zen 4's AVX-512:
-  that Mesa (in a chroot will do),
-  `llvm::sys::getHostCPUName` made to return `znver4` by `LD_PRELOAD`,
-  and `MESA_SHADER_CACHE_DISABLE=true`,
-  else lavapipe reuses what it compiled for another CPU.
 - **The layout has more to sort.**
   - `worldgen` holds more than generating:
     `checks/` and `cost.rs`, which only tests and examples use.
@@ -844,9 +824,6 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Sway
 
-- **It has not been seen moving**: only in pictures of a view (`pnpm shot --wind`).
-  Whether it looks like wind, and what `SPEED` and the gusts should be,
-  is for a window to show.
 - **In the world it has one level**, a cube about the camera (`native/src/sway.rs`):
   past its faces trees stand still.
   Cubes of as many cells of each coarser level, one about another
@@ -905,10 +882,6 @@ Numbers are for the forest at 1280×800, as measured when written.
   contacts kept from the step before;
   or rounds that only say which contacts close, then one linear V-cycle (TNNMG).
   Aimed at the steps that land.
-- Mechanics has been seen only in pictures, a tree of the forest felled headless
-  (`pnpm shot --replay` of strokes, with `--shots`): not in the window, as one cuts.
-  Nor has the most speed: a fall, the tree's and the body's, is slower for it,
-  by how much to the eye is not known.
 - Mechanics faster.
   What lies still could be left unstepped, as what would only be done again;
   a level's groups could share the cores.
