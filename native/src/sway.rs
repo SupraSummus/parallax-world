@@ -20,16 +20,16 @@ use crate::mechanics::{Kind, MATTER, faces, kind};
 use crate::threads::Post;
 use crate::view::Vec3;
 
-/** The level its cells are sites of: where a tree's sway is as at level 0, at a fraction of the cost (docs/sway.md). */
-const LEVEL: u32 = 2;
+/** The level its cells are sites of: where a tree's sway is nearly as at level 0, at a fraction of the cost (docs/sway.md). */
+const LEVEL: u32 = 3;
 /** Cells a side of the cube about the camera that sways. */
-pub const SIDE: usize = 64;
+pub const SIDE: usize = 32;
 /** Cells the camera may be from the cube's middle, each way; past that, another, its corner a multiple of this. */
-const OFF: i64 = 8;
+const OFF: i64 = 4;
 /** How heavy loose matter is, kg/m³: leaves, not wood. */
 const LIGHT: f64 = 60.0;
-/** How fast waves cross matter, m/s: a tree of the forest sways in two seconds. */
-const SPEED: f64 = 30.0;
+/** How stiff matter is, as how fast a push runs along a beam of it, m/s: a tree of the forest sways in two seconds. */
+const SPEED: f64 = 400.0;
 /** A step, s, at most: asked for more, as by frames far apart, time passes slower. */
 const LONGEST: f64 = 1.0 / 15.0;
 /** How long the wind is taken to have blown on matter it finds at rest, s: one step, that leaves it leaning. */
@@ -231,7 +231,7 @@ mod tests {
         let (mut low, mut high, mut under) = (0.0, 0.0, 0.0);
         for _ in 0..240 {
             let swayed = sway.frame([0.0; 3], 1.0 / 60.0).expect("an answer").expect("what sways");
-            (low, high, under) = (low + out(&swayed, [1, 8, 1]), high + out(&swayed, [1, 44, 1]), under + out(&swayed, [1, -12, 1]).abs());
+            (low, high, under) = (low + out(&swayed, [1, 8, 1]), high + out(&swayed, [1, 44, 1]), under + out(&swayed, [1, -24, 1]).abs());
         }
         assert!(high > low && low > 0.0 && high > 1.0, "{low} low on the post, {high} high");
         assert_eq!(under, 0.0, "the ground");

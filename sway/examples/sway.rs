@@ -18,8 +18,8 @@ use worldgen::units::{UNIT_SIZE, m};
 /** Wood and leaves, kg/m³, as native/src/mechanics.rs has what bears and what is loose. */
 const WOOD: f64 = 600.0;
 const LEAVES: f64 = 60.0;
-/** How fast waves cross matter, m/s, if not said: what a tree's sway takes follows from it. */
-const SPEED: f64 = 40.0;
+/** How stiff matter is, as how fast a push runs along a beam of it, m/s, if not said: what a tree's sway takes follows from it. */
+const SPEED: f64 = 400.0;
 /** How far from the trunk matter is of the field, lattice units: what it is joined to farther is held still. */
 const ACROSS: i64 = m(6.0);
 const DT: f64 = 1.0 / 60.0;
@@ -100,7 +100,7 @@ fn main() {
     let speed = std::env::args().nth(1).map_or(SPEED, |a| a.parse().expect("a speed"));
     let (matter, top) = tree();
     let free = matter.values().filter(|m| m.is_finite()).count();
-    println!("a tree of {free} sites, {} held about it; its top {:?}; waves at {speed} m/s", matter.len() - free, top);
+    println!("a tree of {free} sites, {} held about it; its top {:?}; stiff as {speed} m/s", matter.len() - free, top);
     println!("level  cells  sway s  left after one  rounds/step  ms/step  lean m  about it  off level 0");
     let mut fine: Vec<f64> = Vec::new();
     for level in 0..4 {
