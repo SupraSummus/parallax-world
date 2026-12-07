@@ -168,6 +168,10 @@ and shows where nothing that bears is.
 It runs on a thread of its own, with the world as that thread has it,
 and the changes show when due:
 each site the voxel at its middle, as often as it is told, not each step.
+This thread alone tells the world of a cut, as of all that moves,
+in the order it finds them:
+so nothing found before a cut shows where it cut,
+and a cut shows no sooner than this thread takes it.
 When all of it has lain still for a while (`STILL`, `RESTS`),
 or been followed for long enough (`LONGEST`),
 it is the world's again as it shows, and the field is kept no longer,

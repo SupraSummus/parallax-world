@@ -34,16 +34,16 @@ pub fn grove() -> worldgen::World {
 
 /**
  * Cuts `sites` of `world`, as a stroke does, and simulates what that sets
- * moving till it lies still, or for `seconds`: what each site whose
- * matter changed holds then (not where only what holds on did), and what
- * was found.
+ * moving till it lies still, or for `seconds`: what each site but those
+ * cut whose matter changed holds then (not where only what holds on did),
+ * and what was found. The world is as mechanics told it.
  */
 fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
-    world.edits.change(sites.iter().map(|&s| (s, (Held::default(), 0))));
     let mut was = View::new(world, &world.edits.sites());
+    let cut: FastSet<[i64; 3]> = sites.iter().copied().collect();
     let (mut changed, mut found, time) = (FastMap::default(), String::new(), std::cell::Cell::new(0.0));
     let mut tell = |told| match told {
-        Told::Frame(t, changes) => {
+        Told::Frame(t, _, changes) => {
             time.set(t);
             changed.extend(changes);
         }
@@ -54,7 +54,8 @@ fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (Fas
     field.cut(sites, &mut tell);
     while time.get() < seconds && field.step(&mut tell) {}
     world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
-    (changed.into_iter().filter(|&(s, (held, _))| was.held(s) != held).map(|(s, (held, _))| (s, held)).collect(), found)
+    let changed = changed.into_iter().filter(|&(s, (held, _))| !cut.contains(&s) && was.held(s) != held);
+    (changed.map(|(s, (held, _))| (s, held)).collect(), found)
 }
 
 /** What `world` holds at `site` now, edits and all. */
@@ -263,7 +264,7 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
     {
         let mut tell = |told| match told {
             Told::Start => starts += 1,
-            Told::Frame(_, changes) => changed.extend(changes),
+            Told::Frame(_, _, changes) => changed.extend(changes),
             Told::Done(done, _) => cuts += done,
         };
         for stroke in &strokes {
@@ -278,5 +279,36 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
     world.edits.change(strokes.concat().into_iter().map(|s| (s, (Held::default(), 0))).chain(changed));
     for x in [1, 41] {
         assert!((8..48).all(|y| (y == 47) != (now(&world, [x, y, 1]) == Kind::Bearing)), "post at x = {x} a site lower");
+    }
+}
+
+/**
+ * What is cut while it moves stays cut: the world, as mechanics tells it,
+ * holds what mechanics holds. The grove's first post, cut through, drops
+ * down its kerf; its top is cut as the world shows it then: as it wakes,
+ * and as it falls, between two things told (EVERY is six steps).
+ */
+#[test]
+fn what_is_cut_while_it_moves_stays_cut() {
+    for steps in [0, 9] {
+        let world = Arc::new(grove());
+        let mut field = Field::new(world.clone());
+        let mut tell = |t| {
+            if let Told::Frame(_, _, changes) = t {
+                world.edits.change(changes);
+            }
+        };
+        field.cut(layer(8).collect(), &mut tell);
+        for _ in 0..steps {
+            field.step(&mut tell);
+        }
+        let mut shown = View::new(&world, &world.edits.sites());
+        let top: Vec<[i64; 3]> = (40..48).flat_map(layer).filter(|&s| shown.kind(s) == Kind::Bearing).collect();
+        field.cut(top, &mut tell);
+        while field.step(&mut tell) {}
+        let mut world_now = View::new(&world, &world.edits.sites());
+        for s in (0..56).flat_map(|y| around([2, y, 2], 2)) {
+            assert_eq!(kind(&world_now.held(s)), field.view.kind(s), "at {s:?}, cut {steps} steps in");
+        }
     }
 }

@@ -719,11 +719,6 @@ impl World {
         }
     }
 
-    /** Takes `sites` (level 0) out of the world: `change`, each to hold nothing, holding on to nothing. */
-    pub fn take_out(&mut self, sites: impl IntoIterator<Item = [i64; 3]>) -> bool {
-        self.change(sites.into_iter().map(|site| (site, (Held::default(), 0))))
-    }
-
     /**
      * Has each of `changes` (level-0 sites) hold what it says, holding on
      * as it says (worldgen's Edits): the tiles they are in, at every
@@ -1165,8 +1160,9 @@ mod tests {
             let pit: Vec<[i64; 3]> = (0..64).map(|k| [4 + k % 4, -4 + k / 16, 4 + k / 4 % 4]).collect();
             let site = [9, -2, 9];
             assert!(at(&world, 0, site) != 0 && at(&world, 2, [1, -1, 1]) != 0, "ground");
-            assert!(world.take_out(pit.iter().copied().chain([site.map(i64::from)])));
-            assert!(!world.take_out([site.map(i64::from)]), "taken out already");
+            let out = |s: [i64; 3]| (s, Default::default());
+            assert!(world.change(pit.iter().copied().chain([site.map(i64::from)]).map(out)));
+            assert!(!world.change([out(site.map(i64::from))]), "taken out already");
             made(&mut world, lit);
             assert_eq!(at(&world, 0, [5, -3, 5]), 0, "{lit:?}: the pit at level 0");
             assert_eq!(at(&world, 1, [2, -2, 3]), 0, "{lit:?}: the pit at level 1");
