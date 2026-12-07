@@ -1,28 +1,32 @@
 //! A coarser level measured from a finer one, every level by the same
-//! rule: each cell of 2^l·Z³ keeps, for each pair of its faces, how much
-//! its matter joins them and how strongly, and what it weighs on each.
+//! rule: each cell of 2^l·Z³ keeps, for each pair of the nodes on its
+//! faces, how much its matter joins them and how strongly, and what it
+//! weighs on each.
 //!
-//! A level's nodes are the faces between its cells, each joined to the
-//! other faces of the same cell by a beam: up to 15 to a cell, each its
-//! section and its strength. A cell's beams are found from the finer
-//! level as what moving one of its faces does to the others: each face
-//! held as one (a handle) and moved alone along each axis, the matter
-//! between at rest where that leaves it, the handles' reactions are the
-//! cell's stiffness between its faces, and the beams' sections those
-//! whose stiffness is nearest it. A beam pulled alone, its two faces
-//! apart, takes as much of the finer matter's strength as it shows in
-//! its own. Matter that only lies near other matter in a cell does not
-//! join it, so a truss stays a truss; a cell's weight hangs on the faces
-//! its matter reaches, as much as each is joined.
+//! A level's nodes are pieces of the faces between its cells: the finer
+//! nodes on a face are one piece as either cell's matter joins them, so a
+//! face a cut parts is as many nodes as pieces, and what lies apart in a
+//! cell stays apart. Each node is joined to the others of the same cell
+//! by a beam where the cell's own matter joins them. A cell's beams are
+//! found from the finer level as what moving one of its nodes does to
+//! the others: each held as one (a handle) and moved alone along each
+//! axis, the matter between at rest where that leaves it, the handles'
+//! reactions are the cell's stiffness between them, and the beams'
+//! sections those whose stiffness is nearest it. A beam bears what the
+//! weakest cut between its two nodes does, as a full cell's bears its
+//! own: so a cut inside a cell, or a narrowing, weakens the beams across
+//! it. A cell's weight hangs on the nodes its matter reaches, as much as
+//! each is joined.
 
-use crate::bodies::{each, find, moved, used};
+use crate::bodies::{each, find, moved};
 use crate::lattice::*;
 use crate::model::*;
 use std::collections::{BTreeMap, HashMap};
 
-/// A cell's matter: its free parts (finer nodes inside it), its faces
-/// (each named by the cell across), and the finer bonds between them.
-/// Its places are its free parts first, then a handle to each face.
+/// A cell's matter: its free parts (finer nodes inside it), the pieces
+/// of its faces it reaches (each the coarser node it is), and the finer
+/// bonds between them. Its places are its free parts first, then a
+/// handle to each piece of a face.
 #[derive(Default)]
 struct Cell {
     free: Vec<usize>,
@@ -31,23 +35,12 @@ struct Cell {
 }
 
 impl Cell {
-    fn handle(&mut self, other: usize) -> usize {
+    fn handle(&mut self, node: usize) -> usize {
         self.free.len()
-            + self.across.iter().position(|&c| c == other).unwrap_or_else(|| {
-                self.across.push(other);
+            + self.across.iter().position(|&k| k == node).unwrap_or_else(|| {
+                self.across.push(node);
                 self.across.len() - 1
             })
-    }
-
-    /// Which of its handles its matter joins: a piece of each.
-    fn pieces(&self) -> Vec<usize> {
-        let nf = self.free.len();
-        let mut parent: Vec<usize> = (0..nf + self.across.len()).collect();
-        for &(i, j, _) in &self.bonds {
-            let (a, b) = (find(&mut parent, i), find(&mut parent, j));
-            parent[a] = b;
-        }
-        (0..self.across.len()).map(|h| find(&mut parent, nf + h)).collect()
     }
 }
 
@@ -185,6 +178,55 @@ fn solve(mut a: Vec<Vec<f64>>, rhs: usize) -> Vec<Vec<f64>> {
     (0..n).map(|r| (0..rhs).map(|k| if small(a[r][r]) { 0.0 } else { a[r][n + k] / a[r][r] }).collect()).collect()
 }
 
+/// How much can pass from the nodes `from` to the nodes `to` through
+/// edges each bearing as much as its capacity either way: the least of
+/// what any cut between them bears (max-flow, min-cut).
+fn max_flow(n: usize, edges: &[(usize, usize, f64)], from: &[usize], to: &[usize]) -> f64 {
+    let (source, sink) = (n, n + 1);
+    let mut cap = vec![vec![0.0; n + 2]; n + 2];
+    for &(u, v, c) in edges {
+        cap[u][v] += c;
+        cap[v][u] += c;
+    }
+    for &u in from {
+        cap[source][u] = f64::INFINITY;
+    }
+    for &v in to {
+        cap[v][sink] = f64::INFINITY;
+    }
+    let small = 1e-12 * edges.iter().map(|e| e.2).fold(0.0, f64::max);
+    let mut flow = 0.0;
+    loop {
+        // The shortest path with room left, breadth first.
+        let mut came = vec![usize::MAX; n + 2];
+        came[source] = source;
+        let mut queue = std::collections::VecDeque::from([source]);
+        while let Some(u) = queue.pop_front() {
+            for v in 0..n + 2 {
+                if came[v] == usize::MAX && cap[u][v] > small {
+                    came[v] = u;
+                    queue.push_back(v);
+                }
+            }
+        }
+        if came[sink] == usize::MAX {
+            return flow;
+        }
+        let (mut most, mut v) = (f64::INFINITY, sink);
+        while v != source {
+            most = most.min(cap[came[v]][v]);
+            v = came[v];
+        }
+        let mut v = sink;
+        while v != source {
+            cap[came[v]][v] -= most;
+            cap[v][came[v]] += most;
+            v = came[v];
+        }
+        flow += most;
+    }
+}
+
 /// The next level up: each cell's beams measured against a full cell's of
 /// its material, class by class, so that a full cell is `SECTION` of its
 /// material at every level. Faces held rigid stiffen a cell, and leave
@@ -195,12 +237,12 @@ pub fn gathered(fine: &Lattice) -> Lattice {
 }
 
 /// A full cell's beams, by class: section over the spacing squared, and
-/// how much stronger than its material.
+/// what its weakest cut bears over the spacing squared and the
+/// material's strength.
 type Full = [(f64, f64); 2];
 
 /// What a full cell of a material measures as, by class: its beams'
-/// sections over the spacing squared, and how much stronger than the
-/// material they are.
+/// sections, and what their weakest cuts bear.
 fn full(mat: Mat) -> Full {
     static KNOWN: std::sync::Mutex<Vec<(&'static str, Full)>> = std::sync::Mutex::new(Vec::new());
     if let Some((_, known)) = KNOWN.lock().unwrap().iter().find(|(name, _)| *name == mat.name) {
@@ -214,11 +256,11 @@ fn full(mat: Mat) -> Full {
         if coarse.around[i].contains(&[0; 3]) && coarse.around[j].contains(&[0; 3]) {
             let k = class(coarse.nodes[i].x, coarse.nodes[j].x, centre([0; 3], 1));
             sum[k].0 += 4.0 * b[0].a / (s * s);
-            sum[k].1 += b[0].mat.ft / mat.ft;
+            sum[k].1 += 4.0 * b[0].a * b[0].mat.ft / (s * s * mat.ft);
             sum[k].2 += 1.0;
         }
     }
-    let known = sum.map(|(a, f, n)| if n > 0.0 { (a / n, f / n) } else { (1.0, 1.0) });
+    let known = sum.map(|(a, c, n)| if n > 0.0 { (a / n, c / n) } else { (1.0, 1.0) });
     KNOWN.lock().unwrap().push((mat.name, known));
     known
 }
@@ -245,11 +287,10 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
         .map(|b| cell_of(*fine.around[b.i].iter().find(|s| fine.around[b.j].contains(s)).expect("a beam is inside a cell")))
         .collect();
     let n = sites.len();
-    let face = |a: usize, b: usize| if sites[a] < sites[b] { (a, b) } else { (b, a) };
     let mut cells: Vec<Cell> = (0..n).map(|_| Cell::default()).collect();
     let mut mats: Vec<Vec<(Mat, f64)>> = vec![Vec::new(); n];
-    // On each face: what weighs on it, and whether anything on it is held.
-    let mut faces: BTreeMap<(usize, usize), (f64, bool)> = BTreeMap::new();
+    // Each fine node on a face, by the face; each in a cell, in the cell.
+    let mut faces: BTreeMap<(usize, usize), Vec<usize>> = BTreeMap::new();
     for (v, &[x, y]) in between.iter().enumerate() {
         let part = &fine.nodes[v];
         for c in if x == y { vec![x] } else { vec![x, y] } {
@@ -261,35 +302,19 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
         if x == y {
             cells[x].free.push(v);
         } else {
-            let f = faces.entry(face(x, y)).or_default();
-            f.0 += part.m;
-            f.1 |= part.held;
+            faces.entry(if sites[x] < sites[y] { (x, y) } else { (y, x) }).or_default().push(v);
         }
     }
-    // A fine node in a cell is itself there; on its face, that face.
-    let mut place = vec![usize::MAX; fine.nodes.len()];
-    for cell in &cells {
-        for (k, &v) in cell.free.iter().enumerate() {
-            place[v] = k;
-        }
-    }
+    // What each cell's own matter joins: each fine node seen from either
+    // of its two cells (2v and 2v + 1), joined as that cell's bonds join it.
+    let side = |v: usize, c: usize| 2 * v + usize::from(between[v][0] != c);
+    let mut parent: Vec<usize> = (0..2 * fine.nodes.len()).collect();
     for (b, bond) in fine.bonds.iter().enumerate() {
-        let c = lies[b];
-        let mut at = |v: usize| match between[v] {
-            [x, y] if x == c && y == c => place[v],
-            [x, y] => cells[c].handle(if x == c { y } else { x }),
-        };
-        let (i, j) = (at(bond.i), at(bond.j));
-        cells[c].bonds.push((i, j, b));
+        let (i, j) = (find(&mut parent, side(bond.i, lies[b])), find(&mut parent, side(bond.j, lies[b])));
+        parent[i] = j;
     }
-    // A cell is held if all in it is; a face, if anything on it is, or
-    // either cell.
+    let root: Vec<usize> = (0..parent.len()).map(|v| find(&mut parent, v)).collect();
     let held: Vec<bool> = cells.iter().map(|c| !c.free.is_empty() && c.free.iter().all(|&v| fine.nodes[v].held)).collect();
-    for (c, cell) in cells.iter().enumerate() {
-        for &o in &cell.across {
-            faces.entry(face(c, o)).or_default();
-        }
-    }
     let mat_of = |cs: &[usize]| {
         let mut all: Vec<(Mat, f64)> = Vec::new();
         for &(m, w) in cs.iter().flat_map(|&c| &mats[c]) {
@@ -300,20 +325,70 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
         }
         all.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map_or(STONE, |m| m.0)
     };
-    let centre = |c: usize| centre(sites[c], level);
-    let node: HashMap<(usize, usize), usize> = faces.keys().enumerate().map(|(k, &f)| (f, k)).collect();
-    let mut nodes: Vec<Node> = faces
+    // Each piece a node at the middle of its face: what weighs on it,
+    // held if anything on it is, or either cell.
+    let mut piece = vec![usize::MAX; fine.nodes.len()];
+    let (mut nodes, mut around) = (Vec::new(), Vec::new());
+    for (&(a, b), on) in &faces {
+        let mut joins: Vec<usize> = (0..on.len()).collect();
+        for c in [a, b] {
+            let mut first: HashMap<usize, usize> = HashMap::new();
+            for (k, &v) in on.iter().enumerate() {
+                let f = *first.entry(root[side(v, c)]).or_insert(k);
+                let (x, y) = (find(&mut joins, k), find(&mut joins, f));
+                joins[x] = y;
+            }
+        }
+        let mut made: HashMap<usize, usize> = HashMap::new();
+        for (k, &v) in on.iter().enumerate() {
+            let root = find(&mut joins, k);
+            let id = *made.entry(root).or_insert_with(|| {
+                let x = mul(add(centre(sites[a], level), centre(sites[b], level)), 0.5);
+                nodes.push(Node { x, m: 0.0, mat: mat_of(&[a, b]), held: held[a] || held[b] });
+                around.push([sites[a], sites[b]]);
+                nodes.len() - 1
+            });
+            piece[v] = id;
+            let (part, node) = (&fine.nodes[v], &mut nodes[id]);
+            node.m += part.m;
+            node.held |= part.held;
+        }
+    }
+    // A fine node in a cell is itself there; on a face, its piece.
+    let mut place = vec![usize::MAX; fine.nodes.len()];
+    for cell in &cells {
+        for (k, &v) in cell.free.iter().enumerate() {
+            place[v] = k;
+        }
+    }
+    for (b, bond) in fine.bonds.iter().enumerate() {
+        let c = lies[b];
+        let mut at = |v: usize| if between[v] == [c, c] { place[v] } else { cells[c].handle(piece[v]) };
+        let (i, j) = (at(bond.i), at(bond.j));
+        cells[c].bonds.push((i, j, b));
+    }
+    // Each cell's places: the pieces of its own matter each is in, a free
+    // part one, a handle as many as its fine nodes are in.
+    let reach: Vec<Vec<Vec<usize>>> = cells
         .iter()
-        .map(|(&(a, b), &(m, on_held))| Node {
-            x: mul(add(centre(a), centre(b)), 0.5),
-            m,
-            mat: mat_of(&[a, b]),
-            held: on_held || held[a] || held[b],
+        .enumerate()
+        .map(|(c, cell)| {
+            let mut reach: Vec<Vec<usize>> = cell.free.iter().map(|&v| vec![root[side(v, c)]]).collect();
+            reach.resize(cell.free.len() + cell.across.len(), Vec::new());
+            for &(i, j, b) in &cell.bonds {
+                for (place, v) in [(i, fine.bonds[b].i), (j, fine.bonds[b].j)] {
+                    if !reach[place].contains(&root[side(v, c)]) {
+                        reach[place].push(root[side(v, c)]);
+                    }
+                }
+            }
+            reach
         })
         .collect();
+    let joins = |c: usize, a: usize, b: usize| reach[c][a].iter().any(|r| reach[c][b].contains(r));
+    let centre = |c: usize| centre(sites[c], level);
     let s = spacing(level);
-    let ends: Vec<Vec<usize>> =
-        cells.iter().enumerate().map(|(c, cell)| cell.across.iter().map(|&o| node[&face(c, o)]).collect()).collect();
+    let ends: Vec<Vec<usize>> = cells.iter().map(|cell| cell.across.clone()).collect();
     let at: Vec<Vec<V3>> = ends.iter().map(|e| e.iter().map(|&k| nodes[k].x).collect()).collect();
     let mat: Vec<Mat> = (0..n).map(|c| mat_of(&[c])).collect();
     let fulls: Vec<Full> = mat.iter().map(|&m| if against_full { full(m) } else { [(1.0, 1.0); 2] }).collect();
@@ -338,33 +413,36 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
                     }
                 }
             }
-            let piece = cell.pieces();
-            for (a, b, stiff) in beams(&k, at, &|a, b| piece[a] == piece[b]) {
-                // The beam pulled alone, a unit apart: the finer matter's
-                // forces, and how much of its strength it uses.
-                let e = unit(sub(at[b], at[a]));
-                let pulled: Vec<V3> = (0..lat.bonds.len())
-                    .map(|n| {
-                        (0..3)
-                            .fold([0.0; 3], |f, s| add(f, add(mul(cases[3 * b + s][n], e[s] / 2.0), mul(cases[3 * a + s][n], -e[s] / 2.0))))
+            // The cell's finer matter as a graph, faces not made one: what
+            // each finer bond bears in tension, which nodes are on each face.
+            let mut local: HashMap<usize, usize> = HashMap::new();
+            let mut on: Vec<Vec<usize>> = vec![Vec::new(); at.len()];
+            let mut edges = Vec::new();
+            for (&(i, j, b), bond) in cell.bonds.iter().zip(&lat.bonds) {
+                let mut node = |place: usize, v: usize| {
+                    let n = local.len();
+                    *local.entry(v).or_insert_with(|| {
+                        if place >= nf {
+                            on[place - nf].push(n);
+                        }
+                        n
                     })
-                    .collect();
-                // Each finer bond as much as it holds of the work done:
-                // where the matter narrows, most of it.
-                let (mut held, mut work) = (0.0, 0.0);
-                for ((b, f), u) in lat.bonds.iter().zip(&pulled).zip(used(&lat, &pulled)) {
-                    let w = b.energy(*f);
-                    held += w * u;
-                    work += w;
-                }
-                let fine_used = if work > 0.0 { held / work } else { 0.0 };
+                };
+                let (u, v) = (node(i, fine.bonds[b].i), node(j, fine.bonds[b].j));
+                edges.push((u, v, bond.a * bond.mat.ft));
+            }
+            for (a, b, stiff) in beams(&k, at, &|a, b| joins(c, nf + a, nf + b)) {
                 let length = norm(sub(at[b], at[a]));
-                let own = mat.used(mat.e / length, 0.0);
-                let stronger = if fine_used > 0.0 { own / fine_used } else { 1.0 };
                 let k = class(at[a], at[b], centre(c));
                 let section = stiff * length / mat.e / (s * s);
                 let section = if against_full { section * SECTION[k] / full[k].0 } else { section };
-                found.push((a, b, section * s * s * mat.e / length, stronger / full[k].1));
+                // A beam bears what its weakest cut does, as a full cell's
+                // bears its own: so a cut inside a cell, or matter
+                // narrowing, weakens the beams across it.
+                let measure = if against_full { SECTION[k] / full[k].1 } else { 1.0 };
+                let cut = max_flow(local.len(), &edges, &on[a], &on[b]);
+                let stronger = measure * cut / (section * s * s * mat.ft);
+                found.push((a, b, section * s * s * mat.e / length, stronger));
             }
         }
         found
@@ -372,16 +450,21 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
     let mut bonds = Vec::new();
     for (c, cell) in cells.iter().enumerate() {
         let (found, ends, at, mat) = (&found[c], &ends[c], &at[c], mat[c]);
-        // The cell's weight on its faces, as much as each is joined.
-        let mass: f64 = cell.free.iter().map(|&v| fine.nodes[v].m).sum();
+        // The cell's weight on the faces its matter reaches, as much as
+        // each is joined; matter that reaches none, on all alike.
         let mut joined = vec![0.0; at.len()];
         for &(a, b, k, _) in found {
             joined[a] += k;
             joined[b] += k;
         }
-        let total: f64 = joined.iter().sum();
-        for (h, &k) in ends.iter().enumerate() {
-            nodes[k].m += mass * if total > 0.0 { joined[h] / total } else { 1.0 / at.len() as f64 };
+        let nf = cell.free.len();
+        for (place, &v) in cell.free.iter().enumerate() {
+            let reach: Vec<usize> = (0..at.len()).filter(|&h| joins(c, place, nf + h)).collect();
+            let reach = if reach.is_empty() { (0..at.len()).collect() } else { reach };
+            let total: f64 = reach.iter().map(|&h| joined[h]).sum();
+            for &h in &reach {
+                nodes[ends[h]].m += fine.nodes[v].m * if total > 0.0 { joined[h] / total } else { 1.0 / reach.len() as f64 };
+            }
         }
         for &(a, b, k, stronger) in found {
             if !(nodes[ends[a]].held && nodes[ends[b]].held) {
@@ -390,13 +473,13 @@ fn measured(fine: &Lattice, against_full: bool) -> Lattice {
             }
         }
     }
-    let around = faces.keys().map(|&(a, b)| [sites[a], sites[b]]).collect();
     Lattice { level, nodes, bonds, around }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bodies::settle;
 
     /// A bar of steel, gathered: it weighs as much at every level.
     #[test]
@@ -408,6 +491,29 @@ mod tests {
         for _ in 0..3 {
             lat = gathered(&lat);
             assert!((weight(&lat) / whole - 1.0).abs() < 1e-9, "{} against {whole}", weight(&lat));
+        }
+    }
+
+    /// A bar held at one end, cut through inside a cell of every level:
+    /// no coarser level joins its halves through the faces it is cut
+    /// between, and the far half falls at each; uncut, nothing does.
+    #[test]
+    fn a_bar_cut_through_falls_at_every_level() {
+        for cut in [false, true] {
+            let fill = move |x: V3| {
+                let gap = cut && (0.5..0.625).contains(&x[0]);
+                (x[0].abs() < 2.0 && x[1].abs() < 0.2 && x[2].abs() < 0.2 && !gap).then_some((STEEL, x[0] < -1.5))
+            };
+            let mut lat = build(0, &solids(0, [-2.0, -1.0, -1.0], [2.0, 1.0, 1.0], &fill));
+            for level in 0..4 {
+                if level > 0 {
+                    lat = gathered(&lat);
+                }
+                let fallen = settle(&lat).fallen;
+                // The far half: 1.375 m of the 3.375 m not held.
+                let far = if cut { 1.375 / 3.375 } else { 0.0 };
+                assert!((fallen - far).abs() < 0.1, "cut {cut}, level {level}: {fallen} fell, not {far}");
+            }
         }
     }
 }

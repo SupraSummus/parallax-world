@@ -1,8 +1,9 @@
 //! Cells of 2^l·Z³, the octree the worlds' levels are (docs/architecture.md):
 //! a site p of level l is the cube [2^l p, 2^l (p + 1)), keyed here by
 //! its least corner in level-0 units, its 6 faces shared with its
-//! neighbours. At every level a node is a face, and a cell joins its
-//! faces by beams, 15 to a cell. A level's cells are given (here from
+//! neighbours. At every level a node is a face, or a piece of one that a
+//! cut parts (gather.rs), and a cell joins its faces by beams, 15 to a
+//! full cell. A level's cells are given (here from
 //! what fills space, at level 0; gather.rs measures a coarser level from
 //! a finer one): what weighs on each face, and the beams between them,
 //! each its section and strength. A cell full of a material has the same
@@ -65,8 +66,8 @@ pub struct Lattice {
     /// `PER_BEAM` to a beam, one after another.
     pub bonds: Vec<Bond>,
     /// The two cells each node lies between, the lesser first (sites in
-    /// level-0 units); a node inside a cell of a coarser level is where
-    /// two of its finer cells meet.
+    /// level-0 units), one or more nodes to a face; a node inside a cell
+    /// of a coarser level is where two of its finer cells meet.
     pub around: Vec<[[i64; 3]; 2]>,
 }
 

@@ -1,13 +1,13 @@
 //! Nodes and the bonds that join them: what one weighs, what one carries.
 //!
-//! A node is a face between two cells of a level; each cell joins its
-//! faces by beams, and a beam is four bonds: springs at points of its
-//! section, stiff along the beam as the material is, across it as the
-//! material is in shear, placed so that their area and second moments
-//! are the section's: a beam bears a moment, not only a pull. What a bond
-//! bears over its area is the stress on its section; its share of its
-//! material's strength is the greatest of tension, compression and shear,
-//! whichever way that stress lies.
+//! A node is a face between two cells of a level, or a piece of one; each
+//! cell joins its faces by beams, and a beam is four bonds: springs at
+//! points of its section, stiff along the beam as the material is, across
+//! it as the material is in shear, placed so that their area and second
+//! moments are the section's: a beam bears a moment, not only a pull.
+//! What a bond bears over its area is the stress on its section; its
+//! share of its material's strength is the greatest of tension,
+//! compression and shear, whichever way that stress lies.
 
 pub type V3 = [f64; 3];
 /// Force and moment, or translation and rotation.
