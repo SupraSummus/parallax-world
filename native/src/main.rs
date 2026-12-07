@@ -397,17 +397,15 @@ impl View {
 
     /**
      * A stroke where it looks (cut.rs): what it meets taken out of the
-     * world, and what that sets moving simulated (mechanics.rs).
-     * Whether it took anything.
+     * world, and what that sets moving simulated, by mechanics, which
+     * tells the world of both (mechanics.rs).
      */
-    fn cut(&mut self) -> bool {
+    fn cut(&mut self) {
         let [_, _, forward] = view_basis(self.look.yaw, self.look.pitch);
         let cut = cut::stroke(&self.world.level(0).grids, self.look.camera, forward);
-        let took = self.world.take_out(cut.iter().copied());
-        if took {
+        if !cut.is_empty() {
             self.mechanics.post(mechanics::Job { cut });
         }
-        took
     }
 
     /** The panel's part that sets it. */
@@ -737,7 +735,7 @@ impl App {
      */
     fn frame(&mut self, keys: Keys, dt: f64, size: Option<[f64; 2]>) -> bool {
         let view = &mut self.view;
-        if self.cuts > 0 && self.shown {
+        if self.cuts > 0 && self.shown && view.mechanics.shows_all() {
             (self.cuts, self.strokes) = (self.cuts - 1, self.strokes + 1);
             view.cut();
         }
@@ -753,7 +751,7 @@ impl App {
                 self.steered = t;
                 view.apply(&args);
                 // A stroke recorded is made in its frame, as it was.
-                (0..args.cut).for_each(|_| _ = view.cut());
+                (0..args.cut).for_each(|_| view.cut());
                 self.strokes += args.cut;
                 true
             }

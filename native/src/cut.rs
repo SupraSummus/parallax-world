@@ -2,8 +2,8 @@
 //! from the eye along the view meets a voxel of level 0 within REACH; the
 //! stroke takes out what is within RADIUS of it, a ball: so strokes one
 //! after another, each meeting what the last left, cut deeper, and a
-//! notch is cut as an axe cuts one. What it takes out, the world does
-//! (World::take_out).
+//! notch is cut as an axe cuts one. What it takes out, mechanics takes
+//! out of the world, and tells it of (mechanics.rs).
 
 use lattice::Tiles;
 use lattice::ray::first_hit;

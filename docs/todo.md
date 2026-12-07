@@ -775,6 +775,9 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **A level coarser, a cube knows only how full it is**
   ([mechanics.md](mechanics.md), "What it gets wrong"):
   a branch sinks into the ground, a kerf closes but for a tenth of a cube;
+  a trunk cut through by strokes stops on the sites they leave in the kerf,
+  a site or two over its stump, and stands:
+  a cube with a site in it is met as if that were strewn through it;
   and a cube holds on as its whole face does, a branch as strongly as a trunk.
   It could hold on as much as it is full:
   tried, it waits on what hangs on little being loaded at once

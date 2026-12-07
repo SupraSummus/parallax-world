@@ -254,10 +254,14 @@ impl View {
 /** Sites changed, what each holds now, and across which faces that holds on. */
 type Changes = Vec<([i64; 3], (Held, Holds))>;
 
-/** What the simulation tells: what cuts woke starts moving; what changes `t` seconds in; all lies still, after so many cuts, and what was found. */
+/**
+ * What the simulation tells: what cuts woke starts moving; what changes
+ * `t` seconds in, so many cuts taken; all lies still, after so many cuts,
+ * and what was found.
+ */
 pub enum Told {
     Start,
-    Frame(f64, Changes),
+    Frame(f64, usize, Changes),
     Done(usize, String),
 }
 
@@ -290,7 +294,8 @@ pub struct Field {
     stirred: f64,
     /** When the world last showed it. */
     shown: f64,
-    /** Of the motion now followed: its cuts, sites woken, sites changed; when it started. */
+    /** Cuts taken; of the motion now followed, its cuts, sites woken, sites changed; when it started. */
+    taken: usize,
     cuts: usize,
     woken: usize,
     changed: usize,
@@ -314,6 +319,7 @@ impl Field {
             woke: 0.0,
             stirred: 0.0,
             shown: 0.0,
+            taken: 0,
             cuts: 0,
             woken: 0,
             changed: 0,
@@ -516,20 +522,29 @@ impl Field {
         (self.showing, self.at, self.leaves) = (picture, at, leaves);
     }
 
-    /** Takes `cut`'s sites out of the world, and wakes what that sets moving. */
+    /** What changed and is not told yet, told. */
+    fn tell(&mut self, tell: &mut dyn FnMut(Told)) {
+        if !self.untold.is_empty() {
+            self.changed += self.untold.len();
+            tell(Told::Frame(self.field.time, self.taken, std::mem::take(&mut self.untold).into_iter().collect()));
+        }
+    }
+
+    /** Takes `cut`'s sites out of the world, and wakes what that sets moving; the world is told at once. */
     pub fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
         let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
         if self.cuts == 0 {
             self.started = Instant::now();
             tell(Told::Start);
         }
-        self.cuts += 1;
+        (self.cuts, self.taken) = (self.cuts + 1, self.taken + 1);
         // What moves is shown where it is: the cut is taken from it there.
         if !self.field.sites.is_empty() {
             self.show();
         }
         let stood: Vec<[i64; 3]> = cut.iter().copied().filter(|&s| self.view.asleep(s)).collect();
         self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
+        self.untold.extend(cut.iter().map(|&s| (s, (Held::default(), 0))));
         // The cubes of flow's the cut takes of: where what it shows there was at rest, and where what stands is.
         let mut cubes: FastSet<[i64; 3]> = stood.iter().map(|&s| cube(s, self.level)).collect();
         for s in &cut {
@@ -575,6 +590,7 @@ impl Field {
         // What the cut bared of the world that stands.
         let bared: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| faces(s)).map(|s| cube(s, self.level)).collect();
         self.stand(bared);
+        self.tell(tell);
     }
 
     /** A step of what is awake, if anything is, and what it changed told when due. Whether anything is awake. */
@@ -591,10 +607,7 @@ impl Field {
         if self.cuts > 0 && (!awake || self.field.time - self.shown >= EVERY) {
             self.shown = self.field.time;
             self.show();
-            if !self.untold.is_empty() {
-                self.changed += self.untold.len();
-                tell(Told::Frame(self.field.time, std::mem::take(&mut self.untold).into_iter().collect()));
-            }
+            self.tell(tell);
         }
         if !awake && self.cuts > 0 {
             let found = format!(
@@ -653,19 +666,23 @@ pub struct Job {
 }
 
 /**
- * Mechanics on a thread of its own: a cut is posted, what it sets moving
- * comes back as it is found, and is shown as it moves, each change once
- * it is due and the world shows the last (World::editing), so a slow
- * world skips to what is due rather than lags.
+ * Mechanics on a thread of its own: a cut is posted, and the world is
+ * told of it, and of what it sets moving, by mechanics alone, as it is
+ * found: so nothing found before a cut shows where it cut. Each change
+ * is shown once it is due and the world shows the last (World::editing),
+ * so a slow world skips to what is due rather than lags.
  */
 pub struct Mechanics {
     post: Post<Job>,
     told: Receiver<Told>,
     /** Cuts posted, not at rest yet. */
     pub waiting: usize,
-    /** Since when the motion now told of is shown; what changes, when. */
+    /** Since when the motion now told of is shown; what changes, when, so many cuts taken. */
     since: Instant,
-    due: VecDeque<(Instant, Changes)>,
+    due: VecDeque<(Instant, usize, Changes)>,
+    /** Cuts posted; of them, how many the world shows. */
+    posted: usize,
+    shows: usize,
     /** What the last at rest found. */
     pub found: String,
 }
@@ -692,11 +709,11 @@ impl Mechanics {
                 }
             }]
         });
-        Mechanics { post, told, waiting: 0, since: Instant::now(), due: VecDeque::new(), found: String::new() }
+        Mechanics { post, told, waiting: 0, since: Instant::now(), due: VecDeque::new(), posted: 0, shows: 0, found: String::new() }
     }
 
     pub fn post(&mut self, job: Job) {
-        self.waiting += 1;
+        (self.waiting, self.posted) = (self.waiting + 1, self.posted + 1);
         self.post.send(job);
     }
 
@@ -705,7 +722,7 @@ impl Mechanics {
         for told in self.told.try_iter() {
             match told {
                 Told::Start => self.since = Instant::now().max(self.due.back().map_or(self.since, |d| d.0)),
-                Told::Frame(t, changes) => self.due.push_back((self.since + Duration::from_secs_f64(t), changes)),
+                Told::Frame(t, taken, changes) => self.due.push_back((self.since + Duration::from_secs_f64(t), taken, changes)),
                 Told::Done(cuts, found) => {
                     self.waiting -= cuts;
                     self.found = found;
@@ -716,11 +733,18 @@ impl Mechanics {
             let now = Instant::now();
             let mut changes = Vec::new();
             while self.due.front().is_some_and(|d| d.0 <= now) {
-                changes.extend(self.due.pop_front().expect("due").1);
+                let (_, taken, due) = self.due.pop_front().expect("due");
+                self.shows = taken;
+                changes.extend(due);
             }
             world.change(changes);
         }
         self.waiting > 0 || !self.due.is_empty()
+    }
+
+    /** Whether the world shows every cut posted. */
+    pub fn shows_all(&self) -> bool {
+        self.shows == self.posted
     }
 }
 

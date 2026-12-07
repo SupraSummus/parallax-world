@@ -417,7 +417,7 @@ fn in_pit([x, y, z]: [i64; 3]) -> bool {
     (-8..8).contains(&x) && (-8..0).contains(&y) && (-8..8).contains(&z)
 }
 
-/** Ground cut, a pit taken out of it (World::take_out), is drawn as ground generated with the pit, lit or not. */
+/** Ground cut, a pit taken out of it (World::change), is drawn as ground generated with the pit, lit or not. */
 #[test]
 #[ignore = "draws on the GPU: needs Vulkan, as Mesa's software one"]
 fn ground_cut_is_drawn_as_ground_generated_so() {
@@ -436,7 +436,8 @@ fn ground_cut_is_drawn_as_ground_generated_so() {
         let mut world = World::new(ground_with_pit::<false>(1), light.map(Shared::new), 4);
         let mut engine = Kind::Voxels.make(&world);
         assert!(pixels(&mut *engine, &mut world, &mut easel) != generated, "{light:?}: the pit shows");
-        assert!(world.take_out((-8..8).flat_map(|x| (-8..0).flat_map(move |y| (-8..8).map(move |z| [x, y, z]))).filter(|&s| in_pit(s))));
+        let pit = (-8..8).flat_map(|x| (-8..0).flat_map(move |y| (-8..8).map(move |z| [x, y, z]))).filter(|&s| in_pit(s));
+        assert!(world.change(pit.map(|s| (s, Default::default()))));
         let cut = pixels(&mut *engine, &mut world, &mut easel);
         let differ = cut.chunks(4).zip(generated.chunks(4)).filter(|(a, b)| a != b).count();
         assert_eq!(differ, 0, "{light:?}: pixels unlike the pit generated");
