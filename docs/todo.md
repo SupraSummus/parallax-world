@@ -819,6 +819,37 @@ Numbers are for the forest at 1280×800, as measured when written.
   take a few times the rounds of another, and may end short of balanced.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
+- **What wakes and what sleeps is six rules of thumb**
+  (`BUDGET`, `WIDE`, `SITES`, `STILL`, `RESTS`, `LONGEST`):
+  a tower cut through stands in the air, a tree that leans stops leaning.
+  One threshold could do for all, the same at every level:
+  awake what is unbalanced, or bears more than a share of its strength;
+  asleep what is balanced, not what is slow.
+  Sway would hand mechanics what it strains past the same share ("Sway").
+  Adaptive schemes elsewhere go finer at 0.5 to 1.0 of it
+  ([reading.md](reading.md), "Lattices that break, at many levels").
+- **A beam and a contact are two laws**, and between them,
+  what broke but lies where it was is met as cubes are (`corners`, `edges`, `give`).
+  A beam broken could be a contact on the face it was on:
+  pushing, never pulling, held by friction, as bonded particles are
+  ([reading.md](reading.md), "Lattices that break, at many levels");
+  cubes met only where matter has parted from where it was.
+- **The most speed slows what falls far**: a tree of the forest toppling
+  is carried as fast as its top, which passes `MOST_SPEED` before it lands,
+  so the whole tree falls slower at the end.
+  The law keeps a step from carrying matter a site; shorter steps would too.
+- **Matter is read anew each step at the lattice's sites** (`flow`):
+  what lies turned is a staircase, a voxel shows at two sites or none,
+  a heap weighs less than it is, the world far back must be kept.
+  Wood strains a few thousandths before it breaks,
+  so what moves is rigid but for a little:
+  a piece could keep its own voxels, carried as one body,
+  its little bending a field on them as sway's is,
+  and be put back on the lattice only to be shown, and when it lies still
+  ([reading.md](reading.md), "Rigid between events").
+  Cells with a place of their own were tried, each on a site of the lattice
+  ("Tried before, and not kept" in [mechanics.md](mechanics.md)):
+  these would be on none.
 - **All that bears is wood.** Worlds give no materials.
 - **Worlds give no bodies**: generated matter holds on across every face
   (`worldgen/src/edits.rs`), so a pile of stones a world draws is one stone.
@@ -836,6 +867,15 @@ Numbers are for the forest at 1280×800, as measured when written.
   (slower, it takes longer steps),
   on one thread: a level's cells, by colour, could share the cores.
   The forest's floor, loose and deep, is most of its cells.
+  Beams that bend take ten rounds or so a step,
+  so it sways at level 3 (`LEVEL`), coarser than one would like.
+  Coarse cells that move as rigid ones are a poor guess at how a beam bends;
+  smoothed, as statics' were, they took a tenth of the rounds
+  ([statics.md](statics.md), "The forces").
+- **Leaves are as stiff as wood, for their weight**:
+  a crown is a block that hardly bends, and only the trunk sways.
+  The stiffness of wood itself, 4000 m/s, sways a tree five times too fast:
+  its branches and leaves should give, and do not.
 - **What stays at rest in the world is a rule of thumb**: what bears amid what bears.
 - **Wind is given, not a field** (`gusts`): a tree behind a house sways as one before it.
   A flow through the sites that hold nothing, coarse as air is smooth,
@@ -850,7 +890,9 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **Nothing wakes.** Strained past what it bears,
   matter is to let go and be mechanics' to move:
   one threshold, alike at every level, not another mechanism.
-- **It is linear**: a willow in a storm turns, and here it would shear.
+- **It is linear**: a willow in a storm turns far, and here it would stretch.
+- **Its damping is not mechanics'** (`DAMPING`, 0.05 s here, 0.3 s in flow):
+  one material, one constant.
 - A world's sites of a level are read twice over
   (`kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
   one reader would do.
@@ -901,16 +943,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   each site's water streamed to its neighbours and mixed where it is, all local,
   with a free surface; its steps need no real speed of sound, so are long.
   What stands, and what mechanics moves, would be what it flows around.
-- A cell's stiffness from the continuum (`statics/`).
-  A cell's 15 beams with a section fitted (`SECTION`)
-  could be a 36×36 stiffness of its faces, from E and ν,
-  coarser levels condensed from finer ones exactly, nothing fitted;
-  what it bears read from its stress, against its strengths.
-  Faces held rigid strain the short beams where a member clips a cell's corner,
-  and a tower falls in part at coarse levels
-  ([statics.md](statics.md), "Edits, at every level").
-  A beam's strength is its weakest cut's,
-  which sees what is left of a section, not how it bends.
+- A coarser level measured from the finer, in flow as in sway ([sway.md](sway.md)):
+  its cells the finer carried as one, the finer beams between them as they are;
+  a node to each piece of a face a cut parts, a beam as strong as its weakest cut
+  ([statics.md](statics.md), "A world without structures").
+  Mechanics' coarse cubes now know only how full they are.
 - A population's N (`Population::cell`) does four things now its points are given:
   the spacing of its default points (`make`), its default `size` (2N),
   how far off a ground it may stand (`on`), and the scale checks look for it at.

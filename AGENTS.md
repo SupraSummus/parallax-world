@@ -15,7 +15,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/checks.md](docs/checks.md) | The contract worlds keep, checks of places and directions, what generating costs | A world's check or cost fails |
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that flows through the sites, bends and breaks | Touching `flow/` or `native/src/mechanics.rs` |
-| [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
+| [docs/statics.md](docs/statics.md) | Statics, an experiment kept without its code: what stands and what falls, what was measured | Measuring what coarse cells bear |
 | [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
 | [docs/reading.md](docs/reading.md) | Work by others near ours: physics on a voxel lattice, at many levels, that breaks | Looking for how others did it |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
@@ -122,12 +122,9 @@ worlds/                      # The worlds, on worldgen's and ground's public API
 │                            # scenes/ is not in git (docs/generators.md, "Scenes")
 ├── tests/                   # Its worlds keep the contract and their cost baselines (checks.rs); scenes
 └── examples/                # map, look, places, check, cost, bench: a world looked at, checked, measured
-statics/                     # Statics, an experiment (docs/statics.md): what stands
-├── src/                     # Faces and beams (model.rs) on the octree 2^l·Z³ (lattice.rs);
-│                            # a level measured from the one below (gather.rs); the forces (bodies.rs)
-└── examples/statics.rs      # The experiments
 sway/                        # Sway, an experiment (docs/sway.md): small motion about rest
-├── src/lib.rs               # The field: each cell's matter off its rest, pulled by its neighbours'; implicit steps over the octree
+├── src/lib.rs               # The field: each cell's matter off its rest and turned, held by flow's beams; implicit steps,
+│                            # conjugate gradients over the octree
 ├── src/tests.rs             # Posts pushed and blown on: how long they sway, how far they bend, at every level
 └── examples/sway.rs         # The experiment: a tree of the forest in gusts, level by level
 flow/                        # Mechanics on the voxels, by local rules, driven by native/src/mechanics.rs (docs/mechanics.md):

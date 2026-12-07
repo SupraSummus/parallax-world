@@ -10,7 +10,7 @@ What to try is in [todo.md](todo.md).
 
 ## A coarse cell is pieces, not whole
 
-What [statics.md](statics.md) does in `gather.rs`, and `flow/` does not yet
+What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
 ([mechanics.md](mechanics.md), "What it gets wrong").
 
 - Molino, Bao, Fedkiw, [A virtual node algorithm](https://doi.org/10.1145/1015706.1015734) (2004):
@@ -45,6 +45,18 @@ What [statics.md](statics.md) does in `gather.rs`, and `flow/` does not yet
 
 ## Lattices that break, at many levels
 
+- Kawai's rigid-body-spring model (1978);
+  Bolander and others, rigid-body-spring networks
+  ([as Itasca has them](https://docs.itascacg.com/pfc700/common/contactmodel/rbsn/doc/manual/cmspringnetwork.html)):
+  rigid cells, springs on the faces they share.
+  `flow/`'s beams are this, on the cubic lattice;
+  as stiff across as along, it is alike however turned, with ν = 0,
+  the network's own, which Itasca corrects to a ν wanted.
+  Sway is its small motion ([sway.md](sway.md)).
+- Potyondy, Cundall, a bonded-particle model for rock (2004):
+  a bond that bears pull, push and moment, broken, is a contact
+  that only pushes and holds by friction:
+  one law for what holds on and what only touches.
 - Schlangen, van Mier, [the Delft lattice model](https://link.springer.com/doi/10.1007/BF02472449) (1992):
   beams that bear tension, shear and moment,
   brittle in tension, removed one by one;
@@ -125,6 +137,23 @@ For [todo.md](todo.md)'s cell from the continuum.
   a coarse element fitted so its lowest modes are the fine structure's.
 - Grinspun, Krysl, Schröder, [CHARMS](https://history.siggraph.org/?p=118412) (2002):
   levels of detail by refining the basis, not splitting elements.
+
+## Rigid between events
+
+- Müller, Dorsey, McMillan, [deformation and fracture of stiff materials](https://graphics.cs.yale.edu/node/176) (2001);
+  Bao, Hong, Teran, Fedkiw, [fracturing rigid materials](https://math.ucdavis.edu/~jteran/papers/BHTF07.pdf) (2007):
+  what is stiff moves as rigid bodies;
+  where they meet, a quasi-static analysis finds the stress, and what breaks.
+  Wood strains a few thousandths before it breaks:
+  what moves is rigid, and stress matters only where it is loaded.
+
+## Trees that sway
+
+- Moore, Maguire, [natural sway frequencies](https://link.springer.com/doi/10.1007/s00468-003-0295-6) (2004), [and crowns](https://napier-repository.worktribe.com/output/252179/natural-sway-frequencies-and-damping-ratios-of-trees-influence-of-crown-structure) (2005):
+  a conifer sways at a rate as its diameter over its height squared,
+  a beam out of the ground; damped less than 0.05 of critical.
+- Jackson and others, [an architectural understanding](https://pubmed.ncbi.nlm.nih.gov/31164076/) (2019):
+  the beam holds for conifers, not for broadleaves, whose branches sway too.
 
 ## In games
 

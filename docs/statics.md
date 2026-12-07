@@ -1,6 +1,6 @@
 # Statics
 
-The crate `statics/`, an experiment
+The crate `statics/`, an experiment, kept here without its code
 (the engine has mechanics instead, [mechanics.md](mechanics.md)):
 does what stands in a world hold, and what falls when it does not?
 A tree cut through at its foot should fall,
@@ -11,8 +11,14 @@ The lattice stays where it is; matter moves between its sites.
 Dynamics matters only as far as it brings things to rest,
 and things should be cheap to simulate however large they are,
 in a world of voxels only ("A world without structures", below).
-The experiments are `statics/examples/statics.rs`, one per argument;
+The experiments were `statics/examples/statics.rs`, one per argument;
 here is what they found.
+The code, and every name in backticks below, is in git as of commit 5201e12
+(`git show 5201e12:statics/src/gather.rs`).
+What stands and what falls, `flow/` now finds by moving matter till it rests
+([mechanics.md](mechanics.md));
+its beams are sway's too ([sway.md](sway.md)),
+where statics had beams of its own.
 
 ## The model
 
