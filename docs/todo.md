@@ -889,6 +889,22 @@ Numbers are for the forest at 1280×800, as measured when written.
   Then nothing would be read from where matter stood, nor the world there kept as it was.
   Not tried: a face would be kept by many sites, which are to agree.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
+- Coarse levels that never break, only say where to go finer,
+  as every adaptive scheme for breaking lattices found does
+  ([reading.md](reading.md), "Lattices that break"):
+  where what a beam bears nears what it may (half to all of it),
+  the step is taken again a level finer.
+  A motion's level would follow how near matter is to breaking, not its first cut;
+  the same ratio could say what wakes.
+  Coarse strengths are then only a guess, though too strong by √(2^l)
+  if they do not fall with a cell's size as breaking's energy asks.
+- `balance`'s rounds are projected multilevel relaxation, with its known mends
+  ([reading.md](reading.md), "Groups of the octree"):
+  a coarse group moved all but into what it touches, not left still;
+  a move kept as it lowers the step's energy, not as less unbalanced;
+  contacts kept from the step before;
+  or rounds that only say which contacts close, then one linear V-cycle (TNNMG).
+  Aimed at the steps that land.
 - Mechanics has been seen only in pictures, a tree of the forest felled headless
   (`pnpm shot --replay` of strokes, with `--shots`): not in the window, as one cuts.
   Nor has the most speed: a fall, the tree's and the body's, is slower for it,

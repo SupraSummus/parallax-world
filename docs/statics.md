@@ -173,8 +173,7 @@ a beam is only between faces the cell's own matter joins.
 A face's finer nodes are one node as either cell's matter joins them,
 so a face that a cut parts is a node for each piece,
 and a cell's weight hangs on the faces its matter reaches
-(as virtual nodes are made, Molino and others, SIGGRAPH 2004,
-and composite elements, Nesme and others, SIGGRAPH 2009).
+(as virtual nodes and composite elements are made, [reading.md](reading.md)).
 A cell is held if all in it is, a face if anything on it is
 (a cell holding anything held, held, grew ground a cell a level,
 up a column past a cut).

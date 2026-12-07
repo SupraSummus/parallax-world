@@ -17,6 +17,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that flows through the sites, bends and breaks | Touching `flow/` or `native/src/mechanics.rs` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment: what stands and what falls, what was measured | Touching `statics/` |
 | [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
+| [docs/reading.md](docs/reading.md) | Work by others near ours: physics on a voxel lattice, at many levels, that breaks | Looking for how others did it |
 | [.claude/skills/lead/SKILL.md](.claude/skills/lead/SKILL.md) | The lead role: driving changes to main through delegated work and PRs | Only when the user asks for it (`/lead`) |
 
 Each concept has one home:
