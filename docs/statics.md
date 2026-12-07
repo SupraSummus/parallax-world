@@ -21,6 +21,7 @@ The cells are the worlds' voxels and their octree
 a cell of level l is a cube of 2^l level-0 cells a side,
 inside one cell of level l + 1, its parent.
 Every level is the same: a node is a face between two cells,
+or a piece of one that a cut parts,
 and a cell joins its faces by beams, one to a pair of them, 15
 (`statics/src/model.rs`, `statics/src/lattice.rs`).
 A beam is four bonds, springs at points of its section
@@ -91,6 +92,15 @@ what it holds does not:
 it is its weakest section's, which a coarse cell averages away.
 These were measured with an earlier check of each face's corners.
 
+A beam as strong as it showed itself pulled alone,
+each finer bond's share of its strength weighed by the work it did,
+averaged a cut away too:
+a cell cut 70 % measured as strong as a full one,
+and a trunk cut 70 % stood from 0.5 m, cut through from 1 m.
+A beam no stiffer than its weakest cut lets it be
+kept a tower on two legs standing at 0.25 m,
+and let a stone beam of 6 m fall at 1 m.
+
 Coarser voxels, each its cell's fill, were wrong both ways:
 a stone beam that holds fell,
 and so did an uncut tree, its trunk a few voxels joined at their corners.
@@ -154,12 +164,17 @@ the matter inside comes to rest where that leaves it
 (one elimination of what is inside the cell),
 what holds the faces is the cell's stiffness between them,
 and the beams are those whose stiffness is nearest it.
-Each beam pulled alone, its two faces apart,
-takes as much of the finer matter's strength as it shows in its own,
+Each beam bears what the weakest cut between its faces does,
+against a full cell's (max-flow, min-cut, through the finer beams):
 so a cut inside a cell weakens the beams across it, and only those.
 Matter that only lies near other matter in a cell does not join it,
 so a truss stays a truss;
-a beam is only between faces the cell's matter joins.
+a beam is only between faces the cell's own matter joins.
+A face's finer nodes are one node as either cell's matter joins them,
+so a face that a cut parts is a node for each piece,
+and a cell's weight hangs on the faces its matter reaches
+(as virtual nodes are made, Molino and others, SIGGRAPH 2004,
+and composite elements, Nesme and others, SIGGRAPH 2009).
 A cell is held if all in it is, a face if anything on it is
 (a cell holding anything held, held, grew ground a cell a level,
 up a column past a cut).
@@ -169,8 +184,7 @@ and leave the matter where two of them meet carrying all they move:
 measured as it is, a full cell of stone a level up
 had beams between faces at right angles two and a half times
 the section of a full cell's, nearly six times two levels up,
-and those between opposite faces three quarters;
-its strength stayed within a tenth.
+and those between opposite faces three quarters.
 So a cell is measured against a full cell of its material,
 beam by beam, by the angle between the faces it joins:
 a full cell is its material at every level
@@ -193,8 +207,8 @@ a voxel hanging in the air held up by its supported neighbour;
 and what a finer level decides is an edit, which no coarser level undoes:
 near the camera that voxel falls, far off it may stay, unseen.
 So too a cut thinner than a cell:
-a face is one node, and bridges what is cut across it,
-so a coarse level sees a cut only as far as its cells are cut;
+a coarse level sees it only as far as it parts the matter of a cell,
+or narrows what joins two faces;
 a finer level sees it, and decides.
 Taking a small thing into a large one is let in;
 joining two large things that only lie side by side in a cell is not,
@@ -218,7 +232,8 @@ a coarse level's errors are in a structure before an edit as after it,
 so what decides is how much an edit changes what it bears.
 A leg cut from a lattice tower raised the most its members bear
 by two thirds at levels 0 to 0.5 m alike, and twice at 1 m,
-though what they bore differed between levels up to four times
+though what they bore differed between levels up to seven times,
+the coarser bearing more
 (`statics members`; at 2 m nothing holds the tower, below).
 So a beam's strength is to be no less than its state as generated needs,
 with a margin;
@@ -238,26 +253,34 @@ and the levels that let it fall:
 | a stone beam made 4 m | 0.43 | stands | stands | stands | stands | stands |
 | made 6 m | 0.97 | stands | stands | stands | stands | stands |
 | a slab, one column cut | 1.03 | stands | stands | stands | stands | stands |
-| two columns cut | 7.3 | falls | falls | falls | falls | stands |
-| a lattice tower, a leg cut | 0.38 | stands | stands | stands | stands | falls |
-| two legs cut | 0.68 | stands | stands | two fifths fall | two fifths fall | falls |
+| two columns cut | 7.3 | falls | falls | falls | falls | falls |
+| a lattice tower, a leg cut | 0.38 | stands | stands | stands | two fifths fall | falls |
+| two legs cut | 0.68 | stands | two fifths fall | two fifths fall | two fifths fall | falls |
 | a tree cut 30 % | 0.37 | stands | stands | stands | stands | stands |
-| cut 70 % | 3.3 | falls | falls | stands | stands | stands |
-| cut through | | falls | falls | falls | stands | stands |
+| cut 70 % | 3.3 | falls | falls | falls | stands | stands |
+| cut through | | falls | falls | falls | falls | falls |
 | a block hanging let go | | falls | falls | falls | falls | falls |
 
 Where what is used is far from 1 and the thing is a few cells across, levels agree;
 a steel tower stands on two legs, its members 0.3 m across,
-and at cells larger than them two fifths of it may fall.
+and at cells near their size two fifths of it may fall,
+with one leg cut at 1 m.
+Its coarse beams bear more than its members do (`statics members`),
+most where a member clips a cell's corner:
+a short beam between faces at right angles,
+no stronger than the little matter there,
+strained as the faces held rigid strain it.
 At 2 m the tower falls whole, as generated too:
 what holds it is its pads' steel deep in bulk, 1.5 m across,
 and no cell of 2 m is all of it, so none is held.
-What they miss is a cut thinner than a cell:
-a face is one node, held as one when its cell is measured,
-so a kerf across a face is bridged by it.
-A trunk 0.6 m across cut 70 % stands from 0.5 m up;
-cut through, from 1 m, where the trunk is smaller than a cell
-and its matter on both sides of the cut reaches the same face.
+A cut thinner than a cell is seen at every level
+as far as it parts the matter of a cell or narrows what joins its faces:
+a trunk 0.6 m across cut through falls at every level,
+each piece of a face it parts its own node.
+Its weakest cut is not how it bends:
+cut 70 %, what is left of it bears thirteen times what it did at level 0,
+and from 1 m, where the trunk is smaller than a cell,
+its cells see only that a third of its section is left, and it stands.
 The block falls at every level:
 at each, the gap is in the cells the block is in,
 between it and their faces,
@@ -284,7 +307,7 @@ a finer level taking its boundary's forces from the coarser.
 
 Level 0 as faces and beams costs three nodes to a cell:
 a tree of twenty thousand cells settles in 2 s on four cores,
-and is measured a level up in a fifth of that (`statics speed`);
+and is measured a level up in half of that (`statics speed`);
 on the face-centred lattice, with 66 beams to a cell,
 measuring took as long as settling.
 A coarser level measured from a finer one is also how to carry

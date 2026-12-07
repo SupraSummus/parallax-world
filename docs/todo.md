@@ -799,6 +799,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   It could hold on as much as it is full:
   tried, it waits on what hangs on little being loaded at once
   ([mechanics.md](mechanics.md), "Tried before, and not kept").
+  Statics' coarse cells keep apart what a cut parts,
+  a node to each piece of a face,
+  and bear what their weakest cut does ([statics.md](statics.md), "The model").
 - **A motion's level is set by its first cut**, by how much that wakes:
   a cut meanwhile wakes into it however large, and far off is as fine as near.
 - **A site reads its shape from where its matter stood when it woke**,
@@ -911,6 +914,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   could be a 36×36 stiffness of its faces, from E and ν,
   coarser levels condensed from finer ones exactly, nothing fitted;
   what it bears read from its stress, against its strengths.
+  Faces held rigid strain the short beams where a member clips a cell's corner,
+  and a tower falls in part at coarse levels
+  ([statics.md](statics.md), "Edits, at every level").
+  A beam's strength is its weakest cut's,
+  which sees what is left of a section, not how it bends.
 - A population's N (`Population::cell`) does four things now its points are given:
   the spacing of its default points (`make`), its default `size` (2N),
   how far off a ground it may stand (`on`), and the scale checks look for it at.
