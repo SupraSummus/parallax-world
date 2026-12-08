@@ -7,10 +7,11 @@
 //! matter is from where it was generated and how far it is turned, and
 //! how fast it moves and turns. As generated it is at rest, whatever it
 //! weighs: so there is no weight here. Two cells are joined across a face
-//! as flow/ joins them, by a beam (`Face`): as much of the face as holds
-//! matter on both sides, as stiff against sliding as along, strained as
-//! the two disagree where it is. So a post bends as beam theory has it,
-//! and flow's law, small, is sway's. What bends dies away. Matter is as
+//! by a beam (`Face`), as mechanics once joined them (docs/mechanics.md,
+//! "Tried before, and not kept"): as much of the face as holds matter on
+//! both sides, as stiff against sliding as along, strained as the two
+//! disagree where it is. So a post bends as beam theory has it. What
+//! bends dies away. Matter is as
 //! stiff as it is heavy, one speed (`speed`) for all of it. Matter as
 //! heavy as the world stays at its rest, and is no cell but the one past
 //! the last, whose motion, read where there is none, is none (`STILL`):

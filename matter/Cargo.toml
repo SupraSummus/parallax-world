@@ -1,0 +1,13 @@
+[package]
+name = "matter"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+lattice = { path = "../lattice" }
+
+# The blast (examples/blast.rs) is let go in the forest.
+[dev-dependencies]
+worldgen = { path = "../worldgen" }
+worlds = { path = "../worlds" }

@@ -10,7 +10,7 @@ What to try is in [todo.md](todo.md).
 
 ## A coarse cell is pieces, not whole
 
-What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
+What [statics.md](statics.md) did in `gather.rs`, and `matter/` does not yet
 ([mechanics.md](mechanics.md), "What it gets wrong").
 
 - Molino, Bao, Fedkiw, [A virtual node algorithm](https://doi.org/10.1145/1015706.1015734) (2004):
@@ -49,7 +49,7 @@ What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
   Bolander and others, rigid-body-spring networks
   ([as Itasca has them](https://docs.itascacg.com/pfc700/common/contactmodel/rbsn/doc/manual/cmspringnetwork.html)):
   rigid cells, springs on the faces they share.
-  `flow/`'s beams are this, on the cubic lattice;
+  `flow/`'s beams were this, on the cubic lattice, and sway's are;
   as stiff across as along, it is alike however turned, with ν = 0,
   the network's own, which Itasca corrects to a ν wanted.
   Sway is its small motion ([sway.md](sway.md)).
@@ -73,10 +73,12 @@ What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
   [Ongaro and others](https://link.springer.com/article/10.1007/s10704-023-00709-8) (2023), peridynamics in dynamics, 0.9;
   [Rezakhani, Zhou, Cusatis](https://arxiv.org/abs/1702.00695) (2017), 1.0.
 
-## Groups of the octree moved rigidly (`balance`)
+## Groups of the octree moved rigidly
+
+How `flow/`'s rounds balanced a step (`balance`), and how `matter/`'s cycles precondition one.
 
 - Gräser, Kornhuber, [multigrid for obstacle problems](https://opus4.kobv.de/opus4-matheon/files/511/5266_matheon_graeser_kornhuber_obstacle.pdf) (2009) _(read)_:
-  `balance`'s rounds are projected multilevel relaxation.
+  `balance`'s rounds were projected multilevel relaxation.
   A coarse group touching a closed contact cannot move,
   so settling spreads a site a round;
   truncated coarse moves (all but into the contact) and a warm start help.
@@ -90,6 +92,7 @@ What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
 - [Smoothed aggregation](https://arxiv.org/pdf/2202.09056):
   a coarse space of aggregates, each with its six rigid motions;
   a piece broken off needs its own, or the cycles multiply.
+  `matter/`'s groups are these, by the octree, a piece's apart from another's.
 - Mercier-Aubin, Kry, Winter, Levin, [adaptive rigidification](https://history.siggraph.org/?p=117845) (2022);
   [Servin, Wang](https://arxiv.org/abs/1510.01507), adaptive model reduction:
   what does not deform is made rigid, or joined to what it rests on,
@@ -104,7 +107,26 @@ What [statics.md](statics.md) did in `gather.rs`, and `flow/` does not yet
 
 ## The lattice still, matter flowing through it
 
-What [mechanics.md](mechanics.md) does.
+What [mechanics.md](mechanics.md) does: `matter/` is the material point method;
+`flow/` was a reference map.
+
+- Hu and others, [MLS-MPM](https://yzhu.io/publication/mpmmls2018siggraph/paper.pdf) (2018);
+  Jiang and others, [APIC](https://www.math.ucla.edu/~jteran/papers/JSSTS15.pdf) (2015):
+  points carried through a fixed grid, each keeping how its speed changes across it,
+  so nothing turning is lost between the grid and the points. `matter/`'s step.
+- Jiang and others, [the MPM course](https://www.seas.upenn.edu/~cffjiang/research/mpmcourse/mpmcourse.pdf) (2016) _(read)_:
+  corotated elasticity, implicit steps by Newton and conjugate gradients, plasticity by return mapping.
+- Klár and others, [Drucker–Prager elastoplasticity for sand](https://www.math.ucla.edu/~jteran/papers/KGPSJT16.pdf) (2016):
+  broken matter as sand, its shear bounded by friction times its pressure, no pull.
+- Bardenhagen, Brackbill, Sulsky, [contact in MPM](https://doi.org/10.1016/S0045-7825(99)00334-6) (2000):
+  a velocity field for each body at the nodes, pushing and rubbing, never pulling.
+  `matter/`'s pieces, met where their points are rather than at shared nodes.
+- Li and others, [IPC](https://ipc-sim.github.io/) (2020):
+  friction smoothed to a drag that sticks only as it creeps, lagged across Newton's steps.
+- Belytschko and others, hourglass control (1984):
+  modes an element's few points do not strain, held by a little stiffness.
+- Fei, Guo, Jiang, [easing dissipation and ringing in MPM](https://arxiv.org/abs/2104.02908) (2021):
+  FLIP blended into APIC keeps energy the grid loses; tried, it kept energy that moved nothing.
 
 - Kamrin, Rycroft, Nave, [the reference map technique](https://www.math.mcgill.ca/jcnave/papers/elasticity.pdf) (2012):
   each node of a fixed grid keeps where its matter came from, as `Site` does,

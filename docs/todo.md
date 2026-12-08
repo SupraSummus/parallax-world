@@ -767,56 +767,51 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Mechanics
 
-- **It is slow at level 0, on one thread** ([mechanics.md](mechanics.md)):
-  as many sites as a motion may have there (`SITES`)
-  are stepped at about half the speed they move at;
-  a level coarser, at nearly that speed.
-  What lies still is stepped as what moves is: one piece rocking keeps a heap awake.
-- **A level coarser, a cube knows only how full it is**
-  ([mechanics.md](mechanics.md), "What it gets wrong"):
-  a branch sinks into the ground, a kerf closes but for a tenth of a cube;
-  a trunk cut through by strokes stops on the sites they leave in the kerf,
-  a site or two over its stump, and stands:
-  a cube with a site in it is met as if that were strewn through it;
-  and a cube holds on as its whole face does, a branch as strongly as a trunk.
-  It could hold on as much as it is full:
-  tried, it waits on what hangs on little being loaded at once
-  ([mechanics.md](mechanics.md), "Tried before, and not kept").
+- **It is slow** ([mechanics.md](mechanics.md)):
+  a tree of the forest, cut and falling at level 1, three thousand points,
+  takes about fifteen times as long as it falls.
+  A step solves over all its sites at once, on one thread,
+  and what lies still is stepped as what moves is.
+  Where much meets, as in a blast, a step's guesses do not settle in `GUESSES`:
+  each is a solve, and the last is taken as it is.
+- **Backward Euler damps what rings** ([mechanics.md](mechanics.md), "What it gets wrong"):
+  a blast keeps its momentum, not its energy, and throws soil slower than it would;
+  what sways after a blow stops at once.
+  A step of the trapezoidal rule, or BDF2, would keep more,
+  but rings where matter meets and stops.
+- **A level coarser, a point is a cube, and knows only how full it is**:
+  it bears and meets as a whole cube, sinking into another as far as `GIVE` lets it;
+  and it holds on across a face where any site of it does, a branch as strongly as a trunk.
   Statics' coarse cells keep apart what a cut parts,
   a node to each piece of a face,
   and bear what their weakest cut does ([statics.md](statics.md), "The model").
 - **A motion's level is set by its first cut**, by how much that wakes:
   a cut meanwhile wakes into it however large, and far off is as fine as near.
-- **A site reads its shape from where its matter stood when it woke**,
-  however far it has flown, and the world there must be kept as it was.
-  It reads no farther than two voxels from its own (`NEAR`),
-  so it could carry that much of the world with it ("Ideas").
 - **What is hit is only pushed** (`near` in `native/src/mechanics.rs`):
   what moves wakes only what is free near it,
   so a tree hit stands however little holds it, and does not break.
   What it meets could be loosened as a cut is (`View::loosened`).
 - **What is free is counted**: joined to fewer sites than `BUDGET`.
   A tower of more, cut through, stands in the air.
-- **What hangs on little is loaded slowly, and may lie still first**
-  (`STILL`, `RESTS`), as what a cut loosens with the world about it does:
-  the octree's groups do not follow where it is weak,
-  each is held by its neighbours' stiff beams, a round moves none much,
-  and the rounds end after one, short of balanced.
-  At rest could be what is balanced, not what is slow;
-  groups could follow how strongly sites are joined, not only where they lie.
 - **What moves for longer than `LONGEST` is the world's where it is**
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
   till it is cut again.
-- **Loose matter is carried, not simulated**, and weighs nothing:
-  it shows at no site where its voxel shows at none, at two where at two.
+- **Loose matter is carried, not simulated**, and weighs nothing,
+  in the engine; the blast's leaves are matter.
 - **What lies turned is the world's as each site's middle has it**:
-  a voxel shows at two sites, or at none, and what is one voxel thick as a staircase,
+  where two voxels a little differently turned meet at an inner corner, a site shows twice;
+  what is one voxel thick lies as a staircase,
   its sites meeting at edges, which hold on to nothing,
   so a second fall takes it apart.
-- **What lands is settled in the step it lands in**, as far as `MOST` rounds do:
-  that step, and steps in which pieces touch as they turn,
-  take a few times the rounds of another, and may end short of balanced.
+- **A blast is no action in the engine**: only `matter/examples/blast.rs` lets one go.
+  At level 3, voxels a metre across, its charge is a site or two wide,
+  which the sites do not carry: it fells no tree and leaves no hole.
+  A level finer is eight times the points ("It is slow").
+- **What holds on to what stands still is held by a rule of its own** (`Field::held`):
+  sites it reaches about a corner of still matter do not move.
+  Still matter is a piece that meets as any other;
+  holding on to it could be the same joining that makes pieces, its sites the still ones.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
 - **What wakes and what sleeps is six rules of thumb**
@@ -828,38 +823,7 @@ Numbers are for the forest at 1280×800, as measured when written.
   Sway would hand mechanics what it strains past the same share ("Sway").
   Adaptive schemes elsewhere go finer at 0.5 to 1.0 of it
   ([reading.md](reading.md), "Lattices that break, at many levels").
-- **A beam and a contact are two laws**, and between them,
-  what broke but lies where it was is met as cubes are (`corners`, `edges`, `give`).
-  A beam broken could be a contact on the face it was on:
-  pushing, never pulling, held by friction, as bonded particles are
-  ([reading.md](reading.md), "Lattices that break, at many levels");
-  cubes met only where matter has parted from where it was.
-- **Edges are found crossed where they only pass by**:
-  `edges` asks if each voxel's middle is on its own side of the other's edge
-  as far as the two may sink, so two low-filled cubes askew
-  are met deep, across the wrong way.
-  `UNDO` keeps that from flinging them, not from pushing them.
-  Asking as the voxels are, in edges and corners alike, was tried:
-  a tree of the forest was flung again.
-  A pair's way apart could be the one it is least far in by,
-  of its faces and edges alike, as separating axes have it.
-- **The most speed slows what falls far**: a tree of the forest toppling
-  is carried as fast as its top, which passes `MOST_SPEED` before it lands,
-  so the whole tree falls slower at the end.
-  The law keeps a step from carrying matter a site; shorter steps would too.
-- **Matter is read anew each step at the lattice's sites** (`flow`):
-  what lies turned is a staircase, a voxel shows at two sites or none,
-  a heap weighs less than it is, the world far back must be kept.
-  Wood strains a few thousandths before it breaks,
-  so what moves is rigid but for a little:
-  a piece could keep its own voxels, carried as one body,
-  its little bending a field on them as sway's is,
-  and be put back on the lattice only to be shown, and when it lies still
-  ([reading.md](reading.md), "Rigid between events").
-  Cells with a place of their own were tried, each on a site of the lattice
-  ("Tried before, and not kept" in [mechanics.md](mechanics.md)):
-  these would be on none.
-- **All that bears is wood.** Worlds give no materials.
+- **All that bears is wood** in the engine. Worlds give no materials.
 - **Worlds give no bodies**: generated matter holds on across every face
   (`worldgen/src/edits.rs`), so a pile of stones a world draws is one stone.
   A thing's sites could hold on to each other and not to other things,
@@ -900,7 +864,7 @@ Numbers are for the forest at 1280×800, as measured when written.
   matter is to let go and be mechanics' to move:
   one threshold, alike at every level, not another mechanism.
 - **It is linear**: a willow in a storm turns far, and here it would stretch.
-- **Its damping is not mechanics'** (`DAMPING`, 0.05 s here, 0.3 s in flow):
+- **Its damping is not mechanics'** (`DAMPING`, 0.05 s here; mechanics' backward Euler damps by its step):
   one material, one constant.
 - A world's sites of a level are read twice over
   (`kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
@@ -909,16 +873,11 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 ## Ideas
 
-- Levels mixed in one motion: fine where matter meets or breaks, coarse where it is whole.
-  Tried, and cut ([mechanics.md](mechanics.md), "Tried before, and not kept"):
-  a cube that holds two things, or one cut, is no voxel,
-  and what matter met, and where it broke, was found at the finest level all the same.
-- A site that carries its matter's world with it:
-  which of the voxels within two of its own are its matter, and across which faces they hold on.
-  Where its middle moves on to the next voxel, it would read the layer it lacks from its neighbours,
-  and what breaks would be told to those that have the face.
-  Then nothing would be read from where matter stood, nor the world there kept as it was.
-  Not tried: a face would be kept by many sites, which are to agree.
+- Levels mixed in one motion: fine where matter meets or breaks, coarse where it is whole,
+  as adaptive MPM has it ([reading.md](reading.md), "The lattice still, matter flowing through it"):
+  points split where they break, sites finer about them.
+  Tried on `flow/`, and cut ([mechanics.md](mechanics.md), "Tried before, and not kept"):
+  a cube that holds two things, or one cut, is no voxel.
 - Mechanics that wakes by itself: whatever is edited, not only cut.
 - Coarse levels that never break, only say where to go finer,
   as every adaptive scheme for breaking lattices found does
@@ -929,17 +888,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   the same ratio could say what wakes.
   Coarse strengths are then only a guess, though too strong by √(2^l)
   if they do not fall with a cell's size as breaking's energy asks.
-- `balance`'s rounds are projected multilevel relaxation, with its known mends
-  ([reading.md](reading.md), "Groups of the octree"):
-  a coarse group moved all but into what it touches, not left still;
-  a move kept as it lowers the step's energy, not as less unbalanced;
-  contacts kept from the step before;
-  or rounds that only say which contacts close, then one linear V-cycle (TNNMG).
-  Aimed at the steps that land.
 - Mechanics faster.
   What lies still could be left unstepped, as what would only be done again;
-  a level's groups could share the cores.
-  A compute shader, a site reading only its neighbours and its groups.
+  a step's sites and points could share the cores, each round of its solve a gather and a scatter;
+  a compute shader.
+  Meets guessed from the step before, so fewer steps are guessed twice.
 - Worlds that move: a world at each time, as it is one at each place and level,
   nothing simulated and no state kept.
   A layer would read where what moves has got to, a step its level's site,
@@ -952,9 +905,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   each site's water streamed to its neighbours and mixed where it is, all local,
   with a free surface; its steps need no real speed of sound, so are long.
   What stands, and what mechanics moves, would be what it flows around.
-- A coarser level measured from the finer, in flow as in sway ([sway.md](sway.md)):
-  its cells the finer carried as one, the finer beams between them as they are;
-  a node to each piece of a face a cut parts, a beam as strong as its weakest cut
+- A coarser level measured from the finer, in mechanics as in sway ([sway.md](sway.md)):
+  a point a cube of the finer carried as one, as stiff as they are;
+  a piece to each part of a cube a cut parts, as strong as its weakest cut
   ([statics.md](statics.md), "A world without structures").
   Mechanics' coarse cubes now know only how full they are.
 - A population's N (`Population::cell`) does four things now its points are given:

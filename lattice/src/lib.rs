@@ -56,7 +56,7 @@ impl Hasher for Fast {
 pub type FastMap<K, V> = HashMap<K, V, BuildHasherDefault<Fast>>;
 pub type FastSet<K> = HashSet<K, BuildHasherDefault<Fast>>;
 
-/** The most speed there is, m/s: nothing is carried as fast, whatever pushes it (docs/mechanics.md, "The most speed"). */
+/** The most speed there is, m/s: a body walking is carried for less of a step the faster it is, never as fast (`walk.rs`). */
 pub const MOST_SPEED: f64 = 15.0;
 
 /**

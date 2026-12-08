@@ -1,9 +1,0 @@
-[package]
-name = "flow"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[dependencies]
-lattice = { path = "../lattice" }
-# Its materials: what wood is.

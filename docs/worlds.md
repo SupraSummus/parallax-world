@@ -28,9 +28,8 @@ or if notched first on the side it is to fall to,
 and lies where it lands or is caught, its leaves with it,
 lying on what it landed on, not stuck to it.
 The lattice never moves: matter moves between its sites.
-Nothing moves as fast as the world's most speed, the body walking neither:
-what falls far nears it and falls no faster
-([mechanics.md](mechanics.md), "The most speed").
+The body walking moves no faster than the world's most speed:
+falling far, it nears it and falls no faster (`lattice/src/walk.rs`).
 The voxels engine shows it; the chunks engine does not.
 
 **Drawing** – Rays go through the voxels, from one to the next across
