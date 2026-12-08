@@ -43,6 +43,8 @@ the two ways cubes come to overlap.
 There they push apart, never pull,
 and hold against sliding as far as friction lets them.
 So a face stands on a face, and a voxel on another however it is dropped.
+What is found already deep in other matter is pushed out of it slowly (`UNDO`):
+pushed out in a step, it would keep the speed that took, and fly off.
 
 A voxel is told how full of matter it is (`Voxel`), not where in it that is.
 It weighs that much of a full one.
