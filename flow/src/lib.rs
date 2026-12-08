@@ -66,6 +66,12 @@ const FRICTION: f64 = 0.6;
 const SLACK: f64 = 0.1;
 /** How far inside its matter a corner is asked what it is over; how far off the faces at an edge two edges may meet: what lies flat meets at each. */
 const JUST: f64 = 1e-3;
+/**
+ * How far two things found farther in each other than they may sink are
+ * pushed apart in a step at most, in sites: what is pushed apart keeps
+ * the speed that took.
+ */
+const UNDO: f64 = 0.01;
 /** Edges less askew than this, as 1 - cos², do not cross: they meet by their corners. */
 const SHARP: f64 = 0.05;
 const NONE: u32 = u32::MAX;
@@ -667,16 +673,17 @@ impl Field {
 
     /** `u` and `v` meet at `p`, in the lattice's units, `gap` of them out of `v`, along `n`. */
     fn meet(&self, u: &Placed, v: &Placed, p: V3, n: V3, gap: f64) -> Meet {
-        Meet { at: [u.site, v.site], arm: [u, v].map(|x| scale(sub(p, x.from), self.unit)), n, gap: gap * self.unit }
+        Meet { at: [u.site, v.site], arm: [u, v].map(|x| scale(sub(p, x.from), self.unit)), n, gap: gap.max(-UNDO) * self.unit }
     }
 
     /**
-     * A corner of `u` may not be in `v`: it keeps out of a face of `v`
-     * that holds on to nothing, that it is over, and that the middle of
-     * its own matter about it is out of; of several, the one it is least
-     * far in by. Its matter about it: the voxels there that hold on to
-     * `u`, and the corner is the least one's; whether it is over a face
-     * is asked just inside that matter.
+     * A corner of `u` may not be in `v`: along each axis, the face of `v`
+     * on the corner's side of its middle is a way out, if it holds on to
+     * nothing, the corner is over it, and the middle of the corner's own
+     * matter is out of it; the corner keeps out of the way it is least far
+     * in by, if a step may bring it that far. Its matter: the voxels about
+     * it that hold on to `u`, and the corner is the least one's; whether
+     * it is over a face is asked just inside that matter.
      */
     fn corners(&self, u: &Placed, v: &Placed, reach: f64, meets: &mut Vec<Meet>) {
         let (bits, give) = (|i: i64| [i & 1, i >> 1 & 1, i >> 2 & 1], give(u.fill, v.fill));
@@ -690,14 +697,15 @@ impl Field {
             let inward = scale(its.iter().fold([0.0; 3], |m, w| add(m, sub(mid(*w), real(c)))), 1.0 / its.len() as f64);
             let (y, inward) = (times_t(&v.turn, sub(p, v.middle)), times_t(&v.turn, times(&u.turn, inward)));
             let over = add(y, scale(inward, JUST));
-            let out = |f: usize| f64::from(VOXEL_FACES[f][f / 2]);
-            let gap = |f: usize| out(f) * y[f / 2] - 0.5 + give;
-            let faces = (0..6).filter(|&f| {
-                let (free, from) = (v.holds >> f & 1 == 0, gap(f) + out(f) * inward[f / 2] > 0.0);
-                free && from && gap(f) < reach && (1..3).all(|j| over[(f / 2 + j) % 3].abs() <= 0.5)
+            let face = |a: usize| 2 * a + usize::from(y[a] > 0.0);
+            let out = |a: usize| f64::from(VOXEL_FACES[face(a)][a]);
+            let gap = |a: usize| y[a].abs() - 0.5 + give;
+            let ways = (0..3).filter(|&a| {
+                let (free, from) = (v.holds >> face(a) & 1 == 0, gap(a) + out(a) * inward[a] > 0.0);
+                free && from && (1..3).all(|j| over[(a + j) % 3].abs() <= 0.5)
             });
-            let Some(f) = faces.max_by(|&a, &b| gap(a).total_cmp(&gap(b))) else { continue };
-            meets.push(self.meet(u, v, p, times(&v.turn, VOXEL_FACES[f].map(f64::from)), gap(f)));
+            let Some(a) = ways.max_by(|&a, &b| gap(a).total_cmp(&gap(b))).filter(|&a| gap(a) < reach) else { continue };
+            meets.push(self.meet(u, v, p, times(&v.turn, VOXEL_FACES[face(a)].map(f64::from)), gap(a)));
         }
     }
 

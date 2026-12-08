@@ -173,27 +173,28 @@ fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
 }
 
 /**
- * A tree of the forest, notched 0.75 m over its foot on the side it
- * leans to, stands on what is left; cut under the notch then, all but
- * the site of its trunk the most towards the notch, it breaks that,
- * falls towards the notch and lies on the ground, whole, its leaves with
- * it, at every level: none left where it stood. Cut flat through, its
- * weight over its stump, it would stand on it, as a tree does.
+ * A tree of the forest, the `nth` nearest to the spawn, notched 0.75 m
+ * over its foot on the side it leans to, stands on what is left; cut
+ * under the notch then, all but the site of its trunk the most towards
+ * the notch, it breaks that, falls towards the notch and lies on the
+ * ground, whole, its leaves with it, at every level: none left where it
+ * stood. Cut flat through, its weight over its stump, it would stand on
+ * it, as a tree does.
  */
-#[test]
-fn a_tree_of_the_forest_notched_and_cut_but_for_a_hinge_breaks_it_and_falls_towards_the_notch() {
+fn fell(nth: usize) {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
     let mut voxels = View::new(&world, &world.edits.sites());
-    // The nearest trunk to the spawn: bearing 3 m high and more, with none half a metre to its side.
+    // A trunk near the spawn: bearing 3 m high and more, with none half a metre to its side.
     let [x0, y0, z0] = world.spawn;
     let foot = (0..80)
         .flat_map(|r: i64| (-r..=r).flat_map(move |dx| (-r..=r).map(move |dz| [dx, dz])).filter(move |d| d[0].abs().max(d[1].abs()) == r))
-        .find_map(|[dx, dz]| {
+        .filter_map(|[dx, dz]| {
             let (x, z) = (x0 + dx, z0 + dz);
             let top = (y0 - 200..y0 + 40).rev().find(|&y| voxels.kind([x, y, z]) == Kind::Bearing)?;
             let foot = (top - 200..=top).rev().find(|&y| voxels.kind([x, y, z]) != Kind::Bearing)? + 1;
             (top - foot > 24 && voxels.kind([x + 6, foot + 10, z]) != Kind::Bearing).then_some([x, foot, z])
         })
+        .nth(nth)
         .expect("a tree near the spawn");
     let y = foot[1] + m(0.75);
     let trunk = |y: i64, voxels: &mut View| -> Vec<[i64; 3]> {
@@ -246,6 +247,17 @@ fn a_tree_of_the_forest_notched_and_cut_but_for_a_hinge_breaks_it_and_falls_towa
             assert_eq!(kind(&tile.held(p[0], p[1], p[2])), Kind::Empty, "level {level}, site {p:?}: {found}");
         }
     }
+}
+
+#[test]
+fn a_tree_of_the_forest_notched_and_cut_but_for_a_hinge_breaks_it_and_falls_towards_the_notch() {
+    fell(0);
+}
+
+/** The next: once flung off its stump as it fell, and broken up. */
+#[test]
+fn another_tree_of_the_forest_so_felled_lies_whole_on_the_ground() {
+    fell(1);
 }
 
 /**

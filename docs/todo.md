@@ -834,6 +834,15 @@ Numbers are for the forest at 1280×800, as measured when written.
   pushing, never pulling, held by friction, as bonded particles are
   ([reading.md](reading.md), "Lattices that break, at many levels");
   cubes met only where matter has parted from where it was.
+- **Edges are found crossed where they only pass by**:
+  `edges` asks if each voxel's middle is on its own side of the other's edge
+  as far as the two may sink, so two low-filled cubes askew
+  are met deep, across the wrong way.
+  `UNDO` keeps that from flinging them, not from pushing them.
+  Asking as the voxels are, in edges and corners alike, was tried:
+  a tree of the forest was flung again.
+  A pair's way apart could be the one it is least far in by,
+  of its faces and edges alike, as separating axes have it.
 - **The most speed slows what falls far**: a tree of the forest toppling
   is carried as fast as its top, which passes `MOST_SPEED` before it lands,
   so the whole tree falls slower at the end.
