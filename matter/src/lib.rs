@@ -54,25 +54,38 @@ pub const WOOD: Material = Material { rho: 600.0, e: 10e9, nu: 0.3, strength: 40
 pub const SOIL: Material = Material { rho: 1600.0, e: 50e6, nu: 0.3, strength: 10e3, friction: 0.7 };
 
 impl Material {
-    /** Twice its shear modulus, and Lamé's first parameter, Pa. */
-    fn lame(&self) -> [f64; 2] {
-        [self.e / (1.0 + self.nu), self.e * self.nu / ((1.0 + self.nu) * (1.0 - 2.0 * self.nu))]
-    }
-
-    /**
-     * How far it may be sheared for how hard it is pressed: the cone of
-     * Drucker–Prager that Mohr–Coulomb's friction meets in compression,
-     * as the deviatoric stress's norm over the pressure.
-     */
-    fn cone(&self) -> f64 {
+    /** What the law asks of it, found once. */
+    fn moduli(&self) -> Moduli {
         let s = self.friction.atan().sin();
-        (2.0f64 / 3.0).sqrt() * 6.0 * s / (3.0 - s)
+        let cone = (2.0f64 / 3.0).sqrt() * 6.0 * s / (3.0 - s);
+        Moduli {
+            rho: self.rho,
+            friction: self.friction,
+            mu2: self.e / (1.0 + self.nu),
+            lambda: self.e * self.nu / ((1.0 + self.nu) * (1.0 - 2.0 * self.nu)),
+            cone,
+            holds: self.strength / 3.0 + (2.0f64 / 3.0).sqrt() * self.strength / cone,
+        }
     }
+}
 
-    /** How far into tension whole matter holds, as a pressure, Pa: so that pulled along a line it breaks at its strength. */
-    fn holds(&self) -> f64 {
-        self.strength / 3.0 + (2.0f64 / 3.0).sqrt() * self.strength / self.cone()
-    }
+/**
+ * A material as the law asks of it: its density and friction; twice its
+ * shear modulus, and Lamé's first parameter, Pa; how far it may be
+ * sheared for how hard it is pressed, the cone of Drucker–Prager that
+ * Mohr–Coulomb's friction meets in compression, as the deviatoric
+ * stress's norm over the pressure; and how far into tension it holds
+ * whole, as a pressure, Pa, so that pulled along a line it breaks at its
+ * strength.
+ */
+#[derive(Clone, Copy, Debug)]
+struct Moduli {
+    rho: f64,
+    friction: f64,
+    mu2: f64,
+    lambda: f64,
+    cone: f64,
+    holds: f64,
 }
 
 /** The drag on matter pressed `back` hard into other matter, N s, of `friction`, sliding at `v` over it: as it slides, just its friction; as it creeps, no more than that. */
@@ -180,7 +193,8 @@ pub fn matrix([w, x, y, z]: Q) -> M3 {
  * How `a` is turned, as `q` is taken nearer it: the turn whose axes lie
  * along a's as nearly as they may (Müller, Bender, Chentanez, Macklin,
  * "A robust method to extract the rotational part of deformations",
- * 2016), started where it was last.
+ * 2016), started where it was last. Each turn is Newton's, done in two
+ * or so; theirs, a third of the way each, where Newton's would not do.
  */
 fn turn_of(a: &M3, q: &mut Q) {
     for _ in 0..16 {
@@ -190,12 +204,25 @@ fn turn_of(a: &M3, q: &mut Q) {
             num = add(num, cross(column(&r, c), column(a, c)));
             den += dot(column(&r, c), column(a, c));
         }
-        let w = scale(num, 1.0 / (den.abs() + 1e-9));
+        // How what they turn by changes as it turns (the Hessian): tr(s) - s, s the symmetric part of a's axes on r's.
+        let m = product(a, &transposed(&r));
+        let hessian: M3 = std::array::from_fn(|i| std::array::from_fn(|j| ID[i][j] * den - 0.5 * (m[i][j] + m[j][i])));
+        let w = match solved(&hessian, num) {
+            Some(w) if dot(w, num) > 0.0 && len(w) < 1.0 => w,
+            _ => scale(num, 1.0 / (den.abs() + 1e-9)),
+        };
         if len(w) < 1e-12 {
             break;
         }
         *q = qmul(exp(w), *q);
     }
+}
+
+/** `x` where `m` times it is `b`, if `m` is far from singular. */
+fn solved(m: &M3, b: V3) -> Option<V3> {
+    let cofactor: M3 = std::array::from_fn(|i| cross(m[(i + 1) % 3], m[(i + 2) % 3]));
+    let det = dot(m[0], cofactor[0]);
+    (det.abs() > 1e-12 * norm(m).powi(3)).then(|| scale(times(&transposed(&cofactor), b), 1.0 / det))
 }
 
 /**
@@ -224,16 +251,16 @@ struct Law {
  * past it, broken for good, and then it bears no pull, and only as much
  * shear as friction lets it for how hard it is pressed (Drucker–Prager).
  */
-fn law(m: &Material, f: &M3, mut turn: Q, broken: bool) -> Law {
+fn law(m: &Moduli, f: &M3, mut turn: Q, broken: bool) -> Law {
     turn_of(f, &mut turn);
     let s = product(&transposed(&matrix(turn)), f);
     let strain: M3 = std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (s[i][j] + s[j][i]) - ID[i][j]));
-    let [mu2, lambda] = m.lame();
+    let (mu2, lambda) = (m.mu2, m.lambda);
     let sigma = plus(&scaled(&strain, mu2), &scaled(&ID, lambda * trace(&strain)));
     let pressure = -trace(&sigma) / 3.0;
     let dev = plus(&sigma, &scaled(&ID, pressure));
-    let (cone, shear) = (m.cone(), norm(&dev));
-    let holds = |broken: bool| if broken { 0.0 } else { m.holds() };
+    let (cone, shear) = (m.cone, norm(&dev));
+    let holds = |broken: bool| if broken { 0.0 } else { m.holds };
     let broken = broken || pressure + holds(broken) < 0.0 || shear > cone * (pressure + holds(broken));
     let bound = pressure + holds(broken);
     if bound <= 0.0 {
@@ -277,11 +304,11 @@ pub struct Point {
 
 impl Point {
     /** The law, as the step ends: what it bears, strained as it is; what it bears no more is strain no more, it has flowed. Whether it broke. */
-    fn yields(&mut self, m: &Material) -> bool {
+    fn yields(&mut self, m: &Moduli) -> bool {
         let law = law(m, &self.f, self.turn, self.broken);
         let broke = law.broken && !self.broken;
         (self.answer, self.turn, self.broken) = (law.answer, law.turn, law.broken);
-        let [mu2, lambda] = m.lame();
+        let (mu2, lambda) = (m.mu2, m.lambda);
         let mean = trace(&law.sigma) / 3.0;
         let strain = plus(&scaled(&plus(&law.sigma, &scaled(&ID, -mean)), 1.0 / mu2), &scaled(&ID, mean / (3.0 * lambda + mu2)));
         let r = matrix(self.turn);
@@ -301,12 +328,12 @@ impl Point {
  * reaches, unopposed, at any speed (a viscosity, found anew as a step
  * is guessed at, as friction is: `Meet`).
  */
-fn stiffness(m: &Material, answer: Answer, pressed: f64, sheared: f64) -> [f64; 2] {
-    let [mu2, lambda] = m.lame();
+fn stiffness(m: &Moduli, answer: Answer, pressed: f64, sheared: f64) -> [f64; 2] {
+    let (mu2, lambda) = (m.mu2, m.lambda);
     match answer {
         Answer::Bears => [mu2, lambda],
         Answer::Slides => {
-            let shear = (m.cone() * pressed.max(0.0) / sheared.max(1e-12)).min(mu2);
+            let shear = (m.cone * pressed.max(0.0) / sheared.max(1e-12)).min(mu2);
             [shear, lambda + (mu2 - shear) / 3.0]
         }
         Answer::Parts => [0.0, 0.0],
@@ -384,29 +411,36 @@ fn apart(a: (V3, &M3, f64), b: (V3, &M3, f64), size: f64) -> (f64, V3) {
 }
 
 /**
- * The sites a point reaches, 27 of them, each by number; and, along each
- * axis, how much it weighs at each of the three, and the way to them, m.
- * A site's weight is the product of its three, and its way their ways:
- * a quarter of the room of each weight and way kept apart.
+ * The sites a point reaches, 27 of them, each by number; and where it is
+ * among them along each axis, of the way between two, the sites `h` m
+ * apart: what it weighs each and the way to each are found from that.
  */
 struct Reach {
     at: [u32; 27],
-    w: [[f64; 3]; 3],
-    d: [[f64; 3]; 3],
+    fx: V3,
+    h: f64,
 }
 
 impl Reach {
     /** Each site it reaches: by number, how much it weighs there, and the way from it to the site, m. */
     #[inline(always)]
     fn each(&self, mut f: impl FnMut(usize, f64, V3)) {
+        let (w, d) = self.axes();
         for z in 0..3 {
             for y in 0..3 {
                 for x in 0..3 {
                     let k = x + 3 * y + 9 * z;
-                    f(self.at[k] as usize, self.w[0][x] * self.w[1][y] * self.w[2][z], [self.d[0][x], self.d[1][y], self.d[2][z]]);
+                    f(self.at[k] as usize, w[0][x] * w[1][y] * w[2][z], [d[0][x], d[1][y], d[2][z]]);
                 }
             }
         }
+    }
+
+    /** Along each axis, how much it weighs at each of the three sites, by the quadratic B-spline, and the way to them, m. */
+    #[inline(always)]
+    fn axes(&self) -> ([V3; 3], [V3; 3]) {
+        let w = self.fx.map(|f| [0.5 * (1.5 - f) * (1.5 - f), 0.75 - (f - 1.0) * (f - 1.0), 0.5 * (f - 0.5) * (f - 0.5)]);
+        (w, self.fx.map(|f| [-f * self.h, (1.0 - f) * self.h, (2.0 - f) * self.h]))
     }
 
     /** How fast a point moves, of the speeds `v` at the sites. */
@@ -416,20 +450,52 @@ impl Reach {
         speed
     }
 
-    /** How fast a point moves, of the speeds `v` at the sites, and how fast that changes across it (`c`), the sites `d` (4/h²) apart. */
+    /**
+     * How fast a point moves, of the speeds `v` at the sites, and how fast
+     * that changes across it (`c`), the sites `d` (4/h²) apart: what it
+     * `measured` of each, summed axis by axis, as a site's weight and way
+     * are its three axes'.
+     */
+    #[inline(always)]
     fn motion(&self, v: &[V3], d: f64) -> (V3, M3) {
-        let (mut speed, mut c) = ([0.0; 3], ZERO);
-        self.each(|i, w, way| {
-            let (s, g) = measured(v[i], w, way, d);
-            (speed, c) = (add(speed, s), plus(&c, &g));
-        });
-        (speed, c)
+        let (w, way) = self.axes();
+        let mut sums = [[0.0; 3]; 4];
+        for x in 0..3 {
+            let mut ys = [[0.0; 3]; 3];
+            for y in 0..3 {
+                let (mut zs, mut along) = ([0.0; 3], [0.0; 3]);
+                for z in 0..3 {
+                    let u = scale(v[self.at[x + 3 * y + 9 * z] as usize], w[2][z]);
+                    (zs, along) = (add(zs, u), add(along, scale(u, way[2][z])));
+                }
+                ys[0] = add(ys[0], scale(zs, w[1][y]));
+                ys[1] = add(ys[1], scale(zs, w[1][y] * way[1][y]));
+                ys[2] = add(ys[2], scale(along, w[1][y]));
+            }
+            sums[0] = add(sums[0], scale(ys[0], w[0][x]));
+            sums[1] = add(sums[1], scale(ys[0], w[0][x] * way[0][x]));
+            sums[2] = add(sums[2], scale(ys[1], w[0][x]));
+            sums[3] = add(sums[3], scale(ys[2], w[0][x]));
+        }
+        (sums[0], std::array::from_fn(|r| [d * sums[1][r], d * sums[2][r], d * sums[3][r]]))
     }
 
     /** `motion` transposed: what pushes the sites, of a push `f` on the point and a stress `s` across it, added to `out`. */
     #[inline(always)]
     fn spread(&self, (f, s): (V3, M3), d: f64, out: &mut [V3]) {
-        self.each(|i, w, way| out[i] = add(out[i], scale(add(f, times(&s, scale(way, d))), w)));
+        let (w, way) = self.axes();
+        let across: [V3; 3] = std::array::from_fn(|a| scale(column(&s, a), d));
+        let zs: [V3; 3] = std::array::from_fn(|z| scale(across[2], way[2][z]));
+        for x in 0..3 {
+            let fx = add(f, scale(across[0], way[0][x]));
+            for y in 0..3 {
+                let (fy, wy) = (add(fx, scale(across[1], way[1][y])), w[0][x] * w[1][y]);
+                for z in 0..3 {
+                    let i = self.at[x + 3 * y + 9 * z] as usize;
+                    out[i] = add(out[i], scale(add(fy, zs[z]), wy * w[2][z]));
+                }
+            }
+        }
     }
 }
 
@@ -517,11 +583,7 @@ fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (
         let at = p.x.map(|v| v / h);
         let base = at.map(|v| (v - 0.5).floor() as i64);
         let fx: V3 = std::array::from_fn(|a| at[a] - base[a] as f64);
-        let w: [[f64; 3]; 3] = std::array::from_fn(|a| {
-            let f = fx[a];
-            [0.5 * (1.5 - f).powi(2), 0.75 - (f - 1.0).powi(2), 0.5 * (f - 0.5).powi(2)]
-        });
-        let mut r = Reach { at: [0; 27], w, d: std::array::from_fn(|a| std::array::from_fn(|o| (o as f64 - fx[a]) * h)) };
+        let mut r = Reach { at: [0; 27], fx, h };
         for k in 0..27 {
             r.at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
         }
@@ -538,11 +600,13 @@ fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (
 /** Matter, some of it moving, the rest standing still about it, on sites `APART` voxels of `size` m apart. */
 pub struct Field {
     size: f64,
-    materials: Vec<Material>,
+    materials: Vec<Moduli>,
     pub points: Vec<Point>,
     still: FastMap<[i64; 3], u8>,
     /** Of each point, by the voxel it is at rest, its number. */
     index: FastMap<[i64; 3], u32>,
+    /** The sites' stiffest motion as the last step found it, each site by where it is and whose piece (`solve::Kept`). */
+    stiffest: FastMap<([i64; 3], u32), V3>,
     pub gravity: V3,
     /** Seconds stepped; rounds the last step took to find its speeds; points broken. */
     pub time: f64,
@@ -555,10 +619,11 @@ impl Field {
     pub fn new(size: f64, materials: &[Material]) -> Field {
         Field {
             size,
-            materials: materials.to_vec(),
+            materials: materials.iter().map(Material::moduli).collect(),
             points: Vec::new(),
             still: FastMap::default(),
             index: FastMap::default(),
+            stiffest: FastMap::default(),
             gravity: [0.0, -9.81, 0.0],
             time: 0.0,
             rounds: 0,
@@ -675,27 +740,47 @@ impl Field {
                 });
             }
         };
-        // Points by the cube of sites they are in: two that meet are nearer than a site.
+        // Points by the cube of sites they are in, in order: two that meet are nearer than a site, so in the same cube or
+        // next to each other; each two cubes looked at once.
         let cell = |x: V3| x.map(|v| (v / self.spacing()).floor() as i64);
-        let mut cells: FastMap<[i64; 3], Vec<u32>> = FastMap::default();
-        for (i, p) in self.points.iter().enumerate() {
-            cells.entry(cell(p.x)).or_default().push(i as u32);
+        let mut order: Vec<([i64; 3], u32)> = self.points.iter().enumerate().map(|(i, p)| (cell(p.x), i as u32)).collect();
+        order.sort_unstable();
+        let mut runs: FastMap<[i64; 3], (usize, usize)> = FastMap::default();
+        for (k, &(c, _)) in order.iter().enumerate() {
+            runs.entry(c).or_insert((k, k)).1 = k + 1;
         }
         let seen = |i: usize| (self.points[i].x, &turns[i], self.points[i].volume / size.powi(3));
-        for (i, p) in self.points.iter().enumerate() {
-            let c = cell(p.x);
+        let points = |(from, to): (usize, usize)| order[from..to].iter().map(|&(_, i)| i as usize);
+        let mut still = Vec::new();
+        for (&c, &run) in &runs {
             for o in 0..27 {
                 let near = [c[0] + o % 3 - 1, c[1] + o / 3 % 3 - 1, c[2] + o / 9 - 1];
-                for &j in cells.get(&near).into_iter().flatten().filter(|&&j| j as usize > i && piece[j as usize] != piece[i]) {
-                    let q = &self.points[j as usize];
-                    meet(i, Some(j), apart(seen(i), seen(j as usize), size), q.material, held[j as usize]);
+                if near < c {
+                    continue;
+                }
+                let Some(&other) = runs.get(&near) else { continue };
+                for i in points(run) {
+                    for j in points(other).filter(|&j| (near != c || j > i) && piece[j] != piece[i]) {
+                        let (p, q) = (i.min(j), i.max(j));
+                        meet(p, Some(q as u32), apart(seen(p), seen(q), size), self.points[q].material, held[q]);
+                    }
                 }
             }
-            // What stands still is matter that does not move: as stiff as anything, full.
-            let v = p.x.map(|v| (v / size).floor() as i64);
-            for o in (0..27).take_while(|_| !self.still.is_empty()) {
-                let voxel = [v[0] + o % 3 - 1, v[1] + o / 3 % 3 - 1, v[2] + o / 9 - 1];
+            // What stands still is matter that does not move: as stiff as anything, full. A voxel next to one in this
+            // cube is within one of it.
+            if self.still.is_empty() {
+                continue;
+            }
+            still.clear();
+            for o in 0..64 {
+                let voxel = [2 * c[0] - 1 + o % 4, 2 * c[1] - 1 + o / 4 % 4, 2 * c[2] - 1 + o / 16];
                 if let Some(&m) = self.still.get(&voxel) {
+                    still.push((voxel, m));
+                }
+            }
+            for i in points(run) {
+                let v = self.points[i].x.map(|v| (v / size).floor() as i64);
+                for &(voxel, m) in still.iter().filter(|(s, _)| (0..3).all(|a| (s[a] - v[a]).abs() <= 1)) {
                     meet(i, None, apart(seen(i), (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0), size), m, f64::INFINITY);
                 }
             }
@@ -739,8 +824,8 @@ impl Field {
             .points
             .iter()
             .map(|p| {
-                let [mu2, lambda] = self.materials[p.material as usize].lame();
-                p.mass + (mu2 + lambda) * p.volume * d * dt * dt
+                let m = &self.materials[p.material as usize];
+                p.mass + (m.mu2 + m.lambda) * p.volume * d * dt * dt
             })
             .collect();
         let meeting = self.meeting(&piece, &held, dt);
@@ -759,6 +844,8 @@ impl Field {
         let mass = |p: Option<u32>| p.map_or(f64::INFINITY, |p| self.points[p as usize].mass);
         let mut meets = pressing(&fell, &|m| mass(Some(m.p)).min(mass(m.q)));
         let mut answers: Vec<Answer> = self.points.iter().map(|p| p.answer).collect();
+        // How each point is turned, as the last guess found it: the next is found from there.
+        let mut turns: Vec<Q> = self.points.iter().map(|p| p.turn).collect();
         let mut rates: Vec<f64> = self.points.iter().map(|p| shearing(&p.c)).collect();
         let mut v = fell.clone();
         // Enough: what is left unbalanced at each site small beside its momentum, or what it gains falling a step: the
@@ -774,6 +861,8 @@ impl Field {
                 .sum::<f64>();
         self.rounds = 0;
         let mut kept = solve::Kept::default();
+        // The stiffest motion of the sites as the step before found it, where they are sites still.
+        kept.way = grid.site.iter().zip(&grid.piece).map(|(s, piece)| self.stiffest.get(&(*s, *piece)).copied()).collect();
         let volume: Vec<f64> = self.points.iter().map(|p| p.volume).collect();
         for _ in 0..GUESSES {
             let stiff: Vec<[f64; 2]> = (0..self.points.len())
@@ -805,18 +894,20 @@ impl Field {
                     reach[p as usize].spread((scale(m.out, way * m.held * m.rise), ZERO), d, &mut b);
                 }
             }
-            let met: Vec<Meet> = meets.iter().flatten().copied().collect();
-            let system = System::new(&grid.mass, &grid.site, &grid.piece, &reach, &volume, &stiff, &still, &met, h, dt);
+            let system = System::new(&grid.mass, &grid.site, &grid.piece, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
             self.rounds += system.solve(&b, &mut v, enough, &mut kept);
             // How each point would answer, and how hard what meets presses.
             let (next, flows): (Vec<Answer>, Vec<f64>) = self
                 .points
                 .iter()
                 .zip(&reach)
-                .map(|(p, r)| {
+                .zip(&mut turns)
+                .map(|((p, r), turn)| {
                     let c = r.motion(&v, d).1;
                     let f = product(&plus(&ID, &scaled(&c, dt)), &p.f);
-                    (law(&self.materials[p.material as usize], &f, p.turn, p.broken).answer, shearing(&c))
+                    let law = law(&self.materials[p.material as usize], &f, *turn, p.broken);
+                    *turn = law.turn;
+                    (law.answer, shearing(&c))
                 })
                 .unzip();
             rates = flows;
@@ -831,14 +922,15 @@ impl Field {
                 break;
             }
         }
-        for (p, r) in self.points.iter_mut().zip(&reach) {
-            (p.v, p.c) = r.motion(&v, d);
+        for ((p, r), turn) in self.points.iter_mut().zip(&reach).zip(turns) {
+            ((p.v, p.c), p.turn) = (r.motion(&v, d), turn);
             p.x = add(p.x, scale(p.v, dt));
             p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
             if p.yields(&self.materials[p.material as usize]) {
                 self.broke += 1;
             }
         }
+        self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
         self.time += dt;
         dt
     }

@@ -5,15 +5,17 @@
 //! rigid thing, then groups of those, coarse to fine and back, so that
 //! what is stiff and large moves at once, however fine its sites. A
 //! group's stiffness is the finer level's under its motions (Galerkin),
-//! not made anew, so it is never softer than the matter in it: wood is
-//! stiff enough that a cycle that is not finds nothing.
+//! not made anew, so it is never much softer than the matter in it: wood
+//! is stiff enough that a cycle that is not finds nothing. A step keeps
+//! its levels till what they were made of strays by more than `SLACK`.
 //!
 //! What resists the sites' speeds has one form: each site's heft
 //! (`System::heft`), and of each point and each meet, what it measures of
 //! the sites' motion (`Reach::motion`), resisted (`Resists::push`,
 //! `resisting`), and pushed back with to the sites (`Reach::spread`).
-//! Applied (`System::apply`), its diagonal and its levels are each made
-//! of that form, so they agree.
+//! Applied (`System::apply`) and its levels are made of that form; its
+//! diagonal is that form worked out for a site alone. A test holds the
+//! three to agree.
 
 use super::*;
 
@@ -33,6 +35,19 @@ const HOURGLASS: f64 = 0.1;
 const FEWEST: usize = 64;
 /** Rounds of the finest level's smoothing are as long as this share of what its stiffest motion takes. */
 const SMOOTH: f64 = 0.6;
+/** Powers taken to find the stiffest motion; and from that the step before found. */
+const POWERS: usize = 16;
+const WARM: usize = 4;
+/**
+ * How far a point's or a meet's stiffness may stray, of the larger, from
+ * what the levels were made of: they only lead the rounds, which apply it
+ * as it is.
+ */
+const SLACK: f64 = 0.5;
+
+fn near(a: f64, b: f64) -> bool {
+    (a - b).abs() <= SLACK * a.abs().max(b.abs())
+}
 
 /**
  * How a point resists the sites' motion over a step, as stiff as it is:
@@ -70,23 +85,59 @@ fn resisting(m: &Meet) -> M3 {
 }
 
 /**
- * What a step's solves keep from one to the next: how far a round of
- * smoothing may go; how stiff each point was, and what the points'
- * stiffness resists at the first level, as it was.
+ * What a step's solves keep from one to the next, as its sites are the
+ * same: how far a round of smoothing may go; the first level's groups;
+ * how stiff each point was and how each meet held as the levels were
+ * made, and what those resist at the first level; the levels.
  */
 #[derive(Default)]
 pub(crate) struct Kept {
     stiffest: f64,
+    /** The stiffest motion at the sites, as the step before found it where they were its sites too; then as this step finds it. */
+    pub way: Vec<Option<V3>>,
+    first: Option<First>,
     stiff: Vec<[f64; 2]>,
-    pairs: FastMap<(u32, u32), M6>,
+    met: Vec<Option<Meet>>,
+    blocks: Vec<M6>,
+    levels: Option<Levels>,
+}
+
+/**
+ * The first level's groups, for a step: of each site its group; of each
+ * group its cube, whose piece it moves and its middle; and which groups
+ * a point or a meet joins it to, row by row (`start`), each row sorted.
+ */
+struct First {
+    group: Vec<u32>,
+    cube: Vec<[i64; 3]>,
+    piece: Vec<Option<u32>>,
+    middle: Vec<V3>,
+    start: Vec<usize>,
+    column: Vec<u32>,
+}
+
+impl First {
+    /** Where the block of the groups `a` and `b` is. */
+    fn block(&self, a: u32, b: u32) -> usize {
+        let row = self.start[a as usize]..self.start[a as usize + 1];
+        row.start + self.column[row].binary_search(&b).expect("groups joined")
+    }
+}
+
+fn add6(into: &mut M6, m: &M6, by: f64) {
+    for i in 0..6 {
+        for j in 0..6 {
+            into[i][j] += by * m[i][j];
+        }
+    }
 }
 
 /**
  * What a step's speeds at the sites are found from: the sites' speeds,
  * by number, the heft of each (`heft`), where it is and whose piece it
  * is; the points' reach, and how stiff each is and how much room it takes;
- * which sites are held still; where voxels of two pieces meet; h, and the
- * step, s.
+ * which sites are held still; where voxels of two pieces may meet, and
+ * of each, whether they do and how hard; h, and the step, s.
  */
 pub(crate) struct System<'a> {
     heft: Vec<f64>,
@@ -96,7 +147,8 @@ pub(crate) struct System<'a> {
     volume: &'a [f64],
     stiff: &'a [[f64; 2]],
     still: &'a [bool],
-    meets: &'a [Meet],
+    meeting: &'a [Meet],
+    meets: &'a [Option<Meet>],
     h: f64,
     dt: f64,
 }
@@ -213,7 +265,6 @@ struct Slots {
     n: usize,
     group: [u32; 16],
     measured: [[(V3, M3); 6]; 16],
-    pairs: Vec<f64>,
 }
 
 impl Slots {
@@ -237,28 +288,41 @@ impl Slots {
     }
 
     /**
-     * Into `pairs`, what resists each two motions of the groups, as
-     * `columns` has each (six to a group), what pushes back as it moves
-     * and what it moves, as numbers: the one's push times the other's
-     * motion, summed, as much as the other's push times the one's.
+     * Into the first level's blocks, what resists each two motions of the
+     * groups, as `columns` has each (six to a group), what pushes back as
+     * it moves and what it moves, as numbers: the one's push times the
+     * other's motion, summed, as much as the other's push times the one's.
      */
-    fn scatter<const R: usize>(&mut self, pairs: &mut FastMap<(u32, u32), M6>, columns: &[([f64; R], [f64; R])]) {
-        let n = columns.len();
-        self.pairs.resize(n * n, 0.0);
-        for c in 0..n {
-            for e in c..n {
-                let v = (0..R).map(|r| columns[c].0[r] * columns[e].1[r]).sum::<f64>();
-                (self.pairs[c * n + e], self.pairs[e * n + c]) = (v, v);
+    fn scatter(&self, first: &First, blocks: &mut [M6], columns: &[([f64; 12], [f64; 12]); 48]) {
+        for a in 0..self.n {
+            for b in a..self.n {
+                let block: M6 = std::array::from_fn(|i| {
+                    let push = &columns[6 * a + i].0;
+                    std::array::from_fn(|j| {
+                        let moved = &columns[6 * b + j].1;
+                        (0..12).fold(0.0, |s, k| s + push[k] * moved[k])
+                    })
+                });
+                add6(&mut blocks[first.block(self.group[a], self.group[b])], &block, 1.0);
+                if a != b {
+                    add6(&mut blocks[first.block(self.group[b], self.group[a])], &transposed6(&block), 1.0);
+                }
             }
         }
+    }
+
+    /**
+     * What a meet resisting `r` adds, between the groups of the two sides,
+     * `self` the first's and `other` the second's: less the one's motion
+     * resisted times the other's, each way.
+     */
+    fn across(&self, other: &Slots, r: &M3, first: &First, blocks: &mut [M6]) {
         for a in 0..self.n {
-            for b in 0..self.n {
-                let into = pairs.entry((self.group[a], self.group[b])).or_insert([[0.0; 6]; 6]);
-                for i in 0..6 {
-                    for j in 0..6 {
-                        into[i][j] += self.pairs[(6 * a + i) * n + 6 * b + j];
-                    }
-                }
+            for b in 0..other.n {
+                let block: M6 =
+                    std::array::from_fn(|i| std::array::from_fn(|j| -dot(times(r, self.measured[a][i].0), other.measured[b][j].0)));
+                add6(&mut blocks[first.block(self.group[a], other.group[b])], &block, 1.0);
+                add6(&mut blocks[first.block(other.group[b], self.group[a])], &transposed6(&block), 1.0);
             }
         }
     }
@@ -288,21 +352,8 @@ struct Level {
 }
 
 impl Level {
-    /** A level of groups, of `cube` and `piece`, at the given middles, their matrix gathered by pairs. */
-    fn new(cube: Vec<[i64; 3]>, piece: Vec<Option<u32>>, middle: Vec<V3>, pairs: FastMap<(u32, u32), M6>) -> Level {
-        // Sorted by their numbers alone, the blocks then taken in that order: each is moved once.
-        let (keys, blocks): (Vec<(u32, u32)>, Vec<M6>) = pairs.into_iter().unzip();
-        let mut order: Vec<u32> = (0..keys.len() as u32).collect();
-        order.sort_unstable_by_key(|&k| keys[k as usize]);
-        let mut start = vec![0; cube.len() + 1];
-        for (a, _) in &keys {
-            start[*a as usize + 1] += 1;
-        }
-        for a in 0..cube.len() {
-            start[a + 1] += start[a];
-        }
-        let column: Vec<u32> = order.iter().map(|&k| keys[k as usize].1).collect();
-        let block: Vec<M6> = order.iter().map(|&k| blocks[k as usize]).collect();
+    /** A level of groups, of `cube` and `piece`, at the given middles, their matrix row by row. */
+    fn new(cube: Vec<[i64; 3]>, piece: Vec<Option<u32>>, middle: Vec<V3>, start: Vec<usize>, column: Vec<u32>, block: Vec<M6>) -> Level {
         let diagonal = (0..cube.len())
             .map(|a| {
                 let row = start[a]..start[a + 1];
@@ -372,20 +423,28 @@ impl Level {
             .collect();
         let middle: Vec<V3> = cube.iter().map(|c| middle_of(*c, level, h)).collect();
         let moved: Vec<M6> = (0..self.cube.len()).map(|a| carried(sub(self.middle[a], middle[group[a] as usize]))).collect();
-        let mut pairs: FastMap<(u32, u32), M6> = FastMap::default();
+        // Row by row, each group's blocks by the group they join it to, few enough to look through.
+        let mut rows: Vec<Vec<(u32, M6)>> = vec![Vec::new(); cube.len()];
         for a in 0..self.cube.len() {
             let ta = transposed6(&moved[a]);
+            let row = &mut rows[group[a] as usize];
             for (b, m) in self.row(a) {
                 let block = product6(&ta, &product6(m, &moved[b]));
-                let into = pairs.entry((group[a], group[b])).or_insert([[0.0; 6]; 6]);
-                for i in 0..6 {
-                    for j in 0..6 {
-                        into[i][j] += block[i][j];
-                    }
+                match row.iter_mut().find(|(c, _)| *c == group[b]) {
+                    Some((_, into)) => add6(into, &block, 1.0),
+                    None => row.push((group[b], block)),
                 }
             }
         }
-        (Level::new(cube, piece, middle, pairs), group)
+        let mut start = vec![0];
+        let (mut column, mut block) = (Vec::new(), Vec::new());
+        for mut row in rows {
+            row.sort_unstable_by_key(|(c, _)| *c);
+            column.extend(row.iter().map(|(c, _)| *c));
+            block.extend(row.iter().map(|(_, m)| *m));
+            start.push(column.len());
+        }
+        (Level::new(cube, piece, middle, start, column, block), group)
     }
 }
 
@@ -477,11 +536,12 @@ impl<'a> System<'a> {
         volume: &'a [f64],
         stiff: &'a [[f64; 2]],
         still: &'a [bool],
-        meets: &'a [Meet],
+        meeting: &'a [Meet],
+        meets: &'a [Option<Meet>],
         h: f64,
         dt: f64,
     ) -> System<'a> {
-        let mut system = System { heft: mass.to_vec(), site, piece, reach, volume, stiff, still, meets, h, dt };
+        let mut system = System { heft: mass.to_vec(), site, piece, reach, volume, stiff, still, meeting, meets, h, dt };
         for (p, r) in reach.iter().enumerate() {
             let held = system.resists(p, stiff[p]).held;
             r.each(|i, w, _| system.heft[i] += held * w);
@@ -516,7 +576,7 @@ impl<'a> System<'a> {
             out[i] = scale(u[i], self.heft[i]);
         }
         let d = self.d();
-        for m in self.meets {
+        for m in self.meets.iter().flatten() {
             let push = times(&resisting(m), m.by(self.reach, u));
             for (p, way) in m.sides() {
                 self.reach[p as usize].spread((scale(push, way), ZERO), d, out);
@@ -533,7 +593,7 @@ impl<'a> System<'a> {
     fn diagonal(&self) -> Vec<V3> {
         let mut diagonal: Vec<V3> = self.heft.iter().map(|&m| [m; 3]).collect();
         let d = self.d();
-        for m in self.meets {
+        for m in self.meets.iter().flatten() {
             let r = resisting(m);
             for (p, _) in m.sides() {
                 self.reach[p as usize].each(|i, w, _| {
@@ -543,12 +603,15 @@ impl<'a> System<'a> {
                 });
             }
         }
+        // A speed along `a` at a site moves the point `w` and changes across it as w·d·way, along `a`: what
+        // `Resists::push` makes of that, times it, is this.
         for (p, (r, &stiff)) in self.reach.iter().zip(self.stiff).enumerate() {
-            let resists = self.resists(p, stiff);
+            let Resists { mu2, lambda, held, .. } = self.resists(p, stiff);
             r.each(|i, w, way| {
+                let far = dot(way, way);
                 for a in 0..3 {
-                    let z = measured(std::array::from_fn(|b| f64::from(u8::from(a == b))), w, way, d);
-                    diagonal[i][a] += numbers(resists.push(z)).iter().zip(numbers(z)).map(|(y, z)| y * z).sum::<f64>();
+                    let along = way[a] * way[a];
+                    diagonal[i][a] += w * w * (d * d * (0.5 * mu2 * (far + along) + lambda * along) - held * (1.0 + d * far));
                 }
             });
         }
@@ -556,13 +619,10 @@ impl<'a> System<'a> {
     }
 
     /**
-     * The levels: the sites in cubes of eight, each moving as a rigid
-     * thing, what resists it gathered from the sites' heft and the points'
-     * and meets' resistance under those motions; then cubes of those, up
-     * the octree, till few are left or they no longer join.
+     * The first level's groups: the sites in cubes of eight, of a piece
+     * each; and which a point joins, or a meet that may be.
      */
-    fn levels(&self, kept: &mut Kept) -> Levels {
-        let (h, d) = (self.h, self.d());
+    fn first(&self) -> First {
         let mut index: FastMap<([i64; 3], u32), u32> = FastMap::default();
         let (mut cube, mut piece) = (Vec::new(), Vec::new());
         let group: Vec<u32> = (0..self.site.len())
@@ -575,76 +635,156 @@ impl<'a> System<'a> {
                 })
             })
             .collect();
-        let middle: Vec<V3> = cube.iter().map(|c| middle_of(*c, 1, h)).collect();
-        // How each motion of its group moves a site, as it is held.
-        let motions = |i: usize| -> [V3; 6] {
-            let m = carried(sub(self.at(i), middle[group[i] as usize]));
-            std::array::from_fn(|c| self.keep(i, [m[0][c], m[1][c], m[2][c]]))
+        let middle: Vec<V3> = cube.iter().map(|c| middle_of(*c, 1, self.h)).collect();
+        // Of each point, or each meet, the groups whose sites it weighs, joined to each other: few to a row, looked through.
+        // A group of sites all held still is joined to none, not even itself: nothing it does moves anything.
+        let mut rows: Vec<Vec<u32>> = vec![Vec::new(); cube.len()];
+        let mut groups = Vec::new();
+        let mut join = |groups: &[u32]| {
+            for &a in groups {
+                for &b in groups {
+                    if !rows[a as usize].contains(&b) {
+                        rows[a as usize].push(b);
+                    }
+                }
+            }
         };
-        // Of each group a point weighs sites of, what it measures of the group's motions.
-        let mut slots = Slots::default();
-        let measure = |r: &Reach, slots: &mut Slots| {
-            r.each(|i, w, way| {
-                if !self.still[i] {
-                    slots.add(group[i], &motions(i), w, way, d);
+        let weighs = |p: u32, groups: &mut Vec<u32>| {
+            self.reach[p as usize].each(|i, _, _| {
+                if !self.still[i] && !groups.contains(&group[i]) {
+                    groups.push(group[i]);
                 }
             })
         };
-        // The points' resistance is kept from one solve of a step to the next: it is as their stiffness, so only those
-        // whose stiffness changed are added again, as much as it changed.
-        kept.stiff.resize(self.reach.len(), [0.0; 2]);
-        for (p, (r, (&stiff, was))) in self.reach.iter().zip(self.stiff.iter().zip(&mut kept.stiff)).enumerate() {
-            if stiff == *was {
+        for p in 0..self.reach.len() as u32 {
+            groups.clear();
+            weighs(p, &mut groups);
+            join(&groups);
+        }
+        for m in self.meeting.iter().filter(|m| m.q.is_some()) {
+            groups.clear();
+            for (p, _) in m.sides() {
+                weighs(p, &mut groups);
+            }
+            join(&groups);
+        }
+        let mut start = vec![0];
+        let mut column = Vec::new();
+        for mut row in rows {
+            row.sort_unstable();
+            column.extend(row);
+            start.push(column.len());
+        }
+        First { group, cube, piece, middle, start, column }
+    }
+
+    /** How each motion of its first-level group moves the site `i`, as it is held. */
+    fn motions(&self, first: &First, i: usize) -> [V3; 6] {
+        let m = carried(sub(self.at(i), first.middle[first.group[i] as usize]));
+        std::array::from_fn(|c| self.keep(i, [m[0][c], m[1][c], m[2][c]]))
+    }
+
+    /** Into `slots`, of each first-level group whose sites `r` weighs, what it measures of the group's motions. */
+    fn measure(&self, first: &First, r: &Reach, slots: &mut Slots) {
+        slots.clear();
+        r.each(|i, w, way| {
+            if !self.still[i] {
+                slots.add(first.group[i], &self.motions(first, i), w, way, self.d());
+            }
+        })
+    }
+
+    /**
+     * The levels: the sites in cubes of eight, each moving as a rigid
+     * thing, what resists it gathered from the sites' heft and the points'
+     * and meets' resistance under those motions; then cubes of those, up
+     * the octree, till few are left or they no longer join. Kept from one
+     * solve of a step to the next, and made again only once what they
+     * were made of has strayed (`SLACK`).
+     */
+    fn levels<'k>(&self, kept: &'k mut Kept) -> &'k Levels {
+        if kept.first.is_none() {
+            let first = self.first();
+            kept.blocks = vec![[[0.0; 6]; 6]; first.column.len()];
+            kept.stiff = vec![[0.0; 2]; self.reach.len()];
+            kept.met = vec![None; self.meets.len()];
+            kept.first = Some(first);
+        }
+        if self.strayed(kept) || kept.levels.is_none() {
+            kept.levels = Some(self.made(kept.first.as_ref().expect("the first level"), &kept.blocks));
+        }
+        kept.levels.as_ref().expect("the levels")
+    }
+
+    /**
+     * Into what the points and meets resist at the first level, what of
+     * that has strayed since: of each point whose stiffness has, and each
+     * meet whose hold has, as much as it changed. Whether any had.
+     */
+    fn strayed(&self, kept: &mut Kept) -> bool {
+        let Kept { first, stiff: was_stiff, met: was_met, blocks, .. } = kept;
+        let first = first.as_ref().expect("the first level");
+        let (mut slots, mut other) = (Slots::default(), Slots::default());
+        // A meet that changed is added with the points it holds, what it resists of each as their own (`own`); and here
+        // what it resists between the two.
+        let mut again: Vec<bool> =
+            self.stiff.iter().zip(was_stiff.iter()).map(|(s, was)| !near(s[0], was[0]) || !near(s[1], was[1])).collect();
+        let mut own: FastMap<u32, M3> = FastMap::default();
+        for (m, was) in self.meets.iter().zip(was_met.iter_mut()) {
+            let alike = match (m, &was) {
+                (Some(m), Some(w)) => near(m.held, w.held) && near(m.drag, w.drag),
+                (m, w) => m.is_none() && w.is_none(),
+            };
+            if alike {
                 continue;
             }
+            let r = plus(&m.as_ref().map_or(ZERO, resisting), &scaled(&was.as_ref().map_or(ZERO, resisting), -1.0));
+            let at = m.or(*was).expect("a meet");
+            for (p, _) in at.sides() {
+                again[p as usize] = true;
+                let into = own.entry(p).or_insert(ZERO);
+                *into = plus(into, &r);
+            }
+            if let Some(q) = at.q {
+                self.measure(first, &self.reach[at.p as usize], &mut slots);
+                self.measure(first, &self.reach[q as usize], &mut other);
+                slots.across(&other, &r, first, blocks);
+            }
+            *was = *m;
+        }
+        let mut columns = [([0.0; 12], [0.0; 12]); 48];
+        for p in (0..self.reach.len()).filter(|&p| again[p]) {
+            let (stiff, was) = (self.stiff[p], &mut was_stiff[p]);
             let resists = self.resists(p, [stiff[0] - was[0], stiff[1] - was[1]]);
             *was = stiff;
-            slots.clear();
-            measure(r, &mut slots);
-            let columns: Vec<([f64; 12], [f64; 12])> = (0..6 * slots.n)
-                .map(|c| {
-                    let measured = slots.measured[c / 6][c % 6];
-                    (numbers(resists.push(measured)), numbers(measured))
-                })
-                .collect();
-            slots.scatter(&mut kept.pairs, &columns);
+            let meets = own.get(&(p as u32)).copied().unwrap_or(ZERO);
+            self.measure(first, &self.reach[p], &mut slots);
+            for c in 0..6 * slots.n {
+                let measured = slots.measured[c / 6][c % 6];
+                let (along, g) = resists.push(measured);
+                columns[c] = (numbers((add(along, times(&meets, measured.0)), g)), numbers(measured));
+            }
+            slots.scatter(first, blocks, &columns);
         }
-        let mut pairs = kept.pairs.clone();
+        again.contains(&true)
+    }
+
+    /** The levels, of what the points and meets resist at the first (`blocks`) and the sites' heft. */
+    fn made(&self, first: &First, blocks: &[M6]) -> Levels {
+        let mut blocks = blocks.to_vec();
         for i in (0..self.site.len()).filter(|&i| !self.still[i]) {
-            let u = motions(i);
-            let into = pairs.entry((group[i], group[i])).or_insert([[0.0; 6]; 6]);
-            for r in 0..6 {
-                for c in 0..6 {
-                    into[r][c] += self.heft[i] * dot(u[r], u[c]);
-                }
-            }
+            let (u, g) = (self.motions(first, i), first.group[i]);
+            let heft: M6 = std::array::from_fn(|r| std::array::from_fn(|c| dot(u[r], u[c])));
+            add6(&mut blocks[first.block(g, g)], &heft, self.heft[i]);
         }
-        // Where pieces meet, what holds them apart and drags them, under the motions of the groups each point is moved by:
-        // the one's, and less the other's.
-        for m in self.meets {
-            slots.clear();
-            let mut way = [1.0; 16];
-            for (p, sign) in m.sides() {
-                let from = slots.n;
-                measure(&self.reach[p as usize], &mut slots);
-                way[from..slots.n].fill(sign);
-            }
-            let r = resisting(m);
-            let columns: Vec<([f64; 3], [f64; 3])> = (0..6 * slots.n)
-                .map(|c| {
-                    let u = scale(slots.measured[c / 6][c % 6].0, way[c / 6]);
-                    (times(&r, u), u)
-                })
-                .collect();
-            slots.scatter(&mut pairs, &columns);
-        }
-        let mut levels = vec![Level::new(cube, piece, middle, pairs)];
+        let (cube, piece, middle) = (first.cube.clone(), first.piece.clone(), first.middle.clone());
+        let mut levels = vec![Level::new(cube, piece, middle, first.start.clone(), first.column.clone(), blocks)];
         let mut up = Vec::new();
         // Up the octree, a piece's groups apart from another's while that makes fewer; then all as one.
         let mut whole = false;
         while levels.last().expect("a level").cube.len() > FEWEST {
             let last = levels.last().expect("a level");
-            let (next, groups) = last.coarser(h, levels.len() as u32 + 1, whole);
+            let (next, groups) = last.coarser(self.h, levels.len() as u32 + 1, whole);
             if next.cube.len() == last.cube.len() && !whole {
                 whole = true;
                 continue;
@@ -653,7 +793,7 @@ impl<'a> System<'a> {
             up.push(groups);
         }
         let coarsest = levels.last().expect("a level").eliminated();
-        Levels { group, levels, up, coarsest }
+        Levels { group: first.group.clone(), levels, up, coarsest }
     }
 
     /**
@@ -673,21 +813,26 @@ impl<'a> System<'a> {
             return 0;
         }
         let diagonal = self.diagonal();
-        let levels = self.levels(kept);
         // How far a round of smoothing at the sites may go: as far as their stiffest motion lets it, found by its powers,
         // once a step: how the sites are held changes it little.
         if kept.stiffest == 0.0 {
-            let mut x: Vec<V3> = (0..n).map(|i| self.keep(i, [1.0, 0.7, 0.3].map(|c| c * (1.0 + (i % 7) as f64)))).collect();
+            // From the stiffest motion the step before found, where it found one: matter moves little in a step.
+            kept.way.resize(n, None);
+            let warm = kept.way.iter().filter(|w| w.is_some()).count() >= n - n / 10;
+            let mut x: Vec<V3> =
+                (0..n).map(|i| self.keep(i, kept.way[i].unwrap_or([1.0, 0.7, 0.3].map(|c| c * (1.0 + (i % 7) as f64))))).collect();
             let mut ax = vec![[0.0; 3]; n];
-            for _ in 0..16 {
+            for _ in 0..if warm { WARM } else { POWERS } {
                 self.apply(&x, &mut ax);
                 let y: Vec<V3> = (0..n).map(|i| self.keep(i, std::array::from_fn(|a| ax[i][a] / diagonal[i][a]))).collect();
                 let size = |z: &[V3]| z.iter().map(|z| dot(*z, *z)).sum::<f64>().sqrt();
                 kept.stiffest = size(&y) / size(&x).max(1e-300);
                 x = y.iter().map(|y| scale(*y, 1.0 / kept.stiffest.max(1e-300))).collect();
             }
+            kept.way = x.into_iter().map(Some).collect();
         }
         let omega = SMOOTH / kept.stiffest;
+        let levels = self.levels(kept);
         let smooth = |r: &[V3], x: &mut [V3]| {
             for i in 0..n {
                 x[i] = add(x[i], self.keep(i, std::array::from_fn(|a| omega * r[i][a] / diagonal[i][a])));
@@ -730,5 +875,83 @@ impl<'a> System<'a> {
             rz = next;
         }
         ROUNDS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /** Numbers that look random, the same every run. */
+    fn any(k: usize) -> f64 {
+        (k as f64 * 0.618_034).fract() - 0.5
+    }
+
+    /**
+     * What `apply` resists, its diagonal and its levels are of one form,
+     * so they agree, as the levels are kept and partly made again: on a
+     * post on the ground, its top broken and sunk a little into the rest,
+     * so that two pieces and what stands still meet.
+     */
+    #[test]
+    fn the_levels_and_the_diagonal_are_what_apply_resists() {
+        let size = 0.125;
+        let mut field = Field::new(size, &[WOOD]);
+        for x in -3..5 {
+            for z in -3..5 {
+                field.stand([x, -1, z], 0);
+            }
+        }
+        for y in 0..8 {
+            for (x, z) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                field.add([x, y, z], 0, 1.0, lattice::HOLDS_ALL, y == 0);
+            }
+        }
+        for p in &mut field.points {
+            p.x[1] -= if p.voxel[1] >= 4 { 0.02 } else { 0.01 } * size;
+            p.broken = p.voxel[1] >= 4;
+        }
+        let (h, dt) = (field.spacing(), 0.01);
+        let piece = pieces(&field.points, &field.index);
+        let (grid, reach) = gather(&field.points, &piece, h, |p| (p.v, p.c));
+        let still: Vec<bool> = (0..grid.site.len()).map(|i| field.held(grid.site[i], grid.anchored[i])).collect();
+        let meeting = field.meeting(&piece, &vec![1e3; field.points.len()], dt);
+        assert!(meeting.iter().any(|m| m.q.is_some()) && meeting.iter().any(|m| m.q.is_none()), "two pieces and the ground meet");
+        let volume: Vec<f64> = field.points.iter().map(|p| p.volume).collect();
+        let moduli = WOOD.moduli();
+        let mut kept = Kept::default();
+        // Made of one stiffness, then partly made again of another: some points stiffer, some meets let go.
+        for again in [false, true] {
+            let stiff: Vec<[f64; 2]> =
+                (0..volume.len()).map(|p| [moduli.mu2, moduli.lambda].map(|s| if again && p % 3 == 0 { 3.0 * s } else { s })).collect();
+            let meets: Vec<Option<Meet>> =
+                (0..meeting.len()).map(|k| (!again || k % 4 != 0).then_some(Meet { drag: 0.3 * meeting[k].held, ..meeting[k] })).collect();
+            let system = System::new(&grid.mass, &grid.site, &grid.piece, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
+            let n = grid.site.len();
+            let resisted = |u: &[V3]| {
+                let mut out = vec![[0.0; 3]; n];
+                system.apply(u, &mut out);
+                out
+            };
+            let dot_all = |a: &[V3], b: &[V3]| (0..n).map(|i| dot(a[i], b[i])).sum::<f64>();
+            let (u, w): (Vec<V3>, Vec<V3>) =
+                (0..n).map(|i| (std::array::from_fn(|a| any(3 * i + a)), std::array::from_fn(|a| any(7 * i + a + 1)))).unzip();
+            let (au, aw) = (resisted(&u), resisted(&w));
+            let close = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs());
+            assert!(close(dot_all(&w, &au), dot_all(&u, &aw)), "apply is symmetric");
+            let diagonal = system.diagonal();
+            for i in (0..n).step_by(7).filter(|&i| !still[i]) {
+                let mut e = vec![[0.0; 3]; n];
+                e[i][1] = 1.0;
+                assert!(close(resisted(&e)[i][1], diagonal[i][1]), "the diagonal at site {i}");
+            }
+            let levels = system.levels(&mut kept);
+            let first = &levels.levels[0];
+            let x: Vec<V6> = (0..first.cube.len()).map(|g| std::array::from_fn(|k| any(6 * g + k))).collect();
+            let at_sites = levels.spread(&system, &x);
+            let ax = first.apply(&x);
+            let by_groups = (0..x.len()).map(|g| (0..6).map(|k| x[g][k] * ax[g][k]).sum::<f64>()).sum::<f64>();
+            assert!(close(by_groups, dot_all(&at_sites, &resisted(&at_sites))), "the first level, made again {again}");
+        }
     }
 }
