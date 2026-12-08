@@ -16,10 +16,11 @@ jumps (Space) and sneaks (Shift);
 it walks through plants and water, as each world marks its kinds.
 
 **Cutting** – C takes a stroke where the camera looks,
-within 3 m (`native/src/cut.rs`):
-what lies within a quarter metre of the voxel it meets
+at the dot in the middle of the picture,
+within 3 m (`View::cut` in `native/src/main.rs`):
+the voxel of level 0 it meets
 is taken out of the world, at every level of detail.
-Strokes one after another cut deeper, and a notch as an axe cuts one.
+Strokes one after another cut deeper, voxel by voxel.
 What a stroke leaves standing on nothing, or too weak to stand,
 moves: it bends, breaks, falls and lands, all on the voxels
 ([mechanics.md](mechanics.md)):
