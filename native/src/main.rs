@@ -8,7 +8,6 @@
 //! camera a frame at a time till it ends (App::end); then the keys steer,
 //! or, headless, it ends too.
 
-mod cut;
 mod engine;
 mod eye;
 mod gpu;
@@ -26,7 +25,9 @@ use std::sync::Arc;
 use web_time::Instant;
 
 use clap::{Parser, ValueEnum};
+use lattice::ray::first_hit;
 use lattice::walk::{COLLISION_LEVEL, Ground, WalkInput, Walker};
+use worldgen::units::m;
 
 use engine::voxels::{Marcher, Probe};
 use engine::{Colours, Engine, Frame, Kind, Look, Picture};
@@ -396,15 +397,17 @@ impl View {
     }
 
     /**
-     * A stroke where it looks (cut.rs): what it meets taken out of the
-     * world, and what that sets moving simulated, by mechanics, which
-     * tells the world of both (mechanics.rs).
+     * A stroke where it looks, at the dot in the middle of the picture:
+     * the first voxel of level 0 the view's ray meets within REACH taken
+     * out of the world, and what that sets moving simulated, by mechanics,
+     * which tells the world of both (mechanics.rs).
      */
     fn cut(&mut self) {
         let [_, _, forward] = view_basis(self.look.yaw, self.look.pitch);
-        let cut = cut::stroke(&self.world.level(0).grids, self.look.camera, forward);
-        if !cut.is_empty() {
-            self.mechanics.post(mechanics::Job { cut });
+        let tiles = &self.world.level(0).grids;
+        let held = |[x, y, z]: [i64; 3]| tiles.at(x as i32, y as i32, z as i32).is_some_and(|l| l != 0);
+        if let Some((_, site, _)) = first_hit(self.look.camera, forward, REACH, held) {
+            self.mechanics.post(mechanics::Job { cut: vec![site] });
         }
     }
 
@@ -627,10 +630,12 @@ impl window::Content for App {
                 "frame {:.1} ms: ui {:.1} (the engine's frame {:.1}), upload {:.1}, waiting for the GPU {:.1}, the rest {:.1}",
                 t.since, t.ui, self.framing, t.upload, t.waiting, t.rest
             ));
-            ui.label("WASD, Space/Shift, arrows or drag\nWalking: Space jumps, Shift sneaks\nI: the voxel under the pointer\nC: cut where you look");
+            ui.label("WASD, Space/Shift, arrows or drag\nWalking: Space jumps, Shift sneaks\nI: the voxel under the pointer\nC: cut the voxel at the dot");
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
+            // The dot where one looks: what C cuts (View::cut).
+            ui.painter().circle(rect.center(), 2.0, egui::Color32::WHITE, egui::Stroke::new(1.0, egui::Color32::BLACK));
             let drag = response.drag_delta();
             let (dt, keys) = ui.input(|i| {
                 let key = |k| if i.key_down(k) { 1.0 } else { 0.0 };
@@ -1037,6 +1042,9 @@ const WINDOW: [f64; 2] = [1580.0, 800.0];
 
 /** Units a second it flies at unless --speed. */
 const SPEED: f64 = 40.0;
+
+/** How far from the eye a cut reaches, lattice units: an arm and a tool. */
+const REACH: f64 = m(3.0) as f64;
 
 fn main() {
     // Tiles come and go, in blocks of MBs. glibc maps blocks that large apart, to give back once freed, but raises that

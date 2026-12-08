@@ -146,7 +146,6 @@ native/src/                  # The frontend: egui on winit and wgpu; in browsers
 ├── eye.rs                   # How light shows: the eye adapting, its curve
 ├── inspect.rs               # The voxel under the pointer, as the voxels engine finds it
 ├── settler.rs               # The light kept settled on a thread of its own (--settle), lighting bricks
-├── cut.rs                   # Cutting: what a stroke where one looks takes out of the world
 ├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: matter/ on a thread, shown as it moves
 ├── sway.rs                  # Wind in what stands about the camera (sway/), on a thread: how far out of its rest matter is
 ├── engine.rs                # What draws: Engine, Picture, Painter
