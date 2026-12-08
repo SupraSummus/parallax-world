@@ -272,3 +272,20 @@ fn soil_blasted_leaves_a_crater() {
     let thrown = field.points.iter().filter(|p| p.x[1] > 0.25).count();
     assert!(left < 20 && thrown > 50, "{left} left in the hole, {thrown} thrown over it");
 }
+
+/** A post cut through, toppling off its stump, thick enough that threads share each part of a step: it is where it is stepped alone, to the last bit. */
+#[test]
+fn threads_find_what_one_does() {
+    let ground = voxels([-6, -2, -6], [12, 0, 8]);
+    let post: Vec<[i64; 3]> = voxels([0, 0, 0], [4, 16, 4]).into_iter().filter(|v| v[1] != 4).collect();
+    let stepped = |crew: Crew| {
+        let mut field = world(&[WOOD], &ground, &of(&post, 0), true);
+        field.crew = crew;
+        for p in field.points.iter_mut().filter(|p| p.voxel[1] > 4) {
+            p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 5.0 * SIZE, 0.0]));
+        }
+        run(&mut field, 0.1, 0.01);
+        field.points.iter().map(|p| (p.x, p.v)).collect::<Vec<_>>()
+    };
+    assert!(stepped(Crew::alone()) == stepped(Crew::new(3, |work| _ = std::thread::spawn(work))));
+}

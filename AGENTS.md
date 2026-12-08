@@ -131,6 +131,7 @@ matter/                      # Mechanics: one law of matter, by the material poi
 │                            # (docs/mechanics.md): points carried through the lattice's sites, which never move
 ├── src/lib.rs               # The law: points, materials, what bears, slides and parts; pieces, contacts, meets; a step; a blast
 ├── src/solve.rs             # A step's speeds at the sites: conjugate gradients, a cycle over the octree's groups each round
+├── src/crew.rs              # Threads a host lends it, a step's work shared among them, found the same however many
 ├── src/host.rs              # What a host tells it of the world, and is told to show
 ├── src/tests.rs             # What falls, tumbles, sags, breaks, topples, slides, slumps; a post cut through; a crater
 └── examples/blast.rs        # A blast in the forest: what it throws, fells and breaks, and what that costs

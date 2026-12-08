@@ -770,11 +770,13 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **It is slow** ([mechanics.md](mechanics.md)):
   a tree of the forest, cut and falling at level 1, three thousand points,
   takes several times as long as it falls.
-  A step solves over all its sites at once, on one thread,
+  A step solves over all its sites at once,
   and what lies still is stepped as what moves is.
-  Nearly all of a step is point by point, and could be shared by threads;
-  in a browser matter has none of its own,
-  so the host's would be handed to it (`native/src/threads.rs`).
+  A step is shared by threads (`Crew`), but on four cores is not twice as fast as on one:
+  it is thousands of short jobs, each waking the threads,
+  and what is not shared waits on one
+  (which pieces meet, which sites the points reach, the coarsest level, a round's sums).
+  Fewer, longer jobs would help: `apply`'s three in one, a round's sums in them.
   Where much meets, as in a blast, a step's guesses do not settle in `GUESSES`:
   each is a solve, and the last is taken as it is.
   A step's levels are kept from guess to guess,

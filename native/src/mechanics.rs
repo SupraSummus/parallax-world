@@ -278,6 +278,8 @@ type Loose = ([i64; 3], Held, Holds);
 pub struct Field {
     view: View,
     field: matter::Field,
+    /** The threads matter shares a step among, each behind drawing, as this one is. */
+    crew: matter::Crew,
     level: u32,
     /** Of each site woken, where it was at rest: what it is, and across which faces it holds on, to what bears. */
     looks: FastMap<[i64; 3], (Held, Holds)>,
@@ -309,6 +311,12 @@ impl Field {
         Field {
             view: View::new(&world, &edits),
             field: matter::Field::new(UNIT_SIZE, &[MATTER]),
+            crew: matter::Crew::new(crate::threads::cores(), |work| {
+                crate::threads::spawn(move || {
+                    crate::world::behind_drawing();
+                    work()
+                })
+            }),
             level: 0,
             looks: FastMap::default(),
             loose: FastMap::default(),
@@ -403,6 +411,7 @@ impl Field {
             let cubes = |level: u32| region.iter().map(|&s| cube(s, level)).collect::<FastSet<_>>().len();
             self.level = (0..).find(|&level| cubes(level) <= SITES).expect("a level");
             self.field = matter::Field::new(UNIT_SIZE * f64::from(1u32 << self.level), &[MATTER]);
+            self.field.crew = self.crew.clone();
             self.asked.clear();
         }
         let level = self.level;

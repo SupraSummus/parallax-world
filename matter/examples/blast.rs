@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use lattice::{ALPHA, FastMap};
-use matter::{Field, Material, SOIL, V3, WOOD};
+use matter::{Crew, Field, Material, SOIL, V3, WOOD};
 use worldgen::edits::Sites;
 use worldgen::grid::VoxelGrid;
 use worldgen::tiles::{TILE, made_with, sites_as};
@@ -99,6 +99,7 @@ fn main() {
 
     // The patch: within ACROSS, its ground DEEP down moving and wood and leaves above it; about it and below, ground standing.
     let mut field = Field::new(size, &[SOIL, WOOD, LEAVES]);
+    field.crew = Crew::new(std::thread::available_parallelism().map_or(1, |n| n.get()), |work| _ = std::thread::spawn(work));
     let mut standing = lattice::FastSet::default();
     let mut moving: Vec<([i64; 3], u8)> = Vec::new();
     for x in -(r + 2)..=r + 2 {

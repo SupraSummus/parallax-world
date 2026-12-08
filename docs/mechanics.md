@@ -140,7 +140,9 @@ it goes with the voxel that bears nearest it, turned as that is,
 and shows where nothing that bears is.
 
 It runs on a thread of its own, with the world as that thread has it,
-and the changes show when due:
+and shares each step with threads the host lends it (`Crew`):
+what it finds is the same, to the last bit, however many there are.
+The changes show when due:
 each site the voxel at its middle, as often as it is told, not each step.
 This thread alone tells the world of a cut, as of all that moves,
 in the order it finds them:
