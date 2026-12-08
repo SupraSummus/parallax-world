@@ -113,7 +113,7 @@ fn sub(a: V3, b: V3) -> V3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 fn scale(a: V3, s: f64) -> V3 {
-    a.map(|v| v * s)
+    [a[0] * s, a[1] * s, a[2] * s]
 }
 fn dot(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
@@ -137,7 +137,7 @@ fn plus(a: &M3, b: &M3) -> M3 {
     std::array::from_fn(|r| add(a[r], b[r]))
 }
 fn scaled(a: &M3, s: f64) -> M3 {
-    a.map(|row| scale(row, s))
+    [scale(a[0], s), scale(a[1], s), scale(a[2], s)]
 }
 fn outer(a: V3, b: V3) -> M3 {
     std::array::from_fn(|r| scale(b, a[r]))
@@ -338,6 +338,18 @@ pub(crate) struct Meet {
     pub drag: f64,
 }
 
+impl Meet {
+    /** Its two that move: the first, and less the second. */
+    fn sides(&self) -> impl Iterator<Item = (u32, f64)> {
+        [Some((self.p, 1.0)), self.q.map(|q| (q, -1.0))].into_iter().flatten()
+    }
+
+    /** How fast the first goes as the second sees it, of the speeds `v` at the sites. */
+    fn by(&self, reach: &[Reach], v: &[V3]) -> V3 {
+        self.sides().fold([0.0; 3], |by, (p, way)| add(by, scale(reach[p as usize].speed(v), way)))
+    }
+}
+
 /** The voxel next to `v` across its face `f` (of `VOXEL_FACES`). */
 fn next(v: [i64; 3], f: usize) -> [i64; 3] {
     std::array::from_fn(|a| v[a] + i64::from(lattice::VOXEL_FACES[f][a]))
@@ -371,21 +383,60 @@ fn apart(a: (V3, &M3, f64), b: (V3, &M3, f64), size: f64) -> (f64, V3) {
     (far - (0.5 - give) * size, way)
 }
 
-/** The sites a point reaches, 27 of them: each by number, how much it weighs there, and the way from it to the site, m. */
+/**
+ * The sites a point reaches, 27 of them, each by number; and, along each
+ * axis, how much it weighs at each of the three, and the way to them, m.
+ * A site's weight is the product of its three, and its way their ways:
+ * a quarter of the room of each weight and way kept apart.
+ */
 struct Reach {
     at: [u32; 27],
-    w: [f64; 27],
-    d: [V3; 27],
+    w: [[f64; 3]; 3],
+    d: [[f64; 3]; 3],
 }
 
 impl Reach {
+    /** Each site it reaches: by number, how much it weighs there, and the way from it to the site, m. */
+    #[inline(always)]
+    fn each(&self, mut f: impl FnMut(usize, f64, V3)) {
+        for z in 0..3 {
+            for y in 0..3 {
+                for x in 0..3 {
+                    let k = x + 3 * y + 9 * z;
+                    f(self.at[k] as usize, self.w[0][x] * self.w[1][y] * self.w[2][z], [self.d[0][x], self.d[1][y], self.d[2][z]]);
+                }
+            }
+        }
+    }
+
+    /** How fast a point moves, of the speeds `v` at the sites. */
+    fn speed(&self, v: &[V3]) -> V3 {
+        let mut speed = [0.0; 3];
+        self.each(|i, w, _| speed = add(speed, scale(v[i], w)));
+        speed
+    }
+
     /** How fast a point moves, of the speeds `v` at the sites, and how fast that changes across it (`c`), the sites `d` (4/h²) apart. */
     fn motion(&self, v: &[V3], d: f64) -> (V3, M3) {
-        (0..27).fold(([0.0; 3], ZERO), |(speed, c), k| {
-            let vk = v[self.at[k] as usize];
-            (add(speed, scale(vk, self.w[k])), plus(&c, &scaled(&outer(vk, self.d[k]), self.w[k] * d)))
-        })
+        let (mut speed, mut c) = ([0.0; 3], ZERO);
+        self.each(|i, w, way| {
+            let (s, g) = measured(v[i], w, way, d);
+            (speed, c) = (add(speed, s), plus(&c, &g));
+        });
+        (speed, c)
     }
+
+    /** `motion` transposed: what pushes the sites, of a push `f` on the point and a stress `s` across it, added to `out`. */
+    #[inline(always)]
+    fn spread(&self, (f, s): (V3, M3), d: f64, out: &mut [V3]) {
+        self.each(|i, w, way| out[i] = add(out[i], scale(add(f, times(&s, scale(way, d))), w)));
+    }
+}
+
+/** What a point measures of a speed `u` at a site it weighs `w`, `way` from it: `motion`'s part of it. */
+#[inline(always)]
+fn measured(u: V3, w: f64, way: V3, d: f64) -> (V3, M3) {
+    (scale(u, w), outer(scale(u, w), scale(way, d)))
 }
 
 /**
@@ -460,6 +511,7 @@ fn pieces(points: &[Point], index: &FastMap<[i64; 3], u32>) -> Vec<u32> {
 fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (V3, M3)) -> (Grid, Vec<Reach>) {
     let mut grid = Grid::default();
     let mut reach: Vec<Reach> = Vec::with_capacity(points.len());
+    let d = 4.0 / (h * h);
     for (p, &piece) in points.iter().zip(pieces) {
         let (v, c) = motion(p);
         let at = p.x.map(|v| v / h);
@@ -469,17 +521,15 @@ fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (
             let f = fx[a];
             [0.5 * (1.5 - f).powi(2), 0.75 - (f - 1.0).powi(2), 0.5 * (f - 0.5).powi(2)]
         });
-        let mut r = Reach { at: [0; 27], w: [0.0; 27], d: [[0.0; 3]; 27] };
+        let mut r = Reach { at: [0; 27], w, d: std::array::from_fn(|a| std::array::from_fn(|o| (o as f64 - fx[a]) * h)) };
         for k in 0..27 {
-            let o = [k % 3, k / 3 % 3, k / 9];
-            let i = grid.at(std::array::from_fn(|a| base[a] + o[a] as i64), piece) as usize;
-            r.at[k] = i as u32;
-            r.w[k] = w[0][o[0]] * w[1][o[1]] * w[2][o[2]];
-            r.d[k] = std::array::from_fn(|a| (o[a] as f64 - fx[a]) * h);
-            grid.mass[i] += r.w[k] * p.mass;
-            grid.momentum[i] = add(grid.momentum[i], scale(add(v, times(&c, r.d[k])), r.w[k] * p.mass));
-            grid.anchored[i] |= p.anchored && !p.broken;
+            r.at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
         }
+        r.each(|i, w, _| {
+            grid.mass[i] += w * p.mass;
+            grid.anchored[i] |= p.anchored && !p.broken;
+        });
+        r.spread((scale(v, p.mass), scaled(&c, p.mass / d)), d, &mut grid.momentum);
         reach.push(r);
     }
     (grid, reach)
@@ -684,8 +734,6 @@ impl Field {
         let fell: Vec<V3> = (0..n)
             .map(|i| if still[i] { [0.0; 3] } else { add(scale(grid.momentum[i], 1.0 / grid.mass[i].max(1e-30)), scale(self.gravity, dt)) })
             .collect();
-        // What a point moves at, of the speeds at the sites; what stands still, at none.
-        let at = |v: &[V3], p: Option<u32>| p.map_or([0.0; 3], |p| reach[p as usize].motion(v, d).0);
         // How hard each point would be held out of what it meets, as stiff as it is.
         let held: Vec<f64> = self
             .points
@@ -701,7 +749,7 @@ impl Field {
             meeting
                 .iter()
                 .map(|m| {
-                    let by = sub(at(v, Some(m.p)), at(v, m.q));
+                    let by = m.by(&reach, v);
                     let back = weight(m) * (m.rise - dot(by, m.out));
                     (back > 0.0).then(|| Meet { drag: drag(m.friction, back, sub(by, scale(m.out, dot(by, m.out)))), ..*m })
                 })
@@ -725,7 +773,8 @@ impl Field {
                 })
                 .sum::<f64>();
         self.rounds = 0;
-        let mut stiffest = 0.0;
+        let mut kept = solve::Kept::default();
+        let volume: Vec<f64> = self.points.iter().map(|p| p.volume).collect();
         for _ in 0..GUESSES {
             let stiff: Vec<[f64; 2]> = (0..self.points.len())
                 .map(|i| {
@@ -742,10 +791,7 @@ impl Field {
                     Answer::Slides => scaled(&ID, trace(&p.stress) / 3.0),
                     Answer::Parts => continue,
                 };
-                for k in 0..27 {
-                    let i = r.at[k] as usize;
-                    force[i] = sub(force[i], scale(times(&stress, r.d[k]), r.w[k] * p.volume * d));
-                }
+                r.spread(([0.0; 3], scaled(&stress, -p.volume)), d, &mut force);
             }
             let free: Vec<V3> = (0..n)
                 .map(|i| {
@@ -755,28 +801,13 @@ impl Field {
                 .collect();
             let mut b: Vec<V3> = (0..n).map(|i| scale(free[i], grid.mass[i])).collect();
             for m in meets.iter().flatten() {
-                for (point, way) in [(Some(m.p), 1.0), (m.q, -1.0)] {
-                    let Some(r) = point.map(|p| &reach[p as usize]) else { continue };
-                    for k in 0..27 {
-                        let i = r.at[k] as usize;
-                        b[i] = add(b[i], scale(m.out, way * m.held * m.rise * r.w[k]));
-                    }
+                for (p, way) in m.sides() {
+                    reach[p as usize].spread((scale(m.out, way * m.held * m.rise), ZERO), d, &mut b);
                 }
             }
             let met: Vec<Meet> = meets.iter().flatten().copied().collect();
-            let system = System {
-                mass: &grid.mass,
-                site: &grid.site,
-                piece: &grid.piece,
-                reach: &reach,
-                points: &self.points,
-                stiff: &stiff,
-                still: &still,
-                meets: &met,
-                h,
-                dt,
-            };
-            self.rounds += system.solve(&b, &mut v, enough, &mut stiffest);
+            let system = System::new(&grid.mass, &grid.site, &grid.piece, &reach, &volume, &stiff, &still, &met, h, dt);
+            self.rounds += system.solve(&b, &mut v, enough, &mut kept);
             // How each point would answer, and how hard what meets presses.
             let (next, flows): (Vec<Answer>, Vec<f64>) = self
                 .points
