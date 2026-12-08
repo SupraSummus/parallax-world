@@ -65,7 +65,8 @@ each round going by a cycle over the octree (`Levels`):
 groups of eight sites of a piece, each moving as a rigid thing,
 then groups of those, coarse to fine and back,
 so that what is stiff and large moves at once however fine its sites.
-A group's stiffness is the finer level's under its motions (Galerkin), never softer.
+A group's stiffness is the finer level's under its motions (Galerkin), never much softer:
+a step keeps its levels till what they were made of strays by half.
 Pieces stay apart up the octree while that makes fewer groups:
 a piece broken off moves as one at once.
 

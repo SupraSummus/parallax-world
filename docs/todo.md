@@ -769,13 +769,20 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 - **It is slow** ([mechanics.md](mechanics.md)):
   a tree of the forest, cut and falling at level 1, three thousand points,
-  takes about five times as long as it falls.
+  takes several times as long as it falls.
   A step solves over all its sites at once, on one thread,
   and what lies still is stepped as what moves is.
+  Nearly all of a step is point by point, and could be shared by threads;
+  in a browser matter has none of its own,
+  so the host's would be handed to it (`native/src/threads.rs`).
   Where much meets, as in a blast, a step's guesses do not settle in `GUESSES`:
   each is a solve, and the last is taken as it is.
-  Each solve makes its levels anew, but for what points whose stiffness did not change add:
-  levels kept whole from a step's first guess took four times the rounds in its later ones.
+  A step's levels are kept from guess to guess,
+  made again only of the points and meets that strayed (`SLACK`);
+  but each step makes them whole once, though what lies still has not moved:
+  for a blast that is a third of its time.
+  Levels kept whole from a step's first guess, whatever strayed,
+  took four times the rounds in its later ones.
 - **What is broken where pieces meet does not come to rest**:
   its solves take hundreds of rounds, and its voxels hop about.
   A tree of the forest felled onto one felled before, in the same world,
