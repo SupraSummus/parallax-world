@@ -23,11 +23,14 @@
 
 use lattice::{FastMap, FastSet};
 
+mod crew;
 mod host;
 mod solve;
 #[cfg(test)]
 mod tests;
 
+pub use crew::Crew;
+use crew::Part;
 pub use host::Voxel;
 use solve::System;
 
@@ -230,8 +233,9 @@ fn solved(m: &M3, b: V3) -> Option<V3> {
  * elastic; broken and pressed, it slides as friction lets it; or broken
  * and pulled, it comes apart and bears nothing.
  */
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Answer {
+    #[default]
     Bears,
     Slides,
     Parts,
@@ -480,9 +484,9 @@ impl Reach {
         (sums[0], std::array::from_fn(|r| [d * sums[1][r], d * sums[2][r], d * sums[3][r]]))
     }
 
-    /** `motion` transposed: what pushes the sites, of a push `f` on the point and a stress `s` across it, added to `out`. */
+    /** `motion` transposed: what pushes the sites, of a push `f` on the point and a stress `s` across it, each site's to `into`. */
     #[inline(always)]
-    fn spread(&self, (f, s): (V3, M3), d: f64, out: &mut [V3]) {
+    fn spread(&self, (f, s): (V3, M3), d: f64, mut into: impl FnMut(usize, V3)) {
         let (w, way) = self.axes();
         let across: [V3; 3] = std::array::from_fn(|a| scale(column(&s, a), d));
         let zs: [V3; 3] = std::array::from_fn(|z| scale(across[2], way[2][z]));
@@ -491,11 +495,111 @@ impl Reach {
             for y in 0..3 {
                 let (fy, wy) = (add(fx, scale(across[1], way[1][y])), w[0][x] * w[1][y]);
                 for z in 0..3 {
-                    let i = self.at[x + 3 * y + 9 * z] as usize;
-                    out[i] = add(out[i], scale(add(fy, zs[z]), wy * w[2][z]));
+                    into(self.at[x + 3 * y + 9 * z] as usize, scale(add(fy, zs[z]), wy * w[2][z]));
                 }
             }
         }
+    }
+}
+
+/** What adds what a point spreads to the sites, as `Cubes::scatter` hands them. */
+fn adding<'a>(into: &'a mut Part<'_, V3>) -> impl FnMut(usize, V3) + 'a {
+    |i, v| {
+        let o = into.at(i);
+        *o = add(*o, v);
+    }
+}
+
+/**
+ * Things by colour, none of a colour touching what another of it does:
+ * so those of a colour are done side by side, on any threads, and what
+ * they add to one place is added in one order, colour by colour, however
+ * many threads.
+ */
+#[derive(Default)]
+struct Colours {
+    order: Vec<u32>,
+    /** Where each colour begins in `order`, and where the last ends. */
+    starts: Vec<usize>,
+}
+
+impl Colours {
+    /** Of things each of the colour it has. */
+    fn new(colour: &[usize]) -> Colours {
+        let mut order: Vec<u32> = (0..colour.len() as u32).collect();
+        order.sort_by_key(|&a| colour[a as usize]);
+        let mut starts = vec![0];
+        for (k, &a) in order.iter().enumerate() {
+            while starts.len() <= colour[a as usize] {
+                starts.push(k);
+            }
+        }
+        starts.push(order.len());
+        Colours { order, starts }
+    }
+
+    /**
+     * `f` of each thing, colour by colour, the other way if `back`: those
+     * of a colour in runs, `least` long at least, on any thread, each run
+     * with what `with` makes it.
+     */
+    fn each<S>(&self, crew: &Crew, back: bool, least: usize, with: impl Fn() -> S + Sync, f: impl Fn(&mut S, usize) + Sync) {
+        let colours = self.starts.len() - 1;
+        for k in 0..colours {
+            let c = if back { colours - 1 - k } else { k };
+            let things = &self.order[self.starts[c]..self.starts[c + 1]];
+            crew.runs(things.len(), least, |run| {
+                let mut with = with();
+                for &a in &things[run] {
+                    f(&mut with, a as usize);
+                }
+            });
+        }
+    }
+}
+
+/**
+ * The points by the cube of eight sites their reach begins in, each
+ * cube's in order, and the cubes by colour: a point reaches three sites
+ * along each axis from where it begins, in its cube and the next, so two
+ * cubes of a colour, two apart along some axis, reach no site in common.
+ */
+struct Cubes {
+    points: Vec<u32>,
+    /** Where each cube's points begin, and where the last's end. */
+    starts: Vec<usize>,
+    colours: Colours,
+}
+
+impl Cubes {
+    /** Of the points, where each one's reach begins, in sites. */
+    fn new(begins: &[[i64; 3]]) -> Cubes {
+        let cube = |p: u32| begins[p as usize].map(|v| v.div_euclid(2));
+        let mut points: Vec<u32> = (0..begins.len() as u32).collect();
+        points.sort_by_key(|&p| cube(p));
+        let starts: Vec<usize> =
+            (0..=points.len()).filter(|&k| k == 0 || k == points.len() || cube(points[k]) != cube(points[k - 1])).collect();
+        let colour: Vec<usize> = starts[..starts.len() - 1]
+            .iter()
+            .map(|&k| cube(points[k]).iter().enumerate().map(|(a, v)| (v.rem_euclid(2) as usize) << a).sum())
+            .collect();
+        Cubes { points, starts, colours: Colours::new(&colour) }
+    }
+
+    /** `f` of each point, adding into `out` (`Part`) at the sites it reaches alone, with what `with` makes each run. */
+    fn scatter<T: Send, S>(&self, crew: &Crew, out: &mut [T], with: impl Fn() -> S + Sync, f: impl Fn(&mut S, &mut Part<T>, usize) + Sync) {
+        let out = Part::new(out);
+        self.colours.each(
+            crew,
+            false,
+            1,
+            || (with(), out.again()),
+            |(with, into), cube| {
+                for &p in &self.points[self.starts[cube]..self.starts[cube + 1]] {
+                    f(with, into, p as usize);
+                }
+            },
+        );
     }
 }
 
@@ -526,9 +630,6 @@ impl Grid {
         *self.index.entry((s, piece)).or_insert_with(|| {
             self.site.push(s);
             self.piece.push(piece);
-            self.mass.push(0.0);
-            self.momentum.push([0.0; 3]);
-            self.anchored.push(false);
             n
         })
     }
@@ -574,12 +675,11 @@ fn pieces(points: &[Point], index: &FastMap<[i64; 3], u32>) -> Vec<u32> {
  * moving as `motion` has it: at a speed, and that changing across it
  * (`c`).
  */
-fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (V3, M3)) -> (Grid, Vec<Reach>) {
+fn gather(crew: &Crew, points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (V3, M3) + Sync) -> (Grid, Vec<Reach>, Cubes) {
     let mut grid = Grid::default();
     let mut reach: Vec<Reach> = Vec::with_capacity(points.len());
-    let d = 4.0 / (h * h);
+    let mut begins = Vec::with_capacity(points.len());
     for (p, &piece) in points.iter().zip(pieces) {
-        let (v, c) = motion(p);
         let at = p.x.map(|v| v / h);
         let base = at.map(|v| (v - 0.5).floor() as i64);
         let fx: V3 = std::array::from_fn(|a| at[a] - base[a] as f64);
@@ -587,14 +687,32 @@ fn gather(points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (
         for k in 0..27 {
             r.at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
         }
-        r.each(|i, w, _| {
-            grid.mass[i] += w * p.mass;
-            grid.anchored[i] |= p.anchored && !p.broken;
-        });
-        r.spread((scale(v, p.mass), scaled(&c, p.mass / d)), d, &mut grid.momentum);
         reach.push(r);
+        begins.push(base);
     }
-    (grid, reach)
+    let cubes = Cubes::new(&begins);
+    let d = 4.0 / (h * h);
+    let mut gathered = vec![(0.0, [0.0; 3], false); grid.site.len()];
+    cubes.scatter(
+        crew,
+        &mut gathered,
+        || (),
+        |_, into, i| {
+            let (p, r) = (&points[i], &reach[i]);
+            let (v, c) = motion(p);
+            r.each(|i, w, _| {
+                let (mass, _, anchored) = into.at(i);
+                (*mass, *anchored) = (*mass + w * p.mass, *anchored || p.anchored && !p.broken);
+            });
+            r.spread((scale(v, p.mass), scaled(&c, p.mass / d)), d, |i, m| {
+                let momentum = &mut into.at(i).1;
+                *momentum = add(*momentum, m);
+            });
+        },
+    );
+    (grid.mass, grid.momentum, grid.anchored) =
+        (gathered.iter().map(|g| g.0).collect(), gathered.iter().map(|g| g.1).collect(), gathered.iter().map(|g| g.2).collect());
+    (grid, reach, cubes)
 }
 
 /** Matter, some of it moving, the rest standing still about it, on sites `APART` voxels of `size` m apart. */
@@ -608,6 +726,8 @@ pub struct Field {
     /** The sites' stiffest motion as the last step found it, each site by where it is and whose piece (`solve::Kept`). */
     stiffest: FastMap<([i64; 3], u32), V3>,
     pub gravity: V3,
+    /** The threads a step's work is shared among. */
+    pub crew: Crew,
     /** Seconds stepped; rounds the last step took to find its speeds; points broken. */
     pub time: f64,
     pub rounds: usize,
@@ -625,6 +745,7 @@ impl Field {
             index: FastMap::default(),
             stiffest: FastMap::default(),
             gravity: [0.0, -9.81, 0.0],
+            crew: Crew::alone(),
             time: 0.0,
             rounds: 0,
             broke: 0,
@@ -694,7 +815,7 @@ impl Field {
             let s = (1.0 - q) * (1.0 - q);
             (scale(r, s), plus(&scaled(&ID, s), &outer(r, scale(r, -4.0 * (1.0 - q) / (reach * reach)))))
         };
-        let (grid, _) = gather(&self.points, &pieces(&self.points, &self.index), h, |p| swells(p.x));
+        let (grid, ..) = gather(&self.crew, &self.points, &pieces(&self.points, &self.index), h, |p| swells(p.x));
         let carried: f64 = (0..grid.site.len()).map(|i| 0.5 * dot(grid.momentum[i], grid.momentum[i]) / grid.mass[i].max(1e-30)).sum();
         let rate = (energy / carried.max(1e-30)).sqrt();
         for p in &mut self.points {
@@ -803,7 +924,8 @@ impl Field {
         let h = self.spacing();
         let d = 4.0 / (h * h);
         let piece = pieces(&self.points, &self.index);
-        let (grid, reach) = gather(&self.points, &piece, h, |p| (p.v, p.c));
+        let crew = &self.crew.clone();
+        let (grid, reach, cubes) = gather(crew, &self.points, &piece, h, |p| (p.v, p.c));
         let n = grid.site.len();
         // How long the step is: as the speeds gathered at the sites have it, how fast matter moves and turns or strains
         // there, whatever it was told it did.
@@ -871,46 +993,42 @@ impl Field {
                     stiffness(&self.materials[p.material as usize], answers[i], -trace(&p.stress) / 3.0, rates[i] * dt)
                 })
                 .collect();
-            // What the sites would move at as the step ends, pushed by the stress as it began and their weight.
-            let mut force = vec![[0.0; 3]; n];
-            for ((p, r), &a) in self.points.iter().zip(&reach).zip(&answers) {
-                // What slides bears its shear as it flows (`stiffness`): of what it bore, only its pressure is kept.
-                let stress = match a {
-                    Answer::Bears => p.stress,
-                    Answer::Slides => scaled(&ID, trace(&p.stress) / 3.0),
-                    Answer::Parts => continue,
-                };
-                r.spread(([0.0; 3], scaled(&stress, -p.volume)), d, &mut force);
-            }
-            let free: Vec<V3> = (0..n)
-                .map(|i| {
-                    let m = grid.mass[i].max(1e-30);
-                    add(scale(grid.momentum[i], 1.0 / m), scale(add(self.gravity, scale(force[i], 1.0 / m)), dt))
-                })
-                .collect();
-            let mut b: Vec<V3> = (0..n).map(|i| scale(free[i], grid.mass[i])).collect();
+            // What pushes the sites over the step, as their momentum carries them: their weight; and of each point, the
+            // stress it bore as the step began, and what it meets, to part as far as it has sunk.
+            let mut rises = vec![[0.0; 3]; self.points.len()];
             for m in meets.iter().flatten() {
                 for (p, way) in m.sides() {
-                    reach[p as usize].spread((scale(m.out, way * m.held * m.rise), ZERO), d, &mut b);
+                    rises[p as usize] = add(rises[p as usize], scale(m.out, way * m.held * m.rise));
                 }
             }
-            let system = System::new(&grid.mass, &grid.site, &grid.piece, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
+            let mut b: Vec<V3> = (0..n).map(|i| add(grid.momentum[i], scale(self.gravity, grid.mass[i] * dt))).collect();
+            cubes.scatter(
+                crew,
+                &mut b,
+                || (),
+                |_, into, i| {
+                    let p = &self.points[i];
+                    // What slides bears its shear as it flows (`stiffness`): of what it bore, only its pressure is kept.
+                    let stress = match answers[i] {
+                        Answer::Bears => p.stress,
+                        Answer::Slides => scaled(&ID, trace(&p.stress) / 3.0),
+                        Answer::Parts => ZERO,
+                    };
+                    reach[i].spread((rises[i], scaled(&stress, -p.volume * dt)), d, adding(into));
+                },
+            );
+            let system = System::new(crew, &cubes, &grid, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
             self.rounds += system.solve(&b, &mut v, enough, &mut kept);
             // How each point would answer, and how hard what meets presses.
-            let (next, flows): (Vec<Answer>, Vec<f64>) = self
-                .points
-                .iter()
-                .zip(&reach)
-                .zip(&mut turns)
-                .map(|((p, r), turn)| {
-                    let c = r.motion(&v, d).1;
-                    let f = product(&plus(&ID, &scaled(&c, dt)), &p.f);
-                    let law = law(&self.materials[p.material as usize], &f, *turn, p.broken);
-                    *turn = law.turn;
-                    (law.answer, shearing(&c))
-                })
-                .unzip();
-            rates = flows;
+            let found: Vec<(Answer, Q, f64)> = crew.map(self.points.len(), |i| {
+                let p = &self.points[i];
+                let c = reach[i].motion(&v, d).1;
+                let f = product(&plus(&ID, &scaled(&c, dt)), &p.f);
+                let law = law(&self.materials[p.material as usize], &f, turns[i], p.broken);
+                (law.answer, law.turn, shearing(&c))
+            });
+            let next: Vec<Answer> = found.iter().map(|f| f.0).collect();
+            (turns, rates) = found.iter().map(|f| (f.1, f.2)).unzip();
             let pressing = pressing(&v, &|m| m.held);
             let alike = |a: Option<f64>, b: Option<f64>| match (a, b) {
                 (Some(a), Some(b)) => (a - b).abs() <= 0.1 * a.max(b),
@@ -922,14 +1040,16 @@ impl Field {
                 break;
             }
         }
-        for ((p, r), turn) in self.points.iter_mut().zip(&reach).zip(turns) {
-            ((p.v, p.c), p.turn) = (r.motion(&v, d), turn);
+        let (materials, broke) = (&self.materials, std::sync::atomic::AtomicUsize::new(0));
+        crew.fill(&mut self.points, |i, p| {
+            ((p.v, p.c), p.turn) = (reach[i].motion(&v, d), turns[i]);
             p.x = add(p.x, scale(p.v, dt));
             p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
-            if p.yields(&self.materials[p.material as usize]) {
-                self.broke += 1;
+            if p.yields(&materials[p.material as usize]) {
+                broke.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
-        }
+        });
+        self.broke += broke.into_inner();
         self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
         self.time += dt;
         dt
