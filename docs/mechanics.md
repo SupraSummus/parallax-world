@@ -1,136 +1,96 @@
 # Mechanics
 
-Matter that moves, bends and breaks, on the voxels:
-the crate `flow/`, which `native/src/mechanics.rs` drives.
-The lattice never moves; matter flows through its sites,
-and none of it has a place of its own.
-A tree standing, cut and toppling, and lying where it lands are one model.
-It is generic: it knows voxels, which of them stand still,
-across which faces each holds on, and nothing of trees, nor of bodies.
-Only what a cut loosens is computed, and what that meets, and only while it moves.
-Where a world does not suit it, the world changes ("What it asks of worlds").
+Matter that stands, bends, breaks, falls and flows, by one law:
+the crate `matter/`, which `native/src/mechanics.rs` drives.
+A tree standing, cut and toppling, lying where it lands,
+and ground torn up by a blast and thrown into the trees
+are the same law at work, and nothing in it knows of trees, craters or bodies.
+What is rigid is matter as stiff as wood;
+a piece is matter that has not broken apart;
+a heap is matter that has.
+The lattice never moves, so the law is the same at any level of it.
 
-## The model
+## The law
 
-The world at rest (`Rest`) says which voxels hold matter,
-which of it stands still, and across which faces it holds on.
-A site that holds matter that moves keeps five things (`Site`):
-which voxel at rest it is matter of;
-where the matter at its middle came from, its place at rest;
-how that matter is turned; how fast it moves; and how fast it turns.
-Its matter is rigid about its middle,
-and is what at rest holds on to its voxel directly, near it (`Field::mine`).
-All else is read from those and the world at rest, each step.
-How much matter a site has (`shares`) is how full it is of its own (`fill`),
-not all or none: or what is one voxel thick falls apart at any turn.
-Its shape is the world's at rest, so it never blurs;
-and what has turned as a whole is a turned map,
-which each site carries with no error.
+Matter is points, a voxel each (`Point`), carried where they move.
+The law acts at the lattice's sites, two voxels apart, which never move:
+a step gathers the points' mass and momentum to the sites about them,
+finds how fast the sites move as the step ends,
+and hands each point back the speed about it, which carries it and strains it.
+That is the material point method,
+as MLS-MPM with APIC has it ([reading.md](reading.md), "The lattice still, matter flowing through it"):
+the speed across a point is kept as well as its speed (`c`),
+so what turns as a whole turns, and nothing of it is lost between sites.
 
-There is one law between two voxels at rest.
-Either they hold on to each other, and a beam bears it:
-across each face of the lattice, between its two sites,
-as much of the face as their matter holds on across (`faces`),
-strained as the two disagree where its middle came from.
-It is as stiff against sliding as along,
-so it is alike however it is turned against the lattice;
-a line of sites bends as beam theory has it,
-and what turns as a whole strains nothing.
-It is damped, what bends and not what moves as a whole.
-Or they do not, and their matter may not overlap where it is now (`meets`):
-no corner of one in the other, no edge of one across an edge of the other,
-the two ways cubes come to overlap.
-There they push apart, never pull,
-and hold against sliding as far as friction lets them.
-So a face stands on a face, and a voxel on another however it is dropped.
-What is found already deep in other matter is pushed out of it slowly (`UNDO`):
-pushed out in a step, it would keep the speed that took, and fly off.
+A point is elastic within its material's strength, turned as it likes
+(corotated linear elasticity: `law`).
+Past its strength it is broken, for good.
+Then it bears no pull,
+and only as much shear as friction lets it for how hard it is pressed
+(Drucker–Prager, as sand is: `Answer::Slides`).
+So a crack is wood broken, and ground torn up is soil broken,
+a heap that slides and settles as sand does.
+A material is only density, stiffness, strength and friction (`Material`).
 
-A voxel is told how full of matter it is (`Voxel`), not where in it that is.
-It weighs that much of a full one.
-Two that meet may sink into each other by as much of a site
-as would not be full of both, were their matter strewn evenly (`give`):
-full voxels are cubes, and a full one sinks as far into another as that is empty.
-Never half a site, though: deeper, a site could not tell the two apart.
+Matter whole, and held on to across faces at rest, each side holding on to the other,
+is a piece (`pieces`): a continuum, which may pull on itself.
+What is broken is one piece of its own, a heap.
+Each piece has speeds of its own at the sites it reaches
+(as Bardenhagen's contact has it),
+and two pieces meet where two of their voxels touch (`Meet`):
+where the middle of either is within half a voxel of the other's cube (`apart`).
+There they push each other and rub, but never pull.
+So a cut parts what it cuts, however thin;
+a post cut through drops down its kerf and stands on its stump;
+and what lands on something does not stick to it.
+A voxel stands still where a host says so (`Field::stand`):
+that is the world about what moves,
+and it is matter like any other, of a piece of its own that does not move:
+what moves meets it as it meets what moves.
+Matter holding on to it, whole, holds the sites about it still.
 
-What breaks is a face at rest: a beam past its strength,
-and the faces it lies across hold on no more (`crack`).
-That is all that makes other matter of the two sides.
-A voxel's own matter never breaks, though several sites have it.
+Friction is smooth, as IPC has it:
+as much as it is pressed for any speed but the least, and sticking only as it creeps (`CREEP`).
+Which voxels press each other, how hard, and how fast they slide are guessed,
+as are how each point answers (bears, slides or parts),
+and found again till the guesses hold.
 
 ## A step
 
-A step is implicit,
-so wood takes steps as long as the law gives ("The most speed"),
-not the 10⁻⁵ s an explicit step would want:
-its end is where the beams and contacts, as they would be then,
-leave nothing unbalanced.
-That is found in rounds (`balance`), nothing solved over all sites at once.
-The sites are grouped as the octree has them:
-at each level, those of one cube that beams join, till a group is all that is joined.
-A round goes over the levels, coarse to fine,
-and each group moves as one rigid body by what is unbalanced on it:
-so what spans many sites is moved by a group as large, not a site a round.
-Before them, all that touches moves as one,
-or things that meet in the air would each be moved as if the other stood.
-A contact pushes and never pulls, so a group's move is found in tries,
-each taken only as far as leaves the group less unbalanced.
-So a move is never past where its group balances,
-and rounds that end early leave matter as if heavier, never faster.
-They end when no move would strain a beam much of what it bears.
+A step is implicit (backward Euler),
+so wood takes steps as long as matter moving lets it,
+not the microseconds sound takes across a voxel of it.
+The sites' speeds as the step ends are found by conjugate gradients (`System::solve`),
+each round going by a cycle over the octree (`Levels`):
+groups of eight sites of a piece, each moving as a rigid thing,
+then groups of those, coarse to fine and back,
+so that what is stiff and large moves at once however fine its sites.
+A group's stiffness is the finer level's under its motions (Galerkin), never softer.
+Pieces stay apart up the octree while that makes fewer groups:
+a piece broken off moves as one at once.
 
-Then matter moves.
-What beams join is carried as one body, turned exactly:
-carried along a line each, what turns would be strained by its turn squared.
-And each site reads what is now at its middle from the sites it came from (`flow`),
-each as rigid about itself.
-A site holds whichever matter fills most of it,
-but matter no site near would hold comes first, so none is left without a site.
+A point weighs the 27 sites about it, but a step strains it only as their affine part does.
+Matter one cell thick could bend with nothing to stop it;
+so a point holds the sites it reaches to its own motion, by a little of its stiffness
+(`HOURGLASS`, hourglass control as finite elements have it).
 
-## The most speed
+A step is short enough that matter goes less than a site in it,
+and turns or strains little (`CARRY`, `TURN`);
+its speeds are found till what is left unbalanced is small beside the sites' momentum
+(`TOLERANCE`).
 
-There is a most speed, the world's (`MOST_SPEED` in `lattice/`):
-nothing moves as fast, and nothing is cut off at it.
-Matter keeps its momentum, and forces change it as ever:
-the step long, by as much on what pushes as on what is pushed, without end.
-The law is only how long, of a step, momentum carries matter for:
-the faster, the shorter.
-So what is slow moves as it would,
-and what is fast ever nearer the most speed, never as fast.
-All that is joined is carried for as long, as its fastest site has it,
-since what is rigid moves as one.
+## A blast
 
-A step is as long as the most speed takes across a site (`Field::dt`),
-so nothing is carried as far as a site in one,
-and what may meet in a step is known by where it is.
-Sites are as far across as a host has them, and the law is the same at any size:
-sites twice as far across are stepped half as often, and a post of them topples alike.
-A body walking is carried by the same law (`lattice/src/walk.rs`).
-
-## Holding on
-
-What holds on to what is part of the matter,
-so that a stack of blocks is not a trunk,
-nor sand a rock, nor two stones that land on each other one.
-Each level-0 site holds six bits, one per face (`Holds` in `lattice/`):
-whether its matter holds on across that face.
-Two sites are joined across a face where both hold on across it.
-So each face's state is held twice, once by either side,
-and a site's state is all its own:
-it moves with its matter, as its colours do,
-and no site ever writes another's.
-A bit left over, pointing at something that came later, joins nothing,
-unless what came holds on back.
-
-What a site shows holds on across a face
-where its voxel and the next site's hold on to each other at rest, or are one
-(`Field::joined` in `native/src/mechanics.rs`):
-so what turned holds on to whichever neighbours it now faces.
-What broke lets go; what only touches never holds on.
-
-Generated matter holds on across every face:
-the worlds give no bodies yet.
-Edits keep the bits of the sites they change (`worldgen/src/edits.rs`).
+A blast is energy let go at a point (`Field::blast`):
+the matter about it thrown out of it as it swells, the faster the nearer.
+It swells smoothly over a few sites at least,
+and its energy is what the sites carry of it:
+a speed that differs across a site the sites do not carry,
+and what they do not carry, nothing feels.
+All else is the law: the soil about it breaks, is thrown, and leaves a hole;
+what it hits is pushed, and breaks if it bears more than it may.
+`matter/examples/blast.rs` lets one go in the forest,
+too coarse yet to do much there ([todo.md](todo.md), "Mechanics").
 
 ## In the engine
 
@@ -139,7 +99,7 @@ what bears within `WIDE` of it,
 and what would be free without that:
 joined, across faces that hold, to fewer than `BUDGET` sites.
 It wakes held by what it still holds on to, which stands still,
-and flow's beams there bear it or break:
+and matter's law there bears it or breaks:
 a tree cut all but a hinge stands on it, or breaks it and falls.
 What moves wakes what is free near it (`View::free`), to be moved by what meets it;
 its strength is not asked.
@@ -150,18 +110,29 @@ What bears is all wood; the worlds give no materials.
 
 A motion is stepped at a level of its own:
 the finest at which what its first cut wakes is in `SITES` cubes.
-A voxel of flow's is a cube of that level, as full as its sites woken,
-moving as one and holding on across a face where any site of it does.
+A point is a cube of that level, as full as its sites woken,
+holding on across a face where any site of it does.
 What in a cube is joined to what wakes is woken with it.
-A cube that stands is as full as what stands in it.
+A cube that stands is all of it still.
 So a tree is no more work than a post:
-sites twice as far across are an eighth as many, stepped half as often.
-The world shows it site by site all the same.
-Flow says where the matter at each level-0 site's middle came from (`shown`),
-of the level-0 sites that held matter,
-and the site woken that stood there is shown where nothing stands:
-what moves keeps its shape at any level.
-What a level costs is that its cubes know only how full they are ("What it gets wrong").
+cubes twice as large are an eighth as many.
+The world shows it site by site all the same:
+matter says which level-0 site at rest is at each level-0 site's middle (`Field::shown`),
+each point's cube carried as it is turned,
+and the site woken that stood there is shown where nothing stands.
+
+What each site holds on across is part of the matter,
+so that a stack of blocks is not a trunk, nor two stones that land on each other one.
+Each level-0 site holds six bits, one per face (`Holds` in `lattice/`):
+whether its matter holds on across that face.
+Two sites are joined across a face where both hold on across it,
+so a site's state is all its own, and moves with its matter, as its colours do.
+What a site shows holds on across a face
+where its voxel and the next site's hold on to each other at rest, or are one
+(`Field::joined` in `native/src/mechanics.rs`),
+while matter has them whole.
+Generated matter holds on across every face;
+edits keep the bits of the sites they change (`worldgen/src/edits.rs`).
 
 Loose matter (leaves) is not simulated:
 it goes with the voxel that bears nearest it, turned as that is,
@@ -172,95 +143,75 @@ and the changes show when due:
 each site the voxel at its middle, as often as it is told, not each step.
 This thread alone tells the world of a cut, as of all that moves,
 in the order it finds them:
-so nothing found before a cut shows where it cut,
-and a cut shows no sooner than this thread takes it.
+so nothing found before a cut shows where it cut.
 When all of it has lain still for a while (`STILL`, `RESTS`),
 or been followed for long enough (`LONGEST`),
-it is the world's again as it shows, and the field is kept no longer,
-nor its level.
+it is the world's again as it shows, and the field is kept no longer.
 So the world at rest is the world as it was when its matter began to move,
 never older; a cut meanwhile wakes into what is awake.
 
 ## What it asks of worlds
 
-- **Matter joined across faces.** What touches only at edges or corners falls apart.
+- **Matter joined across faces.** What touches only at edges or corners is pieces.
 - **What is built stands at its material's strength.**
   Nothing is made stronger for having been generated.
 
 ## What it gets wrong
 
-A site's matter is counted by samples,
-so a single voxel askew to the lattice weighs up to a tenth more or less as it turns.
-A site is rigid, so matter bends only between sites,
-and a beam sags as one a site or so longer would.
-Matter is carried for as long as its speed when the step began has it,
-and looked for `SLACK` of a site farther than that carries it, no more.
-Where two things share a site, the site counts the one it holds:
-pieces in a heap weigh less than they are.
+A step is backward Euler's, and that damps what rings:
+a wave in what is stiff, as long as a step or shorter, dies within a few.
+A blast in soil that cannot break keeps almost none of its energy past a few hundredths of a second;
+in soil that breaks, a sixth of it is left moving,
+and what is thrown flies slower than it would.
+What matters for a blast, momentum, it keeps exactly.
 
-A level coarser, a cube is one thing, and knows only how full it is.
-Two that meet sink into each other as if their matter were strewn evenly.
-Across a kerf, a full cube facing the empty part of another, that is right,
-but short of half a site: a kerf of half a cube closes but for a tenth of one.
-Where matter faces matter, as a branch lying on the ground,
-the two sink into each other;
-where empty faces empty, they sink too little.
-And a cube holds on as its whole face does:
-a thin branch is as strong as a thick one,
-and a hinge thinner than a cube bears as all of the cube's face.
-Two things woken in one cube move as one;
-what stands still in a cube that moves is not met,
-and what a later cut frees there stays where it is.
+The sites carry no speed that differs across one:
+a blast smaller than a few sites, or matter thinner than one, is felt as the sites have it.
+Matter one cell thick, two points across, is about three quarters as stiff as it should be.
+Two voxels meet where the middle of either is in the other's cube, not as two cubes:
+a cube's corner on a face is met, but over the seam between two voxels it sinks a fifth of a voxel.
+
+A level coarser, a point is a cube, and knows only how full it is:
+it weighs that much, but bears and meets as a whole cube,
+and holds on across a face where any site of it does,
+so a thin branch is as strong as a thick one.
+What stands still in a cube that moves is not met.
 How slow it is, and what it does not do yet,
 is in [todo.md](todo.md), "Mechanics".
 
 ## Tried before, and not kept
 
-Sites that read how they are turned from their neighbours, with explicit steps
-([#398](https://github.com/SupraSummus/parallax-world/pull/398)):
-matter one thick has no neighbours to read it from, and was loose as soon as it moved.
-A corner asked which voxel it is in at the lattice itself, not just inside its own matter:
-it was found a voxel deep, and one crack burst a post.
-A contact that pulled, at any time while a step was found: it made energy, and rubble flew.
-Contacts that close taken to hold for the round:
-rounds that ended early left speeds that broke what fell.
-Each of two things that met moved as if the other stood:
-a voxel that flew into a block stopped, and the block stayed.
-The model was first tried in 2D, in Python (`scripts/flow/`).
+In `matter/`:
+the stress of what slides kept whole from the step before, pushing unopposed:
+where much broke, matter flew at hundreds of metres a second;
+it bears only its pressure now, and its shear as a viscosity found anew as it is guessed.
+Sites held where what touches what stands still reaches them:
+matter hung a site's width over the ground and could not turn about an edge.
+Pieces meeting at the sites they share, not at their points:
+a post cut through hung over its stump, its kerf open.
+What touches what stands still met as a ball meets a cube, what touches what moves as two balls:
+two laws for one.
+Voxels held apart before they touch, within a tenth of a voxel:
+what slid caught on each edge of the voxels it slid onto.
+One piece for all that moves, as plain MPM has it:
+a post cut through, even with three layers of it broken, stood, held by the sites both reached.
+A blast a sharp edge a couple of sites across: the first gather lost half of it.
+Speeds kept by the points beyond what the sites carry (FLIP blended in):
+energy kept that moved nothing, and wood that never quite came to rest.
 
-Layers on this model, each added to mend the one before
-([#413](https://github.com/SupraSummus/parallax-world/pull/413) has them):
-the world drawn anew every so many steps,
-each voxel that moved a site of its own along the lattice,
-so that nothing reached farther back than a horizon;
-matter asleep where a horizon moved none of it;
-voxels drawn askew holding on across edges and corners;
-and a level up, sites twice as far across for what was whole and alone,
-the levels stepped as one.
-Drawing anew wore what spun, and took apart what is one voxel thick;
-what was asleep, hit, stayed asleep;
-and what was stepped coarsely had to be stepped finer
-wherever it met, bent past its strength, or was cut.
-
-A coarser cube holding on across each face as much as its sites do,
-all of that in one place:
-a thin branch as strong as it is, not as its cube.
-But what hangs on little is loaded slowly ([todo.md](todo.md), "Mechanics"):
-softer branches kept a fallen tree moving till `LONGEST`,
-and a post a metre square left on a site of it still stood.
-
-Cells with a place of their own, rigid cubes that hop from site to site,
-gathered into rigid pieces by the octree's groups, on threads
-(`mechanics/`, [#409](https://github.com/SupraSummus/parallax-world/pull/409)):
-ten times as fast on a tree of the forest.
-A cell was a cube where it held on and a ball where it touched;
-what turned moved its cells round in rings, each waiting for the next one's site;
-and a piece broke whole, nothing within it.
-Cells as finite elements, a step solved over all their nodes at once,
-by conjugate gradients with V-cycles over the octree:
-about as fast, and nothing in it local.
-Explicit steps, each spring pushing its cells for a round:
-a round carries a push only a cell, at the speed of sound,
-so it is microseconds long in wood.
-Positional steps (XPBD), each spring put right in turn:
-a beam out of a wall sagged a hundred times too far.
+The crate `flow/` before it (as it was last at commit `aa489f7`):
+each site kept where the matter at its middle came from (a reference map),
+beams on the faces between sites, explicit rules each local,
+balanced in rounds over the octree's groups, a step as long as a most speed took across a site.
+It cut, toppled and felled the forest's trees;
+but every effect had a rule of its own: contacts as cubes overlapping, cracks as faces let go,
+how full two cubes are as how far they sink into each other;
+and nothing in it bore a blast, nor soil that flows.
+Before it, sites that read how they were turned from their neighbours, with explicit steps
+([#398](https://github.com/SupraSummus/parallax-world/pull/398)),
+layers each mending the one before ([#413](https://github.com/SupraSummus/parallax-world/pull/413)),
+and cells with a place of their own ([#409](https://github.com/SupraSummus/parallax-world/pull/409)),
+as finite elements too: about as fast, and nothing in it local;
+explicit steps, microseconds long in wood;
+and positional steps (XPBD), with which a beam out of a wall sagged a hundred times too far.
+The first model was tried in 2D, in Python (`scripts/flow/`).

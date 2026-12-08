@@ -100,8 +100,8 @@ impl Walker {
         let (sin, cos) = input.yaw.to_radians().sin_cos();
         let (mut dx, mut dz) = (input.right * cos + input.forward * sin, input.forward * cos - input.right * sin);
         let length = dx.hypot(dz).max(1.0);
-        // The body is carried as mechanics' matter is (docs/mechanics.md, "The most speed"): for less of `dt` the
-        // faster it is, `vy` of its speed upward, so it never moves as fast as the most speed, whichever way.
+        // The body keeps its momentum, and is carried for less of `dt` the faster it is, `vy` of its speed upward, so it
+        // never moves as fast as the most speed, whichever way, and nothing cuts it off there.
         // Its legs give it the speed that walks at its pace so, on the ground.
         let (pace, most) = (if input.sneak { SNEAK_SPEED } else { WALK_SPEED }, MOST_SPEED * M);
         let speed = pace / (1.0 - (pace / most).powi(2)).sqrt() / length;

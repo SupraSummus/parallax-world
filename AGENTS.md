@@ -14,7 +14,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/generators.md](docs/generators.md) | Generating worlds in pieces: layers, things, rules | Writing or changing a world generator |
 | [docs/checks.md](docs/checks.md) | The contract worlds keep, checks of places and directions, what generating costs | A world's check or cost fails |
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
-| [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: matter that flows through the sites, bends and breaks | Touching `flow/` or `native/src/mechanics.rs` |
+| [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: one law of matter that stands, bends, breaks, falls and flows | Touching `matter/` or `native/src/mechanics.rs` |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment kept without its code: what stands and what falls, what was measured | Measuring what coarse cells bear |
 | [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
 | [docs/reading.md](docs/reading.md) | Work by others near ours: physics on a voxel lattice, at many levels, that breaks | Looking for how others did it |
@@ -45,7 +45,7 @@ web/                         # The frontend in a browser
 Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a default one
 .cargo/config.toml           # Builds for x86-64-v3, and WebAssembly with threads (see there)
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
-scripts/flow/                # flow/ as it was first tried, in Python, in 2D (docs/mechanics.md, "Tried before, and not kept")
+scripts/flow/                # Mechanics as first tried, in Python, in 2D (docs/mechanics.md, "Tried before, and not kept")
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
 ├── lib.rs                   # Faces, levels, Grid, tiles; the most speed there is
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over
@@ -123,18 +123,17 @@ worlds/                      # The worlds, on worldgen's and ground's public API
 ├── tests/                   # Its worlds keep the contract and their cost baselines (checks.rs); scenes
 └── examples/                # map, look, places, check, cost, bench: a world looked at, checked, measured
 sway/                        # Sway, an experiment (docs/sway.md): small motion about rest
-├── src/lib.rs               # The field: each cell's matter off its rest and turned, held by flow's beams; implicit steps,
+├── src/lib.rs               # The field: each cell's matter off its rest and turned, held by beams; implicit steps,
 │                            # conjugate gradients over the octree
 ├── src/tests.rs             # Posts pushed and blown on: how long they sway, how far they bend, at every level
 └── examples/sway.rs         # The experiment: a tree of the forest in gusts, level by level
-flow/                        # Mechanics on the voxels, by local rules, driven by native/src/mechanics.rs (docs/mechanics.md):
-│                            # matter that flows through the sites
-├── src/lib.rs               # The field: what a site keeps, its matter read from the world at rest; beams, contacts, breaking;
-│                            # implicit steps over the octree; matter carried, each site read anew;
-│                            # what a host tells it of the world, and is told to show
-└── src/tests.rs             # A post turned and carried; a beam that sags; posts toppling, as a rigid slab does at two sizes of site;
-                             # beams breaking, their pieces at rest; a voxel dropped on a voxel, or flying into a block;
-                             # a block on a slope; what falls; what moves far off changing nothing; a post told of, cut, shown
+matter/                      # Mechanics: one law of matter, by the material point method, driven by native/src/mechanics.rs
+│                            # (docs/mechanics.md): points carried through the lattice's sites, which never move
+├── src/lib.rs               # The law: points, materials, what bears, slides and parts; pieces, contacts, meets; a step; a blast
+├── src/solve.rs             # A step's speeds at the sites: conjugate gradients, a cycle over the octree's groups each round
+├── src/host.rs              # What a host tells it of the world, and is told to show
+├── src/tests.rs             # What falls, tumbles, sags, breaks, topples, slides, slumps; a post cut through; a crater
+└── examples/blast.rs        # A blast in the forest: what it throws, fells and breaks, and what that costs
 lab/                         # Experiment, linted but not tested by pnpm (see src/lib.rs); scripts/overture.py fetches its real places
 native/src/                  # The frontend: egui on winit and wgpu; in browsers too (web/index.html)
 ├── main.rs                  # The camera, the panel, the command line
@@ -147,7 +146,7 @@ native/src/                  # The frontend: egui on winit and wgpu; in browsers
 ├── inspect.rs               # The voxel under the pointer, as the voxels engine finds it
 ├── settler.rs               # The light kept settled on a thread of its own (--settle), lighting bricks
 ├── cut.rs                   # Cutting: what a stroke where one looks takes out of the world
-├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: flow/ on a thread, shown as it moves
+├── mechanics.rs, mechanics/ # The world as one lattice, the part awake moving: matter/ on a thread, shown as it moves
 ├── sway.rs                  # Wind in what stands about the camera (sway/), on a thread: how far out of its rest matter is
 ├── engine.rs                # What draws: Engine, Picture, Painter
 └── engine/

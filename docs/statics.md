@@ -15,10 +15,9 @@ The experiments were `statics/examples/statics.rs`, one per argument;
 here is what they found.
 The code, and every name in backticks below, is in git as of commit 5201e12
 (`git show 5201e12:statics/src/gather.rs`).
-What stands and what falls, `flow/` now finds by moving matter till it rests
+What stands and what falls, `matter/` now finds by moving matter till it rests
 ([mechanics.md](mechanics.md));
-its beams are sway's too ([sway.md](sway.md)),
-where statics had beams of its own.
+sway has beams of its own ([sway.md](sway.md)), as statics had.
 
 ## The model
 

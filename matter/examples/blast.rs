@@ -1,0 +1,205 @@
+//! A blast in the forest (docs/mechanics.md): a patch of it about its
+//! spawn, its ground and trees as matter, and energy let go at a point
+//! on the ground, as the speed of the soil about it, outwards. Nothing in
+//! it knows of craters or trees: what is thrown, what falls and what
+//! breaks is the one law's. At a level of the world's: each of its sites
+//! a voxel of matter.
+//!
+//! What it tells, as it goes and at the end: how long a step takes; the
+//! hole left, and the soil thrown; and of the wood, by how far it stood
+//! from the blast, how much moved and how much broke.
+//!
+//! cargo run --release -p matter --example blast [level] [megajoules] [seconds]
+
+use std::sync::Arc;
+use std::time::Instant;
+
+use lattice::{ALPHA, FastMap};
+use matter::{Field, Material, SOIL, V3, WOOD};
+use worldgen::edits::Sites;
+use worldgen::grid::VoxelGrid;
+use worldgen::tiles::{TILE, made_with, sites_as};
+use worldgen::units::UNIT_SIZE;
+
+/** Leaves: light, soft and weak; carried by the wood they hang on. */
+const LEAVES: Material = Material { rho: 60.0, e: 1e6, nu: 0.3, strength: 1e4, friction: 0.5 };
+/** The patch: how far about the blast, m, and how deep its ground is matter; below that, and beyond, the world stands still. */
+const ACROSS: f64 = 12.0;
+const DEEP: f64 = 2.0;
+/** The matter the blast sets moving: within so many metres of it, at least a few sites. */
+const CHARGE: f64 = 2.0;
+/** How far a column's ground is looked for about it, m: farther than a trunk is wide, so the ground under a trunk is that about it. */
+const GROUND: f64 = 2.0;
+
+/** A world at a level: whether each site holds anything, and whether that bears. */
+struct View {
+    world: Arc<worldgen::World>,
+    level: u32,
+    tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Is {
+    Empty,
+    Loose,
+    Bears,
+}
+
+impl View {
+    fn is(&mut self, s: [i64; 3]) -> Is {
+        let key = s.map(|v| v.div_euclid(TILE));
+        if !self.tiles.contains_key(&key) {
+            let sites = Arc::new(sites_as(&self.world, self.level, key, &Sites::default()));
+            self.tiles.extend(made_with(&self.world, self.level, key).map(|with| (with, sites.clone())));
+        }
+        let ((pieces, _), _, solid, ..) = self.tiles[&key].held(s[0], s[1], s[2]);
+        match () {
+            _ if pieces == 0 => Is::Empty,
+            _ if solid > ALPHA / 2 => Is::Bears,
+            _ => Is::Loose,
+        }
+    }
+}
+
+fn arg(n: usize, or: f64) -> f64 {
+    std::env::args().nth(n).map_or(or, |a| a.parse().expect("a number"))
+}
+
+fn main() {
+    let level = arg(1, 2.0) as u32;
+    let energy = arg(2, 10.0) * 1e6;
+    let seconds = arg(3, 3.0);
+    let size = UNIT_SIZE * f64::from(1u32 << level);
+    let sites = |metres: f64| (metres / size).round() as i64;
+    let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
+    let spawn = world.spawn.map(|v| v >> level);
+    let mut view = View { world, level, tiles: FastMap::default() };
+
+    // Each column's ground: the first site up from deep below that holds nothing that bears; under a trunk, the middling
+    // of that about it.
+    let (r, deep, around) = (sites(ACROSS), sites(DEEP), sites(GROUND));
+    let (low, high) = (spawn[1] - sites(20.0), spawn[1] + sites(30.0));
+    let wide = r + around + 2;
+    let mut first: FastMap<[i64; 2], i64> = FastMap::default();
+    for x in -wide..=wide {
+        for z in -wide..=wide {
+            let (x, z) = (spawn[0] + x, spawn[2] + z);
+            let y = (low..high).find(|&y| view.is([x, y, z]) != Is::Bears).expect("ground with air over it");
+            first.insert([x, z], y);
+        }
+    }
+    let ground = |x: i64, z: i64| {
+        let mut about: Vec<i64> = (-around..=around)
+            .flat_map(|dx| (-around..=around).map(move |dz| [x + dx, z + dz]))
+            .filter_map(|c| first.get(&c).copied())
+            .collect();
+        about.sort_unstable();
+        about[about.len() / 2]
+    };
+
+    // The patch: within ACROSS, its ground DEEP down moving and wood and leaves above it; about it and below, ground standing.
+    let mut field = Field::new(size, &[SOIL, WOOD, LEAVES]);
+    let mut standing = lattice::FastSet::default();
+    let mut moving: Vec<([i64; 3], u8)> = Vec::new();
+    for x in -(r + 2)..=r + 2 {
+        for z in -(r + 2)..=r + 2 {
+            let (cx, cz) = (spawn[0] + x, spawn[2] + z);
+            let g = ground(cx, cz);
+            let inside = x * x + z * z <= r * r;
+            for y in g - deep - 2..high {
+                let s = [cx, y, cz];
+                let is = view.is(s);
+                if is == Is::Empty {
+                    continue;
+                }
+                let soil = y < g;
+                match () {
+                    _ if soil && (!inside || y < g - deep) => {
+                        standing.insert(s);
+                    }
+                    _ if !inside => {}
+                    _ if soil => moving.push((s, 0)),
+                    _ if is == Is::Bears => moving.push((s, 1)),
+                    _ => moving.push((s, 2)),
+                }
+            }
+        }
+    }
+    for &s in &standing {
+        field.stand(s, 0);
+    }
+    for &(s, m) in &moving {
+        let next = lattice::VOXEL_FACES
+            .iter()
+            .any(|f| standing.contains(&[s[0] + i64::from(f[0]), s[1] + i64::from(f[1]), s[2] + i64::from(f[2])]));
+        field.add(s, m, 1.0, lattice::HOLDS_ALL, m != 2 && next);
+    }
+
+    // The blast: energy let go at the ground in the middle, the matter within CHARGE of it thrown out.
+    let at: V3 = [spawn[0] as f64 + 0.5, ground(spawn[0], spawn[2]) as f64, spawn[2] as f64 + 0.5].map(|v| v * size);
+    field.blast(at, CHARGE, energy);
+    let count = |m: u8| field.points.iter().filter(|p| p.material == m).count();
+    println!(
+        "level {level}, voxels {size} m: {} of soil, {} of wood, {} of leaves moving; {} standing",
+        count(0),
+        count(1),
+        count(2),
+        standing.len()
+    );
+    println!("{:.1} MJ let go, within {CHARGE} m", energy / 1e6);
+
+    // On till it is at rest, or the time is up.
+    let was: Vec<V3> = field.points.iter().map(|p| p.x).collect();
+    let (start, mut steps, mut rounds, mut told) = (Instant::now(), 0usize, 0usize, 0.0);
+    let mut still = 0.0;
+    while field.time < seconds && still < 0.5 {
+        let dt = field.step(0.01);
+        steps += 1;
+        rounds += field.rounds;
+        still = if field.fastest() < 0.05 { still + dt } else { 0.0 };
+        if field.time >= told {
+            told += 0.25;
+            println!(
+                "{:5.2} s: {steps} steps, {:.1} rounds a step, {:.0} ms a step; fastest {:.1} m/s, {} broken",
+                field.time,
+                rounds as f64 / steps as f64,
+                start.elapsed().as_secs_f64() * 1e3 / steps as f64,
+                field.fastest(),
+                field.broke
+            );
+        }
+    }
+
+    // The hole: how far down the soil about the blast's middle now is; the soil thrown farther than a metre.
+    let top_near = |points: &mut dyn Iterator<Item = V3>| {
+        points.filter(|x| (x[0] - at[0]).hypot(x[2] - at[2]) < 1.0).map(|x| x[1]).fold(f64::MIN, f64::max)
+    };
+    let soil = |i: &usize| field.points[*i].material == 0;
+    let before = top_near(&mut (0..was.len()).filter(soil).map(|i| was[i]));
+    let after = top_near(&mut (0..was.len()).filter(soil).map(|i| field.points[i].x));
+    let thrown = (0..was.len()).filter(soil).filter(|&i| distance(was[i], field.points[i].x) > 1.0).count();
+    println!("a hole {:.2} m deep; {thrown} voxels of soil thrown more than 1 m", before - after);
+    println!("wood, by how far it stood from the blast: voxels, moved more than 0.5 m, broken");
+    for ring in 0..4 {
+        let (from, to) = (ring as f64 * ACROSS / 4.0, (ring + 1) as f64 * ACROSS / 4.0);
+        let wood: Vec<usize> = (0..was.len())
+            .filter(|&i| field.points[i].material == 1)
+            .filter(|&i| (from..to).contains(&(was[i][0] - at[0]).hypot(was[i][2] - at[2])))
+            .collect();
+        let moved = wood.iter().filter(|&&i| distance(was[i], field.points[i].x) > 0.5).count();
+        let broken = wood.iter().filter(|&&i| field.points[i].broken).count();
+        println!("  {from:4.1} to {to:4.1} m: {:6} {moved:6} {broken:6}", wood.len());
+    }
+}
+
+fn sub(a: V3, b: V3) -> V3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+
+fn len(a: V3) -> f64 {
+    (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt()
+}
+
+fn distance(a: V3, b: V3) -> f64 {
+    len(sub(a, b))
+}

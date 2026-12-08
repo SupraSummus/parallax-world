@@ -1,4 +1,4 @@
-//! Mechanics in the world (flow/, docs/mechanics.md), on a thread of its
+//! Mechanics in the world (matter/, docs/mechanics.md), on a thread of its
 //! own, which the thread that draws never waits for (threads.rs), and
 //! shown as it moves.
 //!
@@ -7,14 +7,14 @@
 //! wakes is what a cut loosens: what bears about it, and what hangs on
 //! that, held by what it still holds on to (`View::loosened`); and what is
 //! free near what moves: joined, across faces that hold, to few sites and
-//! so not to the world (`View::free`, `near`). Flow steps it at a level of
-//! its own, the finest that has it in few enough cubes, each cube a
-//! voxel of flow's. Of the world that stands still flow is told as what
-//! moves comes near: block by block, and only what has a face to meet.
-//! Flow keeps matter and nothing of what it looks like: each site's look
-//! is kept here, and the loose matter that goes with it (`Kind`,
+//! so not to the world (`View::free`, `near`). Matter steps it at a level
+//! of its own, the finest that has it in few enough cubes, each cube a
+//! voxel of matter's. Of the world that stands still matter is told as
+//! what moves comes near: block by block, and only what has a face to
+//! meet. Matter keeps nothing of what it looks like: each site's look is
+//! kept here, and the loose matter that goes with it (`Kind`,
 //! `goes_with`), which bears nothing. A site shows the site woken that
-//! flow says is at its middle (`show`), and when all of it has lain still
+//! matter says is at its middle (`show`), and when all of it has lain still
 //! for a while, that is the world's again, and the field is kept no
 //! longer.
 
@@ -23,8 +23,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use flow::{M3, Material, WOOD};
 use lattice::{ALPHA, FastMap, FastSet, HOLDS_ALL, Holds, VOXEL_FACES, opposite};
+use matter::{M3, Material, Voxel, WOOD};
 use web_time::Instant;
 use worldgen::edits::{Sites, holds};
 use worldgen::grid::{Held, VoxelGrid};
@@ -40,14 +40,15 @@ pub const MATTER: Material = WOOD;
 const BUDGET: usize = 1 << 14;
 /** How far about a cut what bears wakes, in sites, with what hangs on it: what a cut leaves no wider is asked to bear it. */
 const WIDE: i64 = m(0.5);
-/** Flow's sites a motion begins with at most: what its first cut wakes is stepped at the finest level that has it in so many cubes. */
+/** Matter's voxels a motion begins with at most: what its first cut wakes is stepped at the finest level that has it in so many cubes. */
 const SITES: usize = 1024;
 /** How far from loose matter what bears, that it goes with, is looked for, lattice units. */
 const REACH: i64 = m(2.0);
-/** Seconds between what is told; how long what a cut woke is followed, at most. */
+/** A step's seconds at most, as matter has it; seconds between what is told; how long what a cut woke is followed, at most. */
+const STEP: f64 = 1.0 / 60.0;
 const EVERY: f64 = 1.0 / 20.0;
 const LONGEST: f64 = 10.0;
-/** Flow is told of the world block by block, cubes of this level of its sites; and how far from what moves, in those sites. */
+/** Matter is told of the world block by block, cubes of this level of its voxels; and how far from what moves, in those voxels. */
 const BLOCK: u32 = 3;
 const NEAR: i64 = 4;
 /** Matter no faster than STILL, m/s, for RESTS seconds lies still: it is the world's again. */
@@ -214,7 +215,7 @@ impl View {
     /**
      * What a cut of `cut` loosens, to wake: what bears within WIDE of it,
      * and what is free without that. So what hangs on little by a cut
-     * wakes, held by that little, and flow asks whether it bears it.
+     * wakes, held by that little, and matter asks whether it bears it.
      */
     fn loosened(&mut self, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
         let about: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| around(s, WIDE)).collect();
@@ -269,14 +270,14 @@ pub enum Told {
 type Loose = ([i64; 3], Held, Holds);
 
 /**
- * The world's lattice, and the part of it awake: what flow steps, at a
- * level of its own. A voxel of flow's is a cube of that level, as full
+ * The world's lattice, and the part of it awake: what matter steps, at a
+ * level of its own. A voxel of matter's is a cube of that level, as full
  * as its sites woken, if it holds any, and it moves; else as full as
  * those that stand still, and it stands still.
  */
 pub struct Field {
     view: View,
-    field: flow::Field,
+    field: matter::Field,
     level: u32,
     /** Of each site woken, where it was at rest: what it is, and across which faces it holds on, to what bears. */
     looks: FastMap<[i64; 3], (Held, Holds)>,
@@ -286,7 +287,7 @@ pub struct Field {
     showing: FastMap<[i64; 3], (Held, Holds)>,
     at: FastMap<[i64; 3], ([i64; 3], M3)>,
     leaves: FastMap<[i64; 3], ([i64; 3], [i64; 3])>,
-    /** Blocks of the world flow was told of. */
+    /** Blocks of the world matter was told of. */
     asked: FastSet<[i64; 3]>,
     /** Changes not told yet; when a cut last woke anything; when anything last moved. */
     untold: FastMap<[i64; 3], (Held, Holds)>,
@@ -307,7 +308,7 @@ impl Field {
         let edits = world.edits.sites();
         Field {
             view: View::new(&world, &edits),
-            field: flow::Field::new(UNIT_SIZE, MATTER),
+            field: matter::Field::new(UNIT_SIZE, &[MATTER]),
             level: 0,
             looks: FastMap::default(),
             loose: FastMap::default(),
@@ -328,12 +329,12 @@ impl Field {
     }
 
     /**
-     * A cube as flow's voxel, of its sites woken, if it `moves`, or else
+     * A cube as matter's voxel, of its sites woken, if it `moves`, or else
      * of those that stand still: across which of its faces it holds on,
      * out of it, where any of them does; and how full it is of them.
      * None if it has no such site.
      */
-    fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<flow::Voxel> {
+    fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<Voxel> {
         let (mut holds, mut count) = (0, 0);
         for v in sites(c, self.level) {
             let joined = if moves { self.looks.get(&v).map(|look| look.1) } else { self.view.asleep(v).then(|| self.view.joined(v)) };
@@ -343,33 +344,33 @@ impl Field {
             }
         }
         let fill = f64::from(count) / f64::from(1u32 << (3 * self.level));
-        (count > 0).then_some(flow::Voxel { still: !moves, holds, fill })
+        (count > 0).then_some(Voxel { still: !moves, holds, fill })
     }
 
-    /** Flow is told of those of `cubes` that hold what stands still, and none of what moves. */
+    /** Matter is told of those of `cubes` that hold what stands still, and none of what moves. */
     fn stand(&mut self, cubes: impl IntoIterator<Item = [i64; 3]>) {
         let mut told = Vec::new();
         for c in cubes {
-            if !self.field.rest.get(&c).is_some_and(|v| !v.still)
+            if !self.field.rest(c).is_some_and(|v| !v.still)
                 && let Some(voxel) = self.voxel(c, false)
             {
                 told.push((c, voxel));
             }
         }
         if !told.is_empty() {
-            self.field.tell(&told);
+            self.field.tell(0, &told);
         }
     }
 
     /**
-     * Flow is told of the world near what it steps, as far as a step
+     * Matter is told of the world near what it steps, as far as a step
      * may bring matter to meet it: block by block, each once, the cubes
      * with a face they hold on across to nothing. What of it is free
      * wakes (`wake`), to be moved by what meets it; the rest stands.
      */
     fn near(&mut self) {
         let mut blocks: FastSet<[i64; 3]> = FastSet::default();
-        for s in self.field.sites.keys() {
+        for s in self.field.moves() {
             let (lo, hi) = (cube(s.map(|x| x - NEAR), BLOCK), cube(s.map(|x| x + NEAR), BLOCK));
             let within = (lo[0]..=hi[0]).flat_map(|x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z])));
             blocks.extend(within.filter(|b| !self.asked.contains(b)));
@@ -390,22 +391,22 @@ impl Field {
 
     /**
      * Wakes `region`, as `View` found it to wake: each site
-     * with what it is and the loose matter that goes with it; of flow's,
+     * with what it is and the loose matter that goes with it; of matter's,
      * each cube that holds any of them a voxel. A motion begins at the
      * finest level that has what it first wakes in SITES cubes, and
      * keeps to it. What in a cube is joined to what wakes is woken with
-     * it; what else it holds stands where it is, and flow knows nothing
+     * it; what else it holds stands where it is, and matter knows nothing
      * of it; and where a cube has moved, nothing more wakes.
      */
     fn wake(&mut self, mut region: Vec<[i64; 3]>) {
         if self.woken == 0 && !region.is_empty() {
             let cubes = |level: u32| region.iter().map(|&s| cube(s, level)).collect::<FastSet<_>>().len();
             self.level = (0..).find(|&level| cubes(level) <= SITES).expect("a level");
-            self.field = flow::Field::new(UNIT_SIZE * f64::from(1u32 << self.level), MATTER);
+            self.field = matter::Field::new(UNIT_SIZE * f64::from(1u32 << self.level), &[MATTER]);
             self.asked.clear();
         }
         let level = self.level;
-        region.retain(|&s| !self.field.rest.get(&cube(s, level)).is_some_and(|v| !v.still));
+        region.retain(|&s| !self.field.rest(cube(s, level)).is_some_and(|v| !v.still));
         if region.is_empty() {
             return;
         }
@@ -432,8 +433,8 @@ impl Field {
         // What stands about them, for them to rest on; then they, to move.
         let by: FastSet<[i64; 3]> = cubes.iter().flat_map(|&c| around(c, 1)).filter(|c| !cubes.contains(c)).collect();
         self.stand(by);
-        let told: Vec<([i64; 3], flow::Voxel)> = cubes.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
-        self.field.tell(&told);
+        let told: Vec<([i64; 3], Voxel)> = cubes.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
+        self.field.tell(0, &told);
         for (site, c) in self.view.loose_with(&index) {
             let (owner, held, holds) = (region[c as usize], self.view.held(site), self.view.holds(site));
             let way = [site[0] - owner[0], site[1] - owner[1], site[2] - owner[2]];
@@ -450,7 +451,7 @@ impl Field {
      * Whether the sites woken `a` and `b`, a site apart at most, or `b`
      * one that stands still, hold on to each other at rest: across faces
      * that hold, from one to the next between them. A face between two
-     * of flow's voxels holds while flow has it hold: there it may break.
+     * of matter's voxels holds while matter has them whole: there it may break.
      */
     fn joined(&self, a: [i64; 3], b: [i64; 3]) -> bool {
         let within = |v: [i64; 3]| (0..3).all(|k| (a[k].min(b[k])..=a[k].max(b[k])).contains(&v[k]));
@@ -463,7 +464,7 @@ impl Field {
             let Some(&(_, holds)) = self.looks.get(&v) else { continue };
             let c = cube(v, self.level);
             for (f, to) in faces(v).enumerate() {
-                let whole = cube(to, self.level) == c || self.field.rest.get(&c).is_some_and(|voxel| voxel.holds >> f & 1 == 1);
+                let whole = cube(to, self.level) == c || self.field.rest(c).is_some_and(|voxel| voxel.holds >> f & 1 == 1);
                 if holds >> f & 1 == 1 && whole && within(to) && !reached.contains(&to) {
                     reached.push(to);
                 }
@@ -473,8 +474,8 @@ impl Field {
     }
 
     /**
-     * Has the world show what flow has, where it is: each site the site
-     * woken that flow says is at its middle, holding on to what the next
+     * Has the world show what matter has, where it is: each site the site
+     * woken that matter says is at its middle, holding on to what the next
      * shows, or to what stands still there, where the two hold on to each
      * other at rest, or are one; the loose matter with each, where
      * nothing that bears is. What it showed and shows no more is emptied,
@@ -539,13 +540,13 @@ impl Field {
         }
         (self.cuts, self.taken) = (self.cuts + 1, self.taken + 1);
         // What moves is shown where it is: the cut is taken from it there.
-        if !self.field.sites.is_empty() {
+        if !self.field.points.is_empty() {
             self.show();
         }
         let stood: Vec<[i64; 3]> = cut.iter().copied().filter(|&s| self.view.asleep(s)).collect();
         self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
         self.untold.extend(cut.iter().map(|&s| (s, (Held::default(), 0))));
-        // The cubes of flow's the cut takes of: where what it shows there was at rest, and where what stands is.
+        // The cubes of matter's the cut takes of: where what it shows there was at rest, and where what stands is.
         let mut cubes: FastSet<[i64; 3]> = stood.iter().map(|&s| cube(s, self.level)).collect();
         for s in &cut {
             self.showing.remove(s);
@@ -576,10 +577,10 @@ impl Field {
                 }
             }
         }
-        // Of each, what is left: none of it, and flow's voxel is gone; or some, less full, holding on across fewer faces.
+        // Of each, what is left: none of it, and matter's voxel is gone; or some, less full, holding on across fewer faces.
         let mut left = Vec::new();
         for c in cubes {
-            let Some(&voxel) = self.field.rest.get(&c) else { continue };
+            let Some(voxel) = self.field.rest(c) else { continue };
             left.push((c, self.voxel(c, !voxel.still)));
         }
         self.field.cut(&left);
@@ -595,10 +596,10 @@ impl Field {
 
     /** A step of what is awake, if anything is, and what it changed told when due. Whether anything is awake. */
     pub fn step(&mut self, tell: &mut dyn FnMut(Told)) -> bool {
-        let mut awake = !self.field.sites.is_empty();
+        let mut awake = !self.field.points.is_empty();
         if awake {
             self.near();
-            self.field.step();
+            self.field.step(STEP);
             if self.field.fastest() > STILL {
                 self.stirred = self.field.time;
             }
@@ -611,7 +612,7 @@ impl Field {
         }
         if !awake && self.cuts > 0 {
             let found = format!(
-                "mechanics: {} sites woken, at level {}, {} faces broke; {} sites changed in {:.1} s simulated, {:.1} s taken",
+                "mechanics: {} sites woken, at level {}, {} voxels broke; {} sites changed in {:.1} s simulated, {:.1} s taken",
                 self.woken,
                 self.level,
                 self.field.broke,
@@ -621,7 +622,7 @@ impl Field {
             );
             tell(Told::Done(std::mem::take(&mut self.cuts), found));
             // All of it is the world's again, as it lies.
-            self.field = flow::Field::new(UNIT_SIZE, MATTER);
+            self.field = matter::Field::new(UNIT_SIZE, &[MATTER]);
             for sites in [&mut self.view.awake, &mut self.view.carried, &mut self.view.stands, &mut self.asked] {
                 sites.clear();
             }
