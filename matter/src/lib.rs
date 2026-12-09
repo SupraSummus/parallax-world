@@ -682,20 +682,21 @@ fn pieces(points: &[Point], index: &FastMap<[i64; 3], u32>) -> Vec<u32> {
  */
 fn gather(crew: &Crew, points: &[Point], pieces: &[u32], h: f64, motion: impl Fn(&Point) -> (V3, M3) + Sync) -> (Grid, Vec<Reach>, Cubes) {
     let mut grid = Grid::default();
-    let mut reach: Vec<Reach> = Vec::with_capacity(points.len());
-    let mut begins = Vec::with_capacity(points.len());
-    for (p, &piece) in points.iter().zip(pieces) {
-        let at = p.x.map(|v| v / h);
-        let base = at.map(|v| (v - 0.5).floor() as i64);
-        let fx: V3 = std::array::from_fn(|a| at[a] - base[a] as f64);
-        let mut r = Reach { at: [0; 27], fx, h };
-        for k in 0..27 {
-            r.at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
-        }
-        reach.push(r);
-        begins.push(base);
-    }
+    let begins: Vec<[i64; 3]> = points.iter().map(|p| p.x.map(|v| (v / h - 0.5).floor() as i64)).collect();
+    let mut reach: Vec<Reach> = points
+        .iter()
+        .zip(&begins)
+        .map(|(p, base)| Reach { at: [0; 27], fx: std::array::from_fn(|a| p.x[a] / h - base[a] as f64), h })
+        .collect();
     let cubes = Cubes::new(&begins);
+    // The sites numbered as the points are, cube by cube: what is near in the lattice is near in memory, and threads
+    // that write sites apart write apart.
+    for &p in &cubes.points {
+        let (base, piece) = (begins[p as usize], pieces[p as usize]);
+        for k in 0..27 {
+            reach[p as usize].at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
+        }
+    }
     let d = 4.0 / (h * h);
     let mut gathered = vec![(0.0, [0.0; 3], false); grid.site.len()];
     cubes.scatter(

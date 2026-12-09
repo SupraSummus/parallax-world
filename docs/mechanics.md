@@ -208,6 +208,8 @@ a block slid on the ground stuck, and tipped over its front edge.
 A step's first guess of what meets weighed as the later ones are,
 not as falling would press it:
 a block on a slope slid where friction holds it.
+A crew that handed a job over without a lock, in half the time:
+a step was no faster.
 The stress of what slides kept whole from the step before, pushing unopposed:
 where much broke, matter flew at hundreds of metres a second;
 it bears only its pressure now, and its shear as a viscosity found anew as it is guessed.
