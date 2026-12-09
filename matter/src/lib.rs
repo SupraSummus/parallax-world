@@ -356,7 +356,8 @@ fn shearing(c: &M3) -> f64 {
  * how hard they are held apart, and dragged as they slide, kg (impulse a
  * m/s): as stiff as the softer, and friction as smooth as IPC's, as much
  * as they press for any speed but the least, sticking only as they creep
- * (`CREEP`); how fast they are to part, as far as they have sunk.
+ * (`CREEP`); how fast they are to part, as far as they have sunk. Which
+ * two voxels at rest they are, the same from step to step (`Touch`).
  */
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Meet {
@@ -367,7 +368,11 @@ pub(crate) struct Meet {
     pub rise: f64,
     pub friction: f64,
     pub drag: f64,
+    pub touch: Touch,
 }
+
+/** Two voxels that meet, each where it was at rest, the lesser first: the same whichever is the point. */
+type Touch = [[i64; 3]; 2];
 
 impl Meet {
     /** Its two that move: the first, and less the second. */
@@ -725,6 +730,8 @@ pub struct Field {
     index: FastMap<[i64; 3], u32>,
     /** The sites' stiffest motion as the last step found it, each site by where it is and whose piece (`solve::Kept`). */
     stiffest: FastMap<([i64; 3], u32), V3>,
+    /** How hard each two voxels that met as the last step ended dragged as they slid, where that held (`Meet`). */
+    dragged: FastMap<Touch, f64>,
     pub gravity: V3,
     /** The threads a step's work is shared among. */
     pub crew: Crew,
@@ -744,6 +751,7 @@ impl Field {
             still: FastMap::default(),
             index: FastMap::default(),
             stiffest: FastMap::default(),
+            dragged: FastMap::default(),
             gravity: [0.0, -9.81, 0.0],
             crew: Crew::alone(),
             time: 0.0,
@@ -848,8 +856,9 @@ impl Field {
         let turns: Vec<M3> = self.points.iter().map(|p| matrix(p.turn)).collect();
         let friction = |m: u8| self.materials[m as usize].friction;
         let mut meeting = Vec::new();
-        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), material: u8, stiff: f64| {
+        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), material: u8, stiff: f64, other: [i64; 3]| {
             if gap < 0.0 {
+                let voxel = self.points[p].voxel;
                 meeting.push(Meet {
                     p: p as u32,
                     q,
@@ -858,6 +867,7 @@ impl Field {
                     rise: -RISE * gap / dt,
                     friction: 0.5 * (friction(self.points[p].material) + friction(material)),
                     drag: 0.0,
+                    touch: [voxel.min(other), voxel.max(other)],
                 });
             }
         };
@@ -883,15 +893,12 @@ impl Field {
                 for i in points(run) {
                     for j in points(other).filter(|&j| (near != c || j > i) && piece[j] != piece[i]) {
                         let (p, q) = (i.min(j), i.max(j));
-                        meet(p, Some(q as u32), apart(seen(p), seen(q), size), self.points[q].material, held[q]);
+                        meet(p, Some(q as u32), apart(seen(p), seen(q), size), self.points[q].material, held[q], self.points[q].voxel);
                     }
                 }
             }
             // What stands still is matter that does not move: as stiff as anything, full. A voxel next to one in this
             // cube is within one of it.
-            if self.still.is_empty() {
-                continue;
-            }
             still.clear();
             for o in 0..64 {
                 let voxel = [2 * c[0] - 1 + o % 4, 2 * c[1] - 1 + o / 4 % 4, 2 * c[2] - 1 + o / 16];
@@ -902,7 +909,7 @@ impl Field {
             for i in points(run) {
                 let v = self.points[i].x.map(|v| (v / size).floor() as i64);
                 for &(voxel, m) in still.iter().filter(|(s, _)| (0..3).all(|a| (s[a] - v[a]).abs() <= 1)) {
-                    meet(i, None, apart(seen(i), (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0), size), m, f64::INFINITY);
+                    meet(i, None, apart(seen(i), (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0), size), m, f64::INFINITY, voxel);
                 }
             }
         }
@@ -938,9 +945,7 @@ impl Field {
         let still: Vec<bool> = (0..n).map(|i| self.held(grid.site[i], grid.anchored[i])).collect();
         // What each site would move at as the step ends, falling, pushed by nothing but its weight: not as it is pushed by the
         // stress as the step began, as what stiff matter pushes over a whole step is far from what it does.
-        let fell: Vec<V3> = (0..n)
-            .map(|i| if still[i] { [0.0; 3] } else { add(scale(grid.momentum[i], 1.0 / grid.mass[i].max(1e-30)), scale(self.gravity, dt)) })
-            .collect();
+        let fell: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { add(speeds[i], scale(self.gravity, dt)) }).collect();
         // How hard each point would be held out of what it meets, as stiff as it is.
         let held: Vec<f64> = self
             .points
@@ -962,14 +967,20 @@ impl Field {
                 })
                 .collect()
         };
-        // At first, as their weight would drag them falling.
+        // At first, as the step before left them, where they met then; else as their weight would drag them falling.
         let mass = |p: Option<u32>| p.map_or(f64::INFINITY, |p| self.points[p as usize].mass);
         let mut meets = pressing(&fell, &|m| mass(Some(m.p)).min(mass(m.q)));
+        for (m, meet) in meets.iter_mut().zip(&meeting) {
+            if let Some(&drag) = self.dragged.get(&meet.touch) {
+                *m = Some(Meet { drag, ..*meet });
+            }
+        }
         let mut answers: Vec<Answer> = self.points.iter().map(|p| p.answer).collect();
         // How each point is turned, as the last guess found it: the next is found from there.
         let mut turns: Vec<Q> = self.points.iter().map(|p| p.turn).collect();
         let mut rates: Vec<f64> = self.points.iter().map(|p| shearing(&p.c)).collect();
-        let mut v = fell.clone();
+        // From the speeds gathered: what lies still is found still at once, what falls in a few rounds.
+        let mut v: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { speeds[i] }).collect();
         // Enough: what is left unbalanced at each site small beside its momentum, or what it gains falling a step: the
         // pushes back from what stands still are read from it.
         let fall = len(self.gravity) * dt;
@@ -986,6 +997,12 @@ impl Field {
         // The stiffest motion of the sites as the step before found it, where they are sites still.
         kept.way = grid.site.iter().zip(&grid.piece).map(|(s, piece)| self.stiffest.get(&(*s, *piece)).copied()).collect();
         let volume: Vec<f64> = self.points.iter().map(|p| p.volume).collect();
+        // Whether each meet's drag held over the last guess: what the next step is first guessed to drag.
+        let mut steady = Vec::new();
+        let alike = |a: Option<Meet>, b: Option<Meet>| match (a, b) {
+            (Some(a), Some(b)) => (a.drag - b.drag).abs() <= 0.1 * a.drag.max(b.drag),
+            (a, b) => a.is_none() && b.is_none(),
+        };
         for _ in 0..GUESSES {
             let stiff: Vec<[f64; 2]> = (0..self.points.len())
                 .map(|i| {
@@ -1030,11 +1047,8 @@ impl Field {
             let next: Vec<Answer> = found.iter().map(|f| f.0).collect();
             (turns, rates) = found.iter().map(|f| (f.1, f.2)).unzip();
             let pressing = pressing(&v, &|m| m.held);
-            let alike = |a: Option<f64>, b: Option<f64>| match (a, b) {
-                (Some(a), Some(b)) => (a - b).abs() <= 0.1 * a.max(b),
-                (a, b) => a.is_none() && b.is_none(),
-            };
-            let same = next == answers && pressing.iter().zip(&meets).all(|(a, b)| alike(a.map(|m| m.drag), b.map(|m| m.drag)));
+            steady = pressing.iter().zip(&meets).map(|(a, b)| alike(*a, *b)).collect();
+            let same = next == answers && !steady.contains(&false);
             (answers, meets) = (next, pressing);
             if same {
                 break;
@@ -1050,6 +1064,7 @@ impl Field {
             }
         });
         self.broke += broke.into_inner();
+        self.dragged = meets.iter().zip(steady).filter_map(|(m, steady)| m.filter(|_| steady).map(|m| (m.touch, m.drag))).collect();
         self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
         self.time += dt;
         dt

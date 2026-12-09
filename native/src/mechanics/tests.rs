@@ -219,12 +219,12 @@ fn fell(nth: usize) {
     let hinge = *low.iter().max_by(|a, b| lean(a).total_cmp(&lean(b))).expect("a trunk");
     let back = low.iter().filter(|&&s| s != hinge).flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]);
     let (changed, found) = cut(&world, back.collect(), f64::INFINITY);
-    // What bore and is gone, and what bears where nothing was: the tree as it stood, and as it lies.
+    // What bore and is gone, and what bears where nothing bore: the tree as it stood, and as it lies, in leaves or not.
     let (mut left, mut came) = (Vec::new(), Vec::new());
     for (&s, h) in &changed {
         match (voxels.kind(s), kind(h)) {
             (Kind::Bearing, Kind::Empty) => left.push(s),
-            (Kind::Empty, Kind::Bearing) => came.push(s),
+            (Kind::Empty | Kind::Loose, Kind::Bearing) => came.push(s),
             _ => {}
         }
     }
