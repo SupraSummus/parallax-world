@@ -769,14 +769,17 @@ Numbers are for the forest at 1280×800, as measured when written.
 
 - **It is slow** ([mechanics.md](mechanics.md)):
   a tree of the forest, cut and falling at level 1, three thousand points,
-  takes several times as long as it falls.
+  takes about as long as it falls, where it should take a fraction.
   A step solves over all its sites at once,
   and what lies still is stepped as what moves is.
   A step is shared by threads (`Crew`), but on four cores is not twice as fast as on one:
-  it is thousands of short jobs, each waking the threads,
-  and what is not shared waits on one
-  (which pieces meet, which sites the points reach, the coarsest level, a round's sums).
-  Fewer, longer jobs would help: `apply`'s three in one, a round's sums in them.
+  it is thousands of short jobs, a couple of microseconds each to hand over,
+  and what adds to sites is added colour by colour, eight jobs a turn,
+  no faster on four threads than on one.
+  What is not shared waits on one
+  (which pieces meet, the first level's groups, the coarsest level, a round's sums).
+  Fewer, longer jobs would help: `apply`'s three in one, a round's sums in them;
+  so would each site gathering what its points give, with no colours.
   Where much meets, as in a blast, a step's guesses do not settle in `GUESSES`:
   each is a solve, and the last is taken as it is.
   A step's levels are kept from guess to guess,
@@ -785,6 +788,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   for a blast that is a third of its time.
   Levels kept whole from a step's first guess, whatever strayed,
   took four times the rounds in its later ones.
+  The host shows what moves (`native/src/mechanics.rs`, `show`) by maps of sites:
+  a fifth of a felling's time, where arrays over the part awake would do.
 - **What is broken where pieces meet does not come to rest**:
   its solves take hundreds of rounds, and its voxels hop about.
   A tree of the forest felled onto one felled before, in the same world,
