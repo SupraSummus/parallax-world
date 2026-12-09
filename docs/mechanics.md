@@ -31,6 +31,8 @@ and only as much shear as friction lets it for how hard it is pressed
 So a crack is wood broken, and ground torn up is soil broken,
 a heap that slides and settles as sand does.
 A material is only density, stiffness, strength and friction (`Material`).
+What should come of that, though nothing in it says so,
+is measured against theory in `matter/src/tests.rs`.
 
 Matter whole, and held on to across faces at rest, each side holding on to the other,
 is a piece (`pieces`): a continuum, which may pull on itself.
@@ -172,7 +174,11 @@ The sites carry no speed that differs across one:
 a blast smaller than a few sites, or matter thinner than one, is felt as the sites have it.
 Matter one cell thick, two points across, is about three quarters as stiff as it should be.
 Two voxels meet where the middle of either is in the other's cube, not as two cubes:
-a cube's corner on a face is met, but over the seam between two voxels it sinks a fifth of a voxel.
+a cube's corner on a face is met over the middle of the voxel under it,
+but over the seam between two voxels it sinks a fifth of a voxel.
+So a thing stands on its foot's middles, half a voxel in from its sides:
+a post two voxels across and eight high, the world tilted under it, tips at 8°, not at 14°;
+at a coarser level, a voxel a cube, the more so.
 
 A level coarser, a point is a cube, and knows only how full it is:
 it weighs that much, but bears and meets as a whole cube,

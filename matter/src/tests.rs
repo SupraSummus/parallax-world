@@ -289,3 +289,249 @@ fn threads_find_what_one_does() {
     };
     assert!(stepped(Crew::alone()) == stepped(Crew::new(3, |work| _ = std::thread::spawn(work))));
 }
+
+// Laws of the large that nothing in the law states, measured against theory: a fault in the law shows as one gone or
+// wrong in form.
+
+/** How fast `points` go together, m/s. */
+fn speed(points: &[Point]) -> V3 {
+    let momentum = points.iter().fold([0.0; 3], |m, p| add(m, scale(p.v, p.mass)));
+    scale(momentum, 1.0 / points.iter().map(|p| p.mass).sum::<f64>())
+}
+
+/** The points of `field` that `which` picks. */
+fn part(field: &Field, which: impl Fn(&Point) -> bool) -> Vec<Point> {
+    field.points.iter().filter(|p| which(p)).copied().collect()
+}
+
+/** Angular momentum about the origin, kg m²/s: of the points moving, and turning as APIC has them (`c`). */
+fn angular(field: &Field) -> V3 {
+    let spread = field.spacing().powi(2) / 4.0;
+    field.points.iter().fold([0.0; 3], |l, p| {
+        let c = p.c;
+        let turning = [c[2][1] - c[1][2], c[0][2] - c[2][0], c[1][0] - c[0][1]];
+        add(l, add(scale(cross(p.x, p.v), p.mass), scale(turning, p.mass * spread)))
+    })
+}
+
+/** Steps `field` till `seconds` in, `dt` long each at most, its gravity `g` reached evenly over `ramp` seconds: loaded slowly, as statics has it. */
+fn ramped(field: &mut Field, g: V3, ramp: f64, seconds: f64, dt: f64) {
+    while field.time < seconds {
+        field.gravity = scale(g, (field.time / ramp).min(1.0));
+        field.step(dt);
+    }
+}
+
+/**
+ * A brick spun about each of its axes in the air: about the longest and
+ * the shortest it keeps spinning; about the middle one it turns over
+ * (Dzhanibekov's), as rigid things do, keeping its angular momentum,
+ * though nothing in the law knows of rigid things or of axes.
+ */
+#[test]
+fn a_brick_spun_about_its_middle_axis_turns_over() {
+    // 2 x 4 x 8: about x it is hardest to turn, about z easiest, about y between.
+    let sides = [2, 4, 8];
+    for axis in 0..3 {
+        let mut field = world(&[WOOD], &[], &of(&voxels([0, 0, 0], sides), 0), false);
+        field.gravity = [0.0; 3];
+        let mut spin = [0.06; 3];
+        spin[axis] = 6.0;
+        let at = middle(&field.points);
+        for p in &mut field.points {
+            p.v = cross(spin, sub(p.x, at));
+            p.c = [[0.0, -spin[2], spin[1]], [spin[2], 0.0, -spin[0]], [-spin[1], spin[0], 0.0]];
+        }
+        // Where the brick's own axis points: from the middle of one end to the other's.
+        let along = |field: &Field| {
+            let end = |k: i64| middle(&part(field, |p| p.voxel[axis] == k));
+            let way = sub(end(sides[axis] - 1), end(0));
+            way[axis] / len(way)
+        };
+        let had = angular(&field);
+        let mut least: f64 = 1.0;
+        while field.time < 3.0 {
+            run(&mut field, 0.25, 0.01);
+            least = least.min(along(&field));
+        }
+        let has = angular(&field);
+        assert!(len(sub(has, had)) < 1e-2 * len(had), "about {axis}: angular momentum {had:?}, then {has:?}");
+        assert_eq!(least < 0.0, axis == 1, "about {axis}: its axis as near the other way as {least}");
+    }
+}
+
+/**
+ * A block slid along the ground stops after v²/2μg, as Amontons has it:
+ * however heavy, however much of it touches the ground, whichever way it
+ * slides over the lattice, wherever on it.
+ */
+#[test]
+fn friction_stops_what_slides_alike_whatever_its_weight_size_or_way() {
+    let dense = Material { rho: 2400.0, ..WOOD };
+    let diagonal = [0.5f64.sqrt(), 0.0, 0.5f64.sqrt()];
+    for (size, material, way, by) in [
+        ([4, 4, 4], WOOD, [1.0, 0.0, 0.0], 0),
+        ([4, 2, 4], WOOD, [1.0, 0.0, 0.0], 0),
+        ([2, 2, 2], WOOD, [1.0, 0.0, 0.0], 0),
+        ([4, 4, 4], dense, [1.0, 0.0, 0.0], 0),
+        ([4, 4, 4], WOOD, [0.0, 0.0, 1.0], 0),
+        ([4, 4, 4], WOOD, diagonal, 0),
+        ([4, 4, 4], WOOD, [1.0, 0.0, 0.0], 1),
+    ] {
+        let ground = voxels([-10, -2, -10], [30, 0, 30]);
+        let block = voxels([by, 0, by], [by + size[0], size[1], by + size[2]]);
+        let mut field = world(&[material], &ground, &of(&block, 0), false);
+        for p in &mut field.points {
+            p.v = scale(way, 2.0);
+        }
+        let at = middle(&field.points);
+        run(&mut field, 1.0, 0.005);
+        let went = sub(middle(&field.points), at);
+        let theory = 2.0 * 2.0 / (2.0 * material.friction * 9.81);
+        let aside = len(sub(went, scale(way, dot(went, way))));
+        assert!(
+            (dot(went, way) / theory - 1.0).abs() < 0.12 && aside < 1e-3 && len(speed(&field.points)) < 1e-3,
+            "{size:?} of {} kg/m³ along {way:?}, a voxel on {by}: went {went:?}, theory {theory} m",
+            material.rho
+        );
+    }
+}
+
+/**
+ * A soft column standing on the ground shortens under its weight as
+ * Hooke has it, ρgL²/2E, and bulges at its foot as Poisson has it, as
+ * much as it is squeezed there and its ratio.
+ */
+#[test]
+fn a_soft_column_shortens_and_bulges_as_hooke_and_poisson_have_it() {
+    for nu in [0.0, 0.3] {
+        let soft = Material { rho: 600.0, e: 2.5e5, nu, strength: 1e9, friction: 0.6 };
+        let ground = voxels([-6, -2, -6], [10, 0, 10]);
+        let mut field = world(&[soft], &ground, &of(&voxels([0, 0, 0], [4, 16, 4]), 0), true);
+        // Settled, its last half second, longer than it rings, averaged.
+        let mut shortened = Vec::new();
+        while field.time < 2.5 {
+            field.step(0.005);
+            shortened.push(15.5 * SIZE - middle(&part(&field, |p| p.voxel[1] == 15))[1]);
+        }
+        let shortened = shortened[shortened.len() - 100..].iter().sum::<f64>() / 100.0;
+        let (l, weight) = (16.0 * SIZE, 600.0 * 9.81);
+        let theory = weight * l * l / (2.0 * soft.e);
+        assert!((shortened / theory - 1.0).abs() < 0.05, "ν {nu}: shortened {shortened} m, theory {theory}");
+        // Three voxels from the outermost points' middles across, squeezed as much as what is over them weighs.
+        let xs = || field.points.iter().filter(|p| p.voxel[1] == 2).map(|p| p.x[0]);
+        let bulged = xs().fold(f64::MIN, f64::max) - xs().fold(f64::MAX, f64::min) - 3.0 * SIZE;
+        let theory = nu * weight * (l - 2.5 * SIZE) / soft.e * 3.0 * SIZE;
+        assert!((bulged - theory).abs() < 0.25 * theory.max(1e-4), "ν {nu}: bulged {bulged} m, theory {theory}");
+    }
+}
+
+/**
+ * A soft beam out of a wall, let go straight, rings about where it sags,
+ * as fast as so stiff and heavy a thing does: its frequency squared times
+ * its sag is beam theory's, which neither knows alone of the other
+ * (Rayleigh's), and it is near Euler–Bernoulli's own.
+ */
+#[test]
+fn a_beam_out_of_a_wall_rings_as_fast_as_it_sags() {
+    let (soft, long, thick) = (Material { e: 1e8, ..WOOD }, 32, 4);
+    let wall = voxels([-4, -4, -4], [0, thick + 4, thick + 4]);
+    let mut field = world(&[soft], &wall, &of(&voxels([0, 0, 0], [long, thick, thick]), 0), true);
+    let mut ends = Vec::new();
+    while field.time < 3.0 {
+        field.step(0.005);
+        ends.push((field.time, middle(&part(&field, |p| p.voxel[0] == long - 1))[1] - 0.5 * thick as f64 * SIZE));
+    }
+    let late: Vec<f64> = ends.iter().filter(|e| e.0 > 2.0).map(|e| e.1).collect();
+    let rest = late.iter().sum::<f64>() / late.len() as f64;
+    let rises: Vec<f64> = ends.windows(2).filter(|w| w[0].1 < rest && w[1].1 >= rest).map(|w| w[1].0).collect();
+    let f = (rises.len() - 1) as f64 / (rises[rises.len() - 1] - rises[0]);
+    let (l, t) = (long as f64 * SIZE, thick as f64 * SIZE);
+    let stiff = soft.e * t.powi(4) / 12.0;
+    let theory = 1.875f64.powi(2) / (2.0 * std::f64::consts::PI) * (stiff / (soft.rho * t * t * l.powi(4))).sqrt();
+    let sags = soft.rho * 9.81 * t * t * l.powi(4) / (8.0 * stiff);
+    assert!((f * f * -rest / (theory * theory * sags) - 1.0).abs() < 0.05, "{f} Hz, sags {} m; theory {theory} Hz, {sags} m", -rest);
+    assert!((f / theory - 1.0).abs() < 0.1, "{f} Hz, theory {theory}");
+}
+
+/**
+ * A slender soft column on the ground, pushed aside by a hundredth of its
+ * weight. Shorter than Greenhill's length, 1.986 (EI/ρgA)^⅓, it leans as
+ * far as that push alone bends it, made more of by its weight on it,
+ * 1/(1 − (L/Lc)³) times: so much more, that close, as gives Lc within a
+ * tenth (as stiff in bending as so few voxels across are, a little less
+ * than beam theory has it). Longer, it buckles.
+ */
+#[test]
+fn a_slender_column_buckles_under_its_weight_past_greenhills_length() {
+    let (t, critical) = (4.0 * SIZE, 3.0);
+    let e = (critical / 1.986f64).powi(3) * 600.0 * 9.81 / (t * t / 12.0);
+    let soft = Material { rho: 600.0, e, nu: 0.3, strength: 1e12, friction: 0.6 };
+    // How far its top leans, of its length, so pushed, averaged over a second, longer than it rings.
+    let leaning = |long: i64, down: f64| {
+        let ground = voxels([-6, -2, -6], [10, 0, 10]);
+        let mut field = world(&[soft], &ground, &of(&voxels([0, 0, 0], [4, long, 4]), 0), true);
+        ramped(&mut field, [0.098, -down, 0.0], 2.0, 2.5, 0.01);
+        let mut leans = 0.0;
+        for _ in 0..100 {
+            field.step(0.01);
+            leans += (middle(&part(&field, |p| p.voxel[1] == long - 1))[0] - 2.0 * SIZE) / (long as f64 * SIZE) / 100.0;
+        }
+        leans
+    };
+    let short = 20;
+    let (leans, pushed) = (leaning(short, 9.81), leaning(short, 0.0));
+    let found = short as f64 * SIZE / (1.0 - pushed / leans).cbrt();
+    assert!((found / critical - 1.0).abs() < 0.1, "{short} long: leans {leans}, pushed alone {pushed}, as if Lc were {found} m");
+    let leans = leaning(28, 9.81);
+    assert!(leans > 0.1, "28 long: leans {leans}");
+}
+
+/**
+ * A rod hanging from a ceiling, loaded slowly, breaks at its top if it
+ * weighs more there than its strength, ρgL, and holds if less; loaded at
+ * once, it rings, bearing up to twice that, and breaks at less.
+ */
+#[test]
+fn a_hanging_rod_breaks_at_its_strength_and_struck_at_half_of_it() {
+    let long = 16;
+    for (strong, ramp, breaks) in [(0.85, 2.0, true), (1.2, 2.0, false), (1.5, 0.0, true), (2.2, 0.0, false)] {
+        let strength = strong * 600.0 * 9.81 * long as f64 * SIZE;
+        let m = Material { rho: 600.0, e: 250.0 * strength, nu: 0.3, strength, friction: 0.6 };
+        let ceiling = voxels([-4, 0, -4], [8, 2, 8]);
+        let mut field = world(&[m], &ceiling, &of(&voxels([0, -long, 0], [4, 0, 4]), 0), true);
+        ramped(&mut field, [0.0, -9.81, 0.0], ramp, ramp + 0.5, 0.005);
+        let lowest = field.points.iter().filter(|p| p.broken).map(|p| p.voxel[1]).min();
+        assert_eq!(field.broke > 0, breaks, "{strong} of ρgL strong, loaded over {ramp} s: broke {}", field.broke);
+        assert!(lowest.is_none_or(|y| y >= -2), "{strong} of ρgL strong: broke as low as {lowest:?}");
+    }
+}
+
+/** A layer of broken soil on rough ground, tilted: it stays while gentler than its friction's angle, and flows down steeper. */
+#[test]
+fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
+    let soil = Material { friction: 0.5, ..SOIL };
+    // Rough under it, and at its sides walls nothing rubs on: friction of two is their mean.
+    let (rough, smooth) = (Material { friction: 20.0, ..SOIL }, Material { friction: -soil.friction, ..SOIL });
+    for (off, flows) in [(-0.1, false), (0.15, true)] {
+        let angle = soil.friction.atan() + off;
+        let mut field = Field::new(SIZE, &[soil, rough, smooth]);
+        for v in voxels([-30, -2, -2], [30, 0, 8]) {
+            field.stand(v, 1);
+        }
+        for v in voxels([-30, 0, -2], [30, 8, 0]).into_iter().chain(voxels([-30, 0, 6], [30, 8, 8])) {
+            field.stand(v, 2);
+        }
+        for v in voxels([-24, 0, 0], [24, 6, 6]) {
+            field.add(v, 0, 1.0, lattice::HOLDS_ALL, false);
+        }
+        for p in &mut field.points {
+            p.broken = true;
+        }
+        field.gravity = [9.81 * angle.sin(), -9.81 * angle.cos(), 0.0];
+        run(&mut field, 0.5, 0.01);
+        let flowing = speed(&part(&field, |p| p.voxel[0].abs() < 8))[0];
+        assert_eq!(flowing > 0.1, flows, "at {:.0}°: flows at {flowing} m/s", angle.to_degrees());
+        assert!(flows || flowing < 0.02, "at {:.0}°: creeps at {flowing} m/s", angle.to_degrees());
+    }
+}

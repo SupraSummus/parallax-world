@@ -795,6 +795,10 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **Backward Euler damps what rings** ([mechanics.md](mechanics.md), "What it gets wrong"):
   a blast keeps its momentum, not its energy, and throws soil slower than it would;
   what sways after a blow stops at once.
+  What meets does not bounce: wood on wood stops dead.
+  Soft matter bounces some, but less the finer it is stepped
+  (two blocks head on: a restitution of 0.45 at 1 ms, 0.13 at 0.2 ms),
+  which backward Euler does not explain: it damps less the finer its steps.
   A step of the trapezoidal rule, or BDF2, would keep more,
   but rings where matter meets and stops.
 - **A level coarser, a point is a cube, and knows only how full it is**:
@@ -809,8 +813,25 @@ Numbers are for the forest at 1280×800, as measured when written.
   what moves wakes only what is free near it,
   so a tree hit stands however little holds it, and does not break.
   What it meets could be loosened as a cut is (`View::loosened`).
-- **What is free is counted**: joined to fewer sites than `BUDGET`.
-  A tower of more, cut through, stands in the air.
+- **What is free is counted**: joined to fewer sites than `BUDGET`, 32 m³ of wood.
+  A tower of more, cut through, stands in the air:
+  a post 2.5 m square and 8 m high, or 1.5 m square and 16 m high,
+  cut through wakes only what is within `WIDE` of the cut, which hangs on the rest.
+- **A thing stands on its foot's middles** ([mechanics.md](mechanics.md), "What it gets wrong"),
+  so what is thin tips too soon.
+  Tilted on the edge of its foot, it is held up under its foot's middles
+  before its corner sinks far enough to be met (`apart`):
+  pushing a meet where it touches would not widen its foot.
+  Voxels would have to meet as cubes;
+  then what slides catches its corners on the seams under it,
+  unless a way out into matter next to it is never one, as engines leave out inner edges.
+- **Broken soil over the steps of voxels flows too little**:
+  on rough flat ground, tilted, a layer flows once steeper than its friction, as it should
+  (`matter/src/tests.rs`), along the lattice or across it;
+  on a staircase of voxels at the same angle, or on ground toothed a voxel high,
+  it flows a quarter as fast, and on the staircase not till some 12° steeper.
+  So heaps stand steeper than their friction, as tall at μ 2 as at 0.6.
+  Not the guesses: forty a step find what six do.
 - **What moves for longer than `LONGEST` is the world's where it is**
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
