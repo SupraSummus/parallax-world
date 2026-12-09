@@ -31,8 +31,12 @@ type M6 = [[f64; 6]; 6];
  */
 const HOURGLASS: f64 = 0.1;
 
-/** Groups at the coarsest level, at most: they are solved at once. */
-const FEWEST: usize = 64;
+/**
+ * Groups at the coarsest level, at most: they are solved at once, their
+ * matrix eliminated in full whenever the levels are made; a level more
+ * costs a round less than that does.
+ */
+const FEWEST: usize = 8;
 /** Rounds of the finest level's smoothing are as long as this share of what its stiffest motion takes. */
 const SMOOTH: f64 = 0.6;
 /** Powers taken to find the stiffest motion; and from that the step before found. */
