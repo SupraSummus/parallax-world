@@ -20,6 +20,7 @@ one world's: `cargo test -p worlds --test checks valley`.
 
 | File | Covers |
 |------|--------|
+| `matter/src/tests.rs` | Matter's law: what falls, tumbles, sags, breaks, topples, slides and slumps; laws of the large measured against theory: a brick turning over about its middle axis, Amontons' friction, Hooke's and Poisson's laws, a beam ringing as fast as it sags, Greenhill's buckling, a rod breaking at its strength, soil flowing past its friction's angle |
 | `native/src/view.rs` | Camera basis; a face's tangents cover every ray on screen it draws |
 | `bake/src/face.rs`, `bake/src/lod.rs` | The 18 faces share out the rays, each to the nearest axis; a pick composes from anywhere in its box what one made there would; every site ahead is drawn at the finest level claiming it, and no ray meets a finer level after a coarser |
 | `native/src/engine/chunks/`, `native/src/engine/chunks.rs` | The flat engine: cells said to hold nothing bake empty; the compositor's shader valid (naga); moving keeps most chunks; drawn on the GPU, culling, hiding cells and following changes leave the picture as it was, but for ties |
