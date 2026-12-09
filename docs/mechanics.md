@@ -56,6 +56,10 @@ as much as it is pressed for any speed but the least, and sticking only as it cr
 Which voxels press each other, how hard, and how fast they slide are guessed,
 as are how each point answers (bears, slides or parts),
 and found again till the guesses hold.
+Two voxels that met as the last step ended
+are first guessed to drag as they did then, if that held over its last guess:
+friction found anew each step took more guesses than a step has
+to grip what rests, and a tree felled crept on the ground till `LONGEST`.
 
 ## A step
 
@@ -198,6 +202,12 @@ A round led by the cycle and each site alone added,
 applying the whole once, not three times:
 a fifth faster for one tree felled and for a blast,
 but three times the rounds for another.
+Each meet's drag kept for the next step
+even where the guesses had not settled it:
+a block slid on the ground stuck, and tipped over its front edge.
+A step's first guess of what meets weighed as the later ones are,
+not as falling would press it:
+a block on a slope slid where friction holds it.
 The stress of what slides kept whole from the step before, pushing unopposed:
 where much broke, matter flew at hundreds of metres a second;
 it bears only its pressure now, and its shear as a viscosity found anew as it is guessed.
