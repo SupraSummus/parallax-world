@@ -191,7 +191,14 @@ is in [todo.md](todo.md), "Mechanics".
 ## Tried before, and not kept
 
 In `matter/`:
-the stress of what slides kept whole from the step before, pushing unopposed:
+a step's guesses solved loosely till they held, then tightly:
+fewer rounds in a blast,
+but a tree felled lay down differently each time, and some never rested.
+A round led by the cycle and each site alone added,
+applying the whole once, not three times:
+a fifth faster for one tree felled and for a blast,
+but three times the rounds for another.
+The stress of what slides kept whole from the step before, pushing unopposed:
 where much broke, matter flew at hundreds of metres a second;
 it bears only its pressure now, and its shear as a viscosity found anew as it is guessed.
 Sites held where what touches what stands still reaches them:
