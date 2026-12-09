@@ -236,12 +236,15 @@ impl View {
         let mut loose = FastMap::default();
         let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
         let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
+        // What each site near is, to wake or of the world, as it is asked again and again.
+        let mut near: FastMap<[i64; 3], Near> = cell.iter().map(|(&s, &c)| (s, Near::Wakes(c))).collect();
+        let mut is = |view: &mut View, site: [i64; 3]| *near.entry(site).or_insert_with(|| Near::Is(view.kind(site)));
         while let Some(site) = queue.pop_front() {
             for next in around(site, 1) {
                 if seen.insert(next)
                     && !self.carried.contains(&next)
-                    && self.kind(next) == Kind::Loose
-                    && let Some(c) = goes_with(next, cell, self, REACH)
+                    && is(self, next) == Near::Is(Kind::Loose)
+                    && let Some(c) = goes_with(next, |site| is(self, site), REACH)
                 {
                     loose.insert(next, c);
                     queue.push_back(next);
@@ -642,32 +645,48 @@ impl Field {
     }
 }
 
+/** A site near loose matter: one to wake, by its place among them; or the world's, of a kind. */
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Near {
+    Wakes(u32),
+    Is(Kind),
+}
+
 /**
- * The site loose matter at `site` goes with, of those to wake (`cell`):
- * the nearest of those in the first cube about it holding any matter
- * that bears (within `reach`), if most of that is to wake.
+ * The site loose matter at `site` goes with, of those to wake (as `is`
+ * has each site near): the nearest of those in the first cube about it
+ * holding any matter that bears (within `reach`), if most of that is to wake.
  */
-fn goes_with(site: [i64; 3], cell: &FastMap<[i64; 3], u32>, view: &mut View, reach: i64) -> Option<u32> {
+fn goes_with(site: [i64; 3], mut is: impl FnMut([i64; 3]) -> Near, reach: i64) -> Option<u32> {
     for r in 1..=reach {
         let (mut still, mut moved, mut nearest) = (0, 0, None::<(i64, u32)>);
-        let cube = (-r..=r).flat_map(|dx| (-r..=r).flat_map(move |dy| (-r..=r).map(move |dz| [dx, dy, dz])));
-        for d in cube.filter(|d| d.iter().any(|v| v.abs() == r)) {
-            let near = [site[0] + d[0], site[1] + d[1], site[2] + d[2]];
-            match cell.get(&near) {
-                Some(&c) => {
-                    moved += 1;
-                    let this = (d.iter().map(|v| v * v).sum::<i64>(), c);
-                    nearest = Some(nearest.map_or(this, |n| n.min(this)));
-                }
-                None if view.kind(near) == Kind::Bearing => still += 1,
-                None => {}
+        shell(r, |d| match is(plus(site, d)) {
+            Near::Wakes(c) => {
+                moved += 1;
+                let this = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2], c);
+                nearest = Some(nearest.map_or(this, |n| n.min(this)));
             }
-        }
+            Near::Is(Kind::Bearing) => still += 1,
+            Near::Is(_) => {}
+        });
         if moved + still > 0 {
             return nearest.filter(|_| moved > still).map(|(_, c)| c);
         }
     }
     None
+}
+
+/** Each way to a site of the shell of the cube `r` out about a site: of the cube's, those `r` out along some axis. */
+fn shell(r: i64, mut f: impl FnMut([i64; 3])) {
+    for x in -r..=r {
+        for y in -r..=r {
+            // Inside the shell, only its two faces along z.
+            let z = if x.abs() == r || y.abs() == r { 1 } else { 2 * r };
+            for z in (-r..=r).step_by(z as usize) {
+                f([x, y, z]);
+            }
+        }
+    }
 }
 
 /** A cut, as mechanics is asked of it: the sites it took out. */
