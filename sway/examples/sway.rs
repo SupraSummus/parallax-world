@@ -8,11 +8,9 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use lattice::{ALPHA, FastMap, FastSet, VOXEL_FACES};
+use lattice::{ALPHA, FastSet, VOXEL_FACES};
 use sway::{Field, Matter, gusts};
-use worldgen::edits::Sites;
-use worldgen::grid::VoxelGrid;
-use worldgen::tiles::{TILE, made_with, sites_as};
+use worldgen::tiles::Reader;
 use worldgen::units::{UNIT_SIZE, m};
 
 /** Wood and leaves, kg/m³, as native/src/mechanics.rs has what bears and what is loose. */
@@ -26,27 +24,10 @@ const DT: f64 = 1.0 / 60.0;
 /** The wind, m/s, along x. */
 const WIND: f64 = 10.0;
 
-/** A world's level-0 sites as generated: whether each bears, is loose, or holds nothing (docs/mechanics.md). */
-struct View {
-    world: Arc<worldgen::World>,
-    tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
-}
-
-impl View {
-    /** What a site holds, if anything: how heavy, and whether it bears. */
-    fn matter(&mut self, zero: [i64; 3]) -> Option<(f64, bool)> {
-        let key = zero.map(|v| v.div_euclid(TILE));
-        if !self.tiles.contains_key(&key) {
-            let sites = Arc::new(sites_as(&self.world, 0, key, &Sites::default()));
-            self.tiles.extend(made_with(&self.world, 0, key).map(|with| (with, sites.clone())));
-        }
-        let ((pieces, _), _, solid, ..) = self.tiles[&key].held(zero[0], zero[1], zero[2]);
-        (pieces > 0).then_some(if solid > ALPHA / 2 { (WOOD, true) } else { (LEAVES, false) })
-    }
-
-    fn bears(&mut self, zero: [i64; 3]) -> bool {
-        self.matter(zero).is_some_and(|(_, bears)| bears)
-    }
+/** What site `zero` holds as `made` reads it, if anything: how heavy, and whether it bears (docs/mechanics.md). */
+fn matter_at(made: &mut Reader, zero: [i64; 3]) -> Option<(f64, bool)> {
+    let ((pieces, _), _, solid, ..) = made.held(zero);
+    (pieces > 0).then_some(if solid > ALPHA / 2 { (WOOD, true) } else { (LEAVES, false) })
 }
 
 fn across(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
@@ -61,15 +42,17 @@ fn across(s: [i64; 3]) -> impl Iterator<Item = [i64; 3]> {
  */
 fn tree() -> (Matter, [i64; 3]) {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
-    let mut view = View { world: world.clone(), tiles: FastMap::default() };
+    // Its level-0 sites as generated.
+    let mut made = Reader::new(world.clone(), 0, Arc::default());
+    let mut bears = |zero: [i64; 3]| matter_at(&mut made, zero).is_some_and(|(_, bears)| bears);
     let [x0, y0, z0] = world.spawn;
     let foot = (0..80i64)
         .flat_map(|r| (-r..=r).flat_map(move |dx| (-r..=r).map(move |dz| [dx, dz])).filter(move |d| d[0].abs().max(d[1].abs()) == r))
         .find_map(|[dx, dz]| {
             let (x, z) = (x0 + dx, z0 + dz);
-            let top = (y0 - 200..y0 + 40).rev().find(|&y| view.bears([x, y, z]))?;
-            let foot = (top - 200..=top).rev().find(|&y| !view.bears([x, y, z]))? + 1;
-            (top - foot > 24 && !view.bears([x + 6, foot + 10, z])).then_some([x, foot, z])
+            let top = (y0 - 200..y0 + 40).rev().find(|&y| bears([x, y, z]))?;
+            let foot = (top - 200..=top).rev().find(|&y| !bears([x, y, z]))? + 1;
+            (top - foot > 24 && !bears([x + 6, foot + 10, z])).then_some([x, foot, z])
         })
         .expect("a tree near the spawn");
     let within = |s: [i64; 3]| s[1] >= foot[1] + 2 && (s[0] - foot[0]).abs() <= ACROSS && (s[2] - foot[2]).abs() <= ACROSS;
@@ -84,7 +67,7 @@ fn tree() -> (Matter, [i64; 3]) {
             top = s;
         }
         for other in across(s) {
-            if let Some((density, bears)) = view.matter(other) {
+            if let Some((density, bears)) = matter_at(&mut made, other) {
                 let new = matter.insert(other, if within(other) { density } else { f64::INFINITY }).is_none();
                 let owned = own.contains(&s) && bears && own.insert(other);
                 if within(other) && (new || owned) {

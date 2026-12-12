@@ -10,10 +10,8 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use lattice::FastMap;
 use sway::{Field, Matter, gusts};
-use worldgen::grid::VoxelGrid;
-use worldgen::tiles::{TILE, made_with, sites_as};
+use worldgen::tiles::Reader;
 use worldgen::units::UNIT_SIZE;
 
 use crate::mechanics::{Kind, MATTER, faces, kind};
@@ -67,17 +65,11 @@ const NONE: u32 = u32::MAX;
 /** What each site of LEVEL in the cube from `corner` holds, and a site about it each way. */
 fn kinds(world: &Arc<worldgen::World>, corner: [i64; 3]) -> impl Fn([i64; 3]) -> Kind {
     let side = SIDE as i64 + 2;
-    let edits = world.edits.sites();
-    let mut tiles: FastMap<[i64; 3], Arc<VoxelGrid>> = FastMap::default();
+    let mut read = Reader::new(world.clone(), LEVEL, world.edits.sites());
     let mut kinds = Vec::with_capacity((side * side * side) as usize);
     for i in 0..side * side * side {
-        let [x, y, z] = [corner[0] - 1 + i % side, corner[1] - 1 + i / side % side, corner[2] - 1 + i / (side * side)];
-        let key = [x, y, z].map(|v| v.div_euclid(TILE));
-        if !tiles.contains_key(&key) {
-            let sites = Arc::new(sites_as(world, LEVEL, key, &edits));
-            tiles.extend(made_with(world, LEVEL, key).map(|with| (with, sites.clone())));
-        }
-        kinds.push(kind(&tiles[&key].held(x, y, z)));
+        let site = [corner[0] - 1 + i % side, corner[1] - 1 + i / side % side, corner[2] - 1 + i / (side * side)];
+        kinds.push(kind(&read.held(site)));
     }
     move |s: [i64; 3]| {
         let [x, y, z] = [0, 1, 2].map(|k| s[k] - corner[k] + 1);

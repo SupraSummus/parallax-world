@@ -619,6 +619,15 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **Native's voxels show what moves late by as long as its tiles take to make**:
   each change mechanics tells makes the tiles it meets again, whole, at every level
   (`World::change`), though the engine then uploads only the bricks that changed.
+  Most of a tile made again is what it shows the level up (`halves`),
+  at level 0 about three times what generating it takes;
+  and a coarse tile, made as of the edit, is made again once those below it are (`halved`).
+  Each level's sites kept where an edit is, a changed site put there
+  and the coarser one over it made of its eight (`coarser`),
+  would cost by the sites changed, not by the tiles: not tried.
+  They would be kept box by box, not only the sites over an edit:
+  a coarser site made of an edit and of what was generated beside it
+  would keep the far form of what was cut, leaves in the air.
   The changed sites could be written into the tiles' grids where they are,
   but a tile's buried rock is one brick for all (worldgen's `bury`),
   and what a cut lays bare of it is to be generated: not tried.
@@ -667,8 +676,12 @@ Numbers are for the forest at 1280×800, as measured when written.
   Shaded, a tile's sites are not kept (`Queue`'s `lit`):
   the light, turned on in the panel, makes them again.
   One store of tiles for hosts, lit or not, would make them once,
-  for what the sites of shaded tiles take;
-  it would not be the light's then (`Shared` in `light/`).
+  for what the sites of shaded tiles take:
+  about as much as their grids and halves together,
+  so a shaded view would hold nearly twice what it does.
+  It would not be the light's then (`Shared` in `light/`).
+  Mechanics and sway make sites of their own as well (`Reader` in worldgen's `tiles.rs`),
+  a few tiles each.
 - **How far past an engine's reach tiles are kept is chosen**
   (`KEPT` in `native/src/world.rs`),
   not derived from how far the light reads (`top_steps` in `light/`, and each level the next).
@@ -914,9 +927,6 @@ Numbers are for the forest at 1280×800, as measured when written.
 - **It is linear**: a willow in a storm turns far, and here it would stretch.
 - **Its damping is not mechanics'** (`DAMPING`, 0.05 s here; mechanics' backward Euler damps by its step):
   one material, one constant.
-- A world's sites of a level are read twice over
-  (`kinds` in `native/src/sway.rs`, `sway/examples/sway.rs`):
-  one reader would do.
 - Water by the same rule: the height of its surface, its volume kept.
 
 ## Ideas
