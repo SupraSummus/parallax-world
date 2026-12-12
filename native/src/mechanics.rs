@@ -9,12 +9,11 @@
 //! What bears holds on to what bears next to it in its rest space
 //! (`joined`): the world is one, each body that came off it one of its own.
 //!
-//! What wakes is what a cut loosens (`loosened`): what bears about it, and
-//! what hangs on that; what is free near what moves (`near`, `free`); and
-//! matter that sleeps near either, all of its body (`Body`). Matter steps
-//! what is awake at a level of its own, each cube of it a voxel of
-//! matter's, and is told of the world that stands still as what moves
-//! comes near. When all of it is balanced it sleeps (`sleep`): each site
+//! What wakes is what a stroke loosens (`loosened`): what bears about it,
+//! and what hangs on that (`strike`); what is free near what moves (`near`, `free`); and matter
+//! that sleeps near either, all of its body (`Body`). Matter steps what is
+//! awake at a level of its own, each cube of it a voxel of matter's, and
+//! is told of the world that stands still as what moves comes near. When all of it is balanced it sleeps (`sleep`): each site
 //! keeps how it lies, and the field is kept no longer.
 //!
 //! Matter keeps nothing of what it looks like: each site's look is kept
@@ -43,11 +42,11 @@ pub const MATTER: Material = WOOD;
 const BUDGET: usize = 1 << 14;
 /** How far about a cut what bears wakes, in sites, with what hangs on it: what a cut leaves no wider is asked to bear it. */
 const WIDE: i64 = m(0.5);
-/** Matter's voxels a motion begins with at most: what its first cut wakes is stepped at the finest level that has it in so many cubes. */
+/** Matter's voxels a motion begins with at most: what its first stroke wakes is stepped at the finest level that has it in so many cubes. */
 const SITES: usize = 1024;
 /** How far from loose matter what bears, that it goes with, is looked for, lattice units. */
 const REACH: i64 = m(2.0);
-/** A step's seconds at most, as matter has it; seconds between what is told; how long what a cut woke is followed, at most. */
+/** A step's seconds at most, as matter has it; seconds between what is told; how long what a stroke woke is followed, at most. */
 const STEP: f64 = 1.0 / 60.0;
 const EVERY: f64 = 1.0 / 20.0;
 const LONGEST: f64 = 10.0;
@@ -121,7 +120,7 @@ struct View {
     made: Reader,
     rest: Sites,
     shows: Sites,
-    /** Sites found the world's since the last cut: joined to too many to be free (`Field::free`). */
+    /** Sites found the world's since the last stroke: joined to too many to be free (`Field::free`). */
     stands: FastSet<[i64; 3]>,
 }
 
@@ -161,9 +160,9 @@ impl View {
 type Changes = Vec<([i64; 3], Held)>;
 
 /**
- * What the simulation tells: what cuts woke starts moving; what changes
- * `t` seconds in, so many cuts taken; all lies still, after so many cuts,
- * and what was found.
+ * What the simulation tells: what strokes woke starts moving; what
+ * changes `t` seconds in, so many strokes taken; all lies still, after so
+ * many strokes, and what was found.
  */
 pub enum Told {
     Start,
@@ -261,14 +260,14 @@ pub struct Field {
     drawn: Vec<[i64; 3]>,
     /** Blocks of the world matter was told of. */
     asked: FastSet<[i64; 3]>,
-    /** Changes not told yet; when a cut last woke anything. */
+    /** Changes not told yet; when a stroke last woke anything. */
     untold: FastMap<[i64; 3], Held>,
     woke: f64,
     /** When the world last showed it. */
     shown: f64,
-    /** Cuts taken; of the motion now followed, its cuts, sites woken, sites changed; when it started. */
+    /** Strokes taken; of the motion now followed, its strokes, sites woken, sites changed; when it started. */
     taken: usize,
-    cuts: usize,
+    strokes: usize,
     woken: usize,
     changed: usize,
     started: Instant,
@@ -299,7 +298,7 @@ impl Field {
             woke: 0.0,
             shown: 0.0,
             taken: 0,
-            cuts: 0,
+            strokes: 0,
             woken: 0,
             changed: 0,
             started: Instant::now(),
@@ -374,14 +373,13 @@ impl Field {
     }
 
     /**
-     * What a cut of `cut` loosens, to wake: what lies still within WIDE
-     * of it, of the world's rest space; what is free without that; and
-     * matter that sleeps and shows there. So what hangs on little by a
-     * cut wakes, held by that little, and matter asks whether it bears
-     * it; and what the cut takes of matter that sleeps wakes to be cut.
+     * What a stroke that cuts `cut` loosens, to wake: what lies still
+     * `about` it, of the world's rest space; what is free without that;
+     * and matter that sleeps and shows there. So what hangs on little by a
+     * cut wakes, held by that little, and matter asks whether it bears it;
+     * and what the cut takes of matter that sleeps wakes to be cut.
      */
-    fn loosened(&mut self, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
-        let about: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| around(s, WIDE)).collect();
+    fn loosened(&mut self, about: FastSet<[i64; 3]>, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
         let near: FastSet<[i64; 3]> = about.iter().copied().filter(|&s| self.rests(s)).collect();
         let sleeps: Vec<[i64; 3]> =
             about.iter().filter_map(|s| self.picture.get(s)).filter(|drawn| drawn.leaf.is_none()).map(|drawn| drawn.of).collect();
@@ -714,19 +712,29 @@ impl Field {
     }
 
     /**
-     * Takes `cut`'s sites out of the world, as it shows: of the world's
-     * own, what is there; of matter's, the site that shows there, and the
-     * loose matter that goes with it; or loose matter alone. What that
-     * loosens wakes, and what it takes of matter is taken awake. The
-     * world is told at once.
+     * A stroke (`Job`), and what it sets moving. A cut takes its sites
+     * out of the world, as it shows: of the world's own, what is there; of
+     * matter's, the site that shows there, and the loose matter that goes
+     * with it; or loose matter alone. A blast takes nothing, and lets its
+     * energy go at its site: matter about it is thrown out of it
+     * (`matter::Field::blast`). What that loosens wakes: about a cut,
+     * within WIDE of it; about a blast, about as far as it could break
+     * anything (`breaks_within`). What it takes of matter is taken awake, and what
+     * happens then is the law's. The world is told at once.
      */
-    pub fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
-        let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
-        if self.cuts == 0 {
+    pub fn strike(&mut self, job: Job, tell: &mut dyn FnMut(Told)) {
+        if self.strokes == 0 {
             self.started = Instant::now();
             tell(Told::Start);
         }
-        (self.cuts, self.taken) = (self.cuts + 1, self.taken + 1);
+        (self.strokes, self.taken) = (self.strokes + 1, self.taken + 1);
+        let (cut, about): (FastSet<[i64; 3]>, FastSet<[i64; 3]>) = match &job {
+            Job::Cut(sites) => (sites.iter().copied().collect(), sites.iter().flat_map(|&s| around(s, WIDE)).collect()),
+            Job::Blast(at, energy) => {
+                let r = breaks_within(*energy);
+                (FastSet::default(), around(*at, r).filter(|s| (0..3).map(|a| (s[a] - at[a]).pow(2)).sum::<i64>() <= r * r).collect())
+            }
+        };
         let mut taken: FastSet<[i64; 3]> = FastSet::default();
         for &s in &cut {
             match self.picture.get(&s) {
@@ -736,9 +744,9 @@ impl Field {
             }
             self.view.rest.insert(s, Held::default());
         }
-        // What the cut loosens wakes, and with it what it takes of matter that sleeps: what was found the world's may be so no more.
+        // What the stroke loosens wakes, and with it what it takes of matter that sleeps: what was found the world's may be so no more.
         self.view.stands.clear();
-        let loosened = self.loosened(&cut);
+        let loosened = self.loosened(about, &cut);
         self.wake(loosened);
         // Of each voxel of matter's it takes of, what is left: none of it, and the voxel is gone; or some, less full, holding on across fewer faces.
         let mut voxels: FastSet<[i64; 3]> = cut.iter().map(|&s| cube(s, self.level)).collect();
@@ -759,6 +767,9 @@ impl Field {
         self.stand(bared);
         // What it took shows no more, there or where else it showed.
         self.drawn.extend(&cut);
+        if let Job::Blast(at, energy) = job {
+            self.field.blast(middle(at, 0), 0.0, energy);
+        }
         self.show();
         self.tell(tell);
     }
@@ -771,12 +782,12 @@ impl Field {
             self.field.step(STEP);
             awake = !self.field.settled && self.field.time - self.woke < LONGEST;
         }
-        if self.cuts > 0 && (!awake || self.field.time - self.shown >= EVERY) {
+        if self.strokes > 0 && (!awake || self.field.time - self.shown >= EVERY) {
             self.shown = self.field.time;
             self.show();
             self.tell(tell);
         }
-        if !awake && self.cuts > 0 {
+        if !awake && self.strokes > 0 {
             let found = format!(
                 "mechanics: {} sites woken, at level {}, {} voxels broke; {} sites changed in {:.1} s simulated, {:.1} s taken",
                 self.woken,
@@ -787,10 +798,21 @@ impl Field {
                 self.started.elapsed().as_secs_f64(),
             );
             self.sleep();
-            tell(Told::Done(std::mem::take(&mut self.cuts), found));
+            tell(Told::Done(std::mem::take(&mut self.strokes), found));
         }
         awake
     }
+}
+
+/**
+ * How far from a blast of `energy`, in sites, it could break MATTER: the
+ * ball of as much matter as would take all of it, strained till it breaks
+ * (σ²/2E a cubic metre). Farther, only what is free wakes, as what moves
+ * comes near it (`near`).
+ */
+fn breaks_within(energy: f64) -> i64 {
+    let breaks = MATTER.strength * MATTER.strength / (2.0 * MATTER.e);
+    ((3.0 * energy / (4.0 * std::f64::consts::PI * breaks)).cbrt() / UNIT_SIZE).ceil() as i64
 }
 
 /** A site near loose matter: one to wake, by its place among them; or the world's, of a kind. */
@@ -837,13 +859,14 @@ fn shell(r: i64, mut f: impl FnMut([i64; 3])) {
     }
 }
 
-/** A cut, as mechanics is asked of it: the sites it took out. */
-pub struct Job {
-    pub cut: Vec<[i64; 3]>,
+/** A stroke, as mechanics is asked of it: a cut, the sites it takes out; or a blast, the site it is let go at and its energy, J. */
+pub enum Job {
+    Cut(Vec<[i64; 3]>),
+    Blast([i64; 3], f64),
 }
 
 /**
- * Mechanics on a thread of its own: a cut is posted, and the world is
+ * Mechanics on a thread of its own: a stroke is posted, and the world is
  * told of it, and of what it sets moving, by mechanics alone, as it is
  * found: so nothing found before a cut shows where it cut. Each change
  * is shown once it is due and the world shows the last (World::editing),
@@ -852,12 +875,12 @@ pub struct Job {
 pub struct Mechanics {
     post: Post<Job>,
     told: Receiver<Told>,
-    /** Cuts posted, not at rest yet. */
+    /** Strokes posted, not at rest yet. */
     pub waiting: usize,
-    /** Since when the motion now told of is shown; what changes, when, so many cuts taken. */
+    /** Since when the motion now told of is shown; what changes, when, so many strokes taken. */
     since: Instant,
     due: VecDeque<(Instant, usize, Changes)>,
-    /** Cuts posted; of them, how many the world shows. */
+    /** Strokes posted; of them, how many the world shows. */
     posted: usize,
     shows: usize,
     /** What the last at rest found. */
@@ -875,7 +898,7 @@ impl Mechanics {
                 loop {
                     loop {
                         match jobs.try_recv() {
-                            Ok(job) => field.cut(job.cut, &mut tell),
+                            Ok(job) => field.strike(job, &mut tell),
                             Err(TryRecvError::Empty) => break,
                             Err(TryRecvError::Disconnected) => return,
                         }
@@ -900,8 +923,8 @@ impl Mechanics {
             match told {
                 Told::Start => self.since = Instant::now().max(self.due.back().map_or(self.since, |d| d.0)),
                 Told::Frame(t, taken, changes) => self.due.push_back((self.since + Duration::from_secs_f64(t), taken, changes)),
-                Told::Done(cuts, found) => {
-                    self.waiting -= cuts;
+                Told::Done(strokes, found) => {
+                    self.waiting -= strokes;
                     self.found = found;
                 }
             }
@@ -919,7 +942,7 @@ impl Mechanics {
         self.waiting > 0 || !self.due.is_empty()
     }
 
-    /** Whether the world shows every cut posted. */
+    /** Whether the world shows every stroke posted. */
     pub fn shows_all(&self) -> bool {
         self.shows == self.posted
     }

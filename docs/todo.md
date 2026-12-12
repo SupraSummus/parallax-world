@@ -821,6 +821,12 @@ Numbers are for the forest at 1280×800, as measured when written.
   which backward Euler does not explain: it damps less the finer its steps.
   A step of the trapezoidal rule, or BDF2, would keep more,
   but rings where matter meets and stops.
+- **A blast in the ground throws none of it** (`Field::strike` in `native/src/mechanics.rs`):
+  it pushes the ground about it into the ground that stands,
+  which stops it within milliseconds: it breaks, and nothing leaves.
+  What digs a crater is not in the law:
+  gas that presses for as long as it swells,
+  or the wave off the ground's face, which backward Euler damps.
 - **A level coarser, a point is a cube, and knows only how full it is**:
   it bears and meets as a whole cube, sinking into another as far as `GIVE` lets it;
   and it holds on across a face where any site of it does, a branch as strongly as a trunk.

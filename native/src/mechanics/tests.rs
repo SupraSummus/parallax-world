@@ -56,7 +56,7 @@ fn cut(field: &mut Field, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 
         Told::Done(_, f) => found = f,
         Told::Start => {}
     };
-    field.cut(sites, &mut tell);
+    field.strike(Job::Cut(sites), &mut tell);
     while time.get() < seconds && field.step(&mut tell) {}
     world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
     (changed.into_iter().filter(|&(s, held)| !cut.contains(&s) && was.held(s) != held).collect(), found)
@@ -356,7 +356,7 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
             Told::Done(done, _) => cuts += done,
         };
         for stroke in &strokes {
-            field.cut(stroke.clone(), &mut tell);
+            field.strike(Job::Cut(stroke.clone()), &mut tell);
             for _ in 0..5 {
                 assert!(field.step(&mut tell), "the first still falls");
             }
@@ -386,17 +386,52 @@ fn what_is_cut_while_it_moves_stays_cut() {
                 world.edits.change(changes);
             }
         };
-        field.cut(layer(8).collect(), &mut tell);
+        field.strike(Job::Cut(layer(8).collect()), &mut tell);
         for _ in 0..steps {
             field.step(&mut tell);
         }
         let mut shown = View::new(&world, &world.edits.sites());
         let top: Vec<[i64; 3]> = (40..48).flat_map(layer).filter(|&s| shown.kind(s) == Kind::Bearing).collect();
-        field.cut(top, &mut tell);
+        field.strike(Job::Cut(top), &mut tell);
         while field.step(&mut tell) {}
         let mut world_now = View::new(&world, &world.edits.sites());
         for s in (0..56).flat_map(|y| around([2, y, 2], 2)) {
             assert_eq!(kind(&world_now.held(s)), kind(&field.view.shown(s)), "at {s:?}, cut {steps} steps in");
         }
     }
+}
+
+/**
+ * A blast of a megajoule by the side of the grove's first post, a little
+ * over its foot: nothing is taken, yet it breaks the post there, and the
+ * post falls; the other posts stand.
+ */
+#[test]
+fn a_blast_by_a_post_breaks_it_and_it_falls() {
+    let world = Arc::new(grove());
+    let mut field = Field::new(world.clone());
+    let mut tell = |t| {
+        if let Told::Frame(_, _, changes) = t {
+            world.edits.change(changes);
+        }
+    };
+    field.strike(Job::Blast([2, 2, 4], 1e6), &mut tell);
+    while field.field.time < 1.0 && field.step(&mut tell) {}
+    assert!((8..48).all(|y| now(&field, [1, y, 1]) != Kind::Bearing), "the post fallen");
+    assert!([[41, 20, 1], [84, 20, 4]].iter().all(|&s| now(&field, s) == Kind::Bearing), "the others stand");
+}
+
+/** A stroke that wakes nothing, a blast in the air, is done all the same: the host waits for none that never ends. */
+#[test]
+fn a_blast_that_wakes_nothing_is_done() {
+    let mut field = grove_field();
+    let (mut changed, mut done) = (0, 0);
+    let mut tell = |t| match t {
+        Told::Frame(_, _, changes) => changed += changes.len(),
+        Told::Done(strokes, _) => done += strokes,
+        Told::Start => {}
+    };
+    field.strike(Job::Blast([20, 40, 20], 1e6), &mut tell);
+    while field.step(&mut tell) {}
+    assert_eq!((changed, done), (0, 1));
 }
