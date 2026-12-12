@@ -125,6 +125,10 @@ joined, across faces that hold, to fewer than `BUDGET` sites.
 It wakes held by what it still holds on to, which stands still,
 and matter's law there bears it or breaks:
 a tree cut all but a hinge stands on it, or breaks it and falls.
+A blast (E) is a stroke that takes nothing and lets energy go (`Field::strike`).
+It wakes what bears about as far as that energy could break it (`breaks_within`),
+and what that frees.
+A post by it breaks and falls; the ground it throws none of ([todo.md](todo.md), "Mechanics").
 What moves wakes what is free near it (`Field::free`), to be moved by what meets it;
 its strength is not asked.
 Each site of the world's woken is at rest where it is.

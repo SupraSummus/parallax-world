@@ -17,7 +17,7 @@ it walks through plants and water, as each world marks its kinds.
 
 **Cutting** – C takes a stroke where the camera looks,
 at the dot in the middle of the picture,
-within 3 m (`View::cut` in `native/src/main.rs`):
+within 3 m (`View::stroke` in `native/src/main.rs`):
 the voxel of level 0 it meets
 is taken out of the world, at every level of detail.
 Strokes one after another cut deeper, voxel by voxel.
@@ -32,6 +32,13 @@ The lattice never moves: matter moves between its sites.
 The body walking moves no faster than the world's most speed:
 falling far, it nears it and falls no faster (`lattice/src/walk.rs`).
 The voxels engine shows it; the chunks engine does not.
+
+**Blasting** – E lets a blast go where the camera looks, within 30 m
+(`Stroke` in `native/src/main.rs`):
+a megajoule at the voxel it meets, and nothing taken.
+What it breaks, throws and fells is the law's, as after a cut:
+a post by it breaks and falls;
+the ground cracks, but none of it is thrown yet ([todo.md](todo.md), "Mechanics").
 
 **Drawing** – Rays go through the voxels, from one to the next across
 their faces, each level of detail as far as it is held around the eye,

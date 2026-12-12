@@ -20,6 +20,7 @@ mod view;
 mod window;
 mod world;
 
+use std::collections::VecDeque;
 use std::io::Write;
 use std::sync::Arc;
 use web_time::Instant;
@@ -110,6 +111,9 @@ struct Args {
     /** Strokes where the camera looks, as C cuts, before it steers: each once the view shows all the last left. Not steered, it ends once what they set moving lies still. A --record's frames say theirs. */
     #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Steering")]
     cut: usize,
+    /** Blasts let go where the camera looks, as E lets them go, after the --cut strokes and as they are. A --record's frames say theirs. */
+    #[arg(long, value_name = "N", default_value_t = 0, help_heading = "Steering")]
+    blast: usize,
     /** Steers for SECONDS, from the first frame that shows all it is to, as keys held would, a frame every 60th of a second: forward, or --heading degrees off it, turning --turn degrees a second. */
     #[arg(long, value_name = "SECONDS", help_heading = "Steering")]
     stroll: Option<f64>,
@@ -260,7 +264,7 @@ struct View {
     walker: Option<Walker>,
     /** Whether the window tells of the voxel under the pointer (inspect.rs), as the voxels engine finds it. */
     inspecting: bool,
-    /** What cuts set moving (mechanics.rs). */
+    /** What cuts and blasts set moving (mechanics.rs). */
     mechanics: mechanics::Mechanics,
     /** What the wind sways (sway.rs). */
     sway: sway::Sway,
@@ -397,17 +401,18 @@ impl View {
     }
 
     /**
-     * A stroke where it looks, at the dot in the middle of the picture:
-     * the first voxel of level 0 the view's ray meets within REACH taken
-     * out of the world, and what that sets moving simulated, by mechanics,
-     * which tells the world of both (mechanics.rs).
+     * A stroke where it looks, at the dot in the middle of the picture, at
+     * the first voxel of level 0 the view's ray meets within its reach: a
+     * cut takes it out of the world, a blast is let go there. What that
+     * sets moving is simulated by mechanics, which tells the world of both
+     * (mechanics.rs).
      */
-    fn cut(&mut self) {
+    fn stroke(&mut self, stroke: Stroke) {
         let [_, _, forward] = view_basis(self.look.yaw, self.look.pitch);
         let tiles = &self.world.level(0).grids;
         let held = |[x, y, z]: [i64; 3]| tiles.at(x as i32, y as i32, z as i32).is_some_and(|l| l != 0);
-        if let Some((_, site, _)) = first_hit(self.look.camera, forward, REACH, held) {
-            self.mechanics.post(mechanics::Job { cut: vec![site] });
+        if let Some((_, site, _)) = first_hit(self.look.camera, forward, stroke.reach(), held) {
+            self.mechanics.post(stroke.job(site));
         }
     }
 
@@ -575,9 +580,9 @@ struct App {
     steered: f64,
     /** Whether the last frame showed all it was to: a stroll starts from one. */
     shown: bool,
-    /** --cut: strokes still to come; those made since the last frame, for --record; and whether what was cut still moves. */
-    cuts: usize,
-    strokes: usize,
+    /** --cut and --blast: strokes still to come; those made since the last frame, for --record; and whether what they set moving still moves. */
+    to_come: VecDeque<Stroke>,
+    made: Vec<Stroke>,
     moving: bool,
     stats: String,
     times: Times,
@@ -630,11 +635,11 @@ impl window::Content for App {
                 "frame {:.1} ms: ui {:.1} (the engine's frame {:.1}), upload {:.1}, waiting for the GPU {:.1}, the rest {:.1}",
                 t.since, t.ui, self.framing, t.upload, t.waiting, t.rest
             ));
-            ui.label("WASD, Space/Shift, arrows or drag\nWalking: Space jumps, Shift sneaks\nI: the voxel under the pointer\nC: cut the voxel at the dot");
+            ui.label("WASD, Space/Shift, arrows or drag\nWalking: Space jumps, Shift sneaks\nI: the voxel under the pointer\nC: cut the voxel at the dot\nE: a blast at the dot");
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::drag());
-            // The dot where one looks: what C cuts (View::cut).
+            // The dot where one looks: what C cuts and E blasts (View::stroke).
             ui.painter().circle(rect.center(), 2.0, egui::Color32::WHITE, egui::Stroke::new(1.0, egui::Color32::BLACK));
             let drag = response.drag_delta();
             let (dt, keys) = ui.input(|i| {
@@ -651,9 +656,11 @@ impl window::Content for App {
             if ui.input(|i| i.key_pressed(egui::Key::I)) {
                 self.view.inspecting = !self.view.inspecting;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::C)) {
-                self.view.cut();
-                self.strokes += 1;
+            for stroke in Stroke::ALL {
+                if ui.input(|i| i.key_pressed(stroke.key())) {
+                    self.view.stroke(stroke);
+                    self.made.push(stroke);
+                }
             }
             // Where the pointer is on the picture, as a share of its sides, while what its ray meets is told of.
             let telling = self.view.inspecting && self.view.kind == Kind::Voxels && !response.dragged();
@@ -712,8 +719,8 @@ impl App {
             pilot: Some(pilot),
             steered: 0.0,
             shown: false,
-            cuts: args.cut,
-            strokes: 0,
+            to_come: Stroke::ALL.into_iter().flat_map(|stroke| std::iter::repeat_n(stroke, stroke.asked(args))).collect(),
+            made: Vec::new(),
             moving: false,
             stats: String::new(),
             times: Times::default(),
@@ -740,12 +747,15 @@ impl App {
      */
     fn frame(&mut self, keys: Keys, dt: f64, size: Option<[f64; 2]>) -> bool {
         let view = &mut self.view;
-        if self.cuts > 0 && self.shown && view.mechanics.shows_all() {
-            (self.cuts, self.strokes) = (self.cuts - 1, self.strokes + 1);
-            view.cut();
+        if self.shown
+            && view.mechanics.shows_all()
+            && let Some(stroke) = self.to_come.pop_front()
+        {
+            view.stroke(stroke);
+            self.made.push(stroke);
         }
         let steered = match &mut self.pilot {
-            Some(Pilot::Stroll { held, left, started }) if *started || self.shown && self.cuts == 0 => {
+            Some(Pilot::Stroll { held, left, started }) if *started || self.shown && self.to_come.is_empty() => {
                 (*started, *left) = (true, *left - 1);
                 self.steered += FRAME;
                 view.steer(*held, FRAME);
@@ -756,8 +766,12 @@ impl App {
                 self.steered = t;
                 view.apply(&args);
                 // A stroke recorded is made in its frame, as it was.
-                (0..args.cut).for_each(|_| view.cut());
-                self.strokes += args.cut;
+                for stroke in Stroke::ALL {
+                    for _ in 0..stroke.asked(&args) {
+                        view.stroke(stroke);
+                        self.made.push(stroke);
+                    }
+                }
                 true
             }
             _ => {
@@ -799,9 +813,11 @@ impl App {
         let options = format!("{} {}", view.world_args, view.options());
         if let Some((file, start)) = &mut self.recording {
             // Line by line, all there should the window panic.
-            let strokes = std::mem::take(&mut self.strokes);
-            let cut = if strokes > 0 { format!(" --cut {strokes}") } else { String::new() };
-            let line = format!("{:.4}\t{options}{cut}\t{}", start.elapsed().as_secs_f64(), self.stats.replace('\n', ", "));
+            let made = std::mem::take(&mut self.made);
+            let count = |stroke: Stroke| made.iter().filter(|&&m| m == stroke).count();
+            let strokes: String =
+                Stroke::ALL.iter().filter(|&&s| count(s) > 0).map(|&s| format!(" --{} {}", s.option(), count(s))).collect();
+            let line = format!("{:.4}\t{options}{strokes}\t{}", start.elapsed().as_secs_f64(), self.stats.replace('\n', ", "));
             writeln!(file, "{line}").and_then(|()| file.flush()).expect("--record file");
         }
         *LAST_FRAME.lock().unwrap_or_else(|e| e.into_inner()) = format!("{options}\n{}", self.stats);
@@ -825,9 +841,9 @@ impl App {
         self.samples.push(sample);
     }
 
-    /** Whether the pilot has no frames more to steer, and `end` is due: with none to steer, once what --cut set moving lies still. */
+    /** Whether the pilot has no frames more to steer, and `end` is due: with none to steer, once what --cut and --blast set moving lies still. */
     fn ended(&self) -> bool {
-        let waits = |pilot: &Pilot| self.cuts > 0 || matches!(pilot, Pilot::Still) && self.moving;
+        let waits = |pilot: &Pilot| !self.to_come.is_empty() || matches!(pilot, Pilot::Still) && self.moving;
         self.pilot.as_ref().is_some_and(|pilot| pilot.ended() && !waits(pilot))
     }
 
@@ -1043,8 +1059,55 @@ const WINDOW: [f64; 2] = [1580.0, 800.0];
 /** Units a second it flies at unless --speed. */
 const SPEED: f64 = 40.0;
 
-/** How far from the eye a cut reaches, lattice units: an arm and a tool. */
-const REACH: f64 = m(3.0) as f64;
+/** What one does where one looks: C cuts, E lets a blast go (`View::stroke`). */
+#[derive(Clone, Copy, PartialEq)]
+enum Stroke {
+    Cut,
+    Blast,
+}
+
+impl Stroke {
+    /** In the order --cut and --blast make them. */
+    const ALL: [Stroke; 2] = [Stroke::Cut, Stroke::Blast];
+
+    fn key(self) -> egui::Key {
+        match self {
+            Stroke::Cut => egui::Key::C,
+            Stroke::Blast => egui::Key::E,
+        }
+    }
+
+    /** Its option, and how many of it `args` ask for. */
+    fn option(self) -> &'static str {
+        match self {
+            Stroke::Cut => "cut",
+            Stroke::Blast => "blast",
+        }
+    }
+
+    fn asked(self, args: &Args) -> usize {
+        match self {
+            Stroke::Cut => args.cut,
+            Stroke::Blast => args.blast,
+        }
+    }
+
+    /** How far from the eye it reaches, lattice units: a cut an arm and a tool, a blast as far as one throws. */
+    fn reach(self) -> f64 {
+        match self {
+            Stroke::Cut => m(3.0) as f64,
+            Stroke::Blast => m(30.0) as f64,
+        }
+    }
+
+    /** What mechanics is asked at the voxel it meets: to take it out; or to let a charge go there, a megajoule. */
+    fn job(self, site: [i64; 3]) -> mechanics::Job {
+        match self {
+            Stroke::Cut => mechanics::Job::Cut(vec![site]),
+            Stroke::Blast => mechanics::Job::Blast(site, 1e6),
+        }
+    }
+}
 
 fn main() {
     // Tiles come and go, in blocks of MBs. glibc maps blocks that large apart, to give back once freed, but raises that
