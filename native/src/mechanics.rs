@@ -14,8 +14,8 @@
 //! matter that sleeps near either, all of its body (`Body`). Matter steps
 //! what is awake at a level of its own, each cube of it a voxel of
 //! matter's, and is told of the world that stands still as what moves
-//! comes near. When all of it has lain still for a while it sleeps
-//! (`sleep`): each site keeps how it lies, and the field is kept no longer.
+//! comes near. When all of it is balanced it sleeps (`sleep`): each site
+//! keeps how it lies, and the field is kept no longer.
 //!
 //! Matter keeps nothing of what it looks like: each site's look is kept
 //! here, and the loose matter that goes with it (`Kind`, `goes_with`),
@@ -54,9 +54,6 @@ const LONGEST: f64 = 10.0;
 /** Matter is told of the world block by block, cubes of this level of its voxels; and how far from what moves, in those voxels. */
 const BLOCK: u32 = 3;
 const NEAR: i64 = 4;
-/** Matter no faster than STILL, m/s, for RESTS seconds lies still, and sleeps. */
-const STILL: f64 = 0.005;
-const RESTS: f64 = 0.5;
 
 const ID: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 const NONE: Q = [1.0, 0.0, 0.0, 0.0];
@@ -264,10 +261,9 @@ pub struct Field {
     drawn: Vec<[i64; 3]>,
     /** Blocks of the world matter was told of. */
     asked: FastSet<[i64; 3]>,
-    /** Changes not told yet; when a cut last woke anything; when anything last moved. */
+    /** Changes not told yet; when a cut last woke anything. */
     untold: FastMap<[i64; 3], Held>,
     woke: f64,
-    stirred: f64,
     /** When the world last showed it. */
     shown: f64,
     /** Cuts taken; of the motion now followed, its cuts, sites woken, sites changed; when it started. */
@@ -301,7 +297,6 @@ impl Field {
             asked: FastSet::default(),
             untold: FastMap::default(),
             woke: 0.0,
-            stirred: 0.0,
             shown: 0.0,
             taken: 0,
             cuts: 0,
@@ -604,7 +599,7 @@ impl Field {
             self.draw(site, Drawn { held, of, leaf: Some(way) });
         }
         self.woken += region.len();
-        (self.woke, self.stirred) = (self.field.time, self.field.time);
+        self.woke = self.field.time;
     }
 
     /** Has the world show at `site` what is there now: matter's, where any shows; else its own, at rest. */
@@ -707,7 +702,7 @@ impl Field {
         self.field = matter::Field::new(UNIT_SIZE, &[MATTER]);
         self.view.stands.clear();
         self.asked.clear();
-        (self.woken, self.changed, self.woke, self.stirred, self.shown, self.level) = (0, 0, 0.0, 0.0, 0.0, 0);
+        (self.woken, self.changed, self.woke, self.shown, self.level) = (0, 0, 0.0, 0.0, 0);
     }
 
     /** What changed and is not told yet, told. */
@@ -774,10 +769,7 @@ impl Field {
         if awake {
             self.near();
             self.field.step(STEP);
-            if self.field.fastest() > STILL {
-                self.stirred = self.field.time;
-            }
-            awake = self.field.time - self.stirred < RESTS && self.field.time - self.woke < LONGEST;
+            awake = !self.field.settled && self.field.time - self.woke < LONGEST;
         }
         if self.cuts > 0 && (!awake || self.field.time - self.shown >= EVERY) {
             self.shown = self.field.time;

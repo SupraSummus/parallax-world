@@ -132,8 +132,8 @@ Of the world that stands still the field is told block by block,
 as what moves comes near, and only of what has a face to meet.
 What bears is all wood; the worlds give no materials.
 
-When all of it has lain still for a while (`STILL`, `RESTS`),
-or been followed for long enough (`LONGEST`),
+When all of it is balanced (`SETTLED`, in `matter/`),
+or has been followed for long enough (`LONGEST`),
 it sleeps (`Field::sleep`), and the field is kept no longer.
 Each site keeps how its voxel lay: where, strained and turned how, broken or not.
 Each piece of matter's is a body then (`Body`), and each broken voxel one alone:

@@ -810,6 +810,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   where the two before it took five;
   the broken voxels of a beam out of a wall (`matter/src/tests.rs`) hop for seconds,
   and as rounding has them, settle within the test's time or do not.
+  A heap of soil slumped (`matter/src/tests.rs`) creeps on, its top sinking,
+  long after it should rest.
 - **Backward Euler damps what rings** ([mechanics.md](mechanics.md), "What it gets wrong"):
   a blast keeps its momentum, not its energy, and throws soil slower than it would;
   what sways after a blow stops at once.
@@ -854,6 +856,11 @@ Numbers are for the forest at 1280×800, as measured when written.
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
   till a cut or what moves wakes it.
+  Nor would `SETTLED` alone end every motion:
+  a post on what was cut off its stump rocks on it for ever
+  (`native/src/mechanics/tests.rs`, the post dropped onto its stump),
+  each landing gaining it what `RISE` gives what has sunk to rise out.
+  A smaller `RISE` lets it rest, but friction then stops what slides too soon.
 - **Loose matter is carried, not simulated**, and weighs nothing,
   in the engine; the blast's leaves are matter.
 - **What lies turned is shown as each site's middle has it**:
@@ -875,12 +882,15 @@ Numbers are for the forest at 1280×800, as measured when written.
   holding on to it could be the same joining that makes pieces, its sites the still ones.
 - **An edit is lit again a tile around it**;
   a shadow cast farther stays till the world is lit anew.
-- **What wakes and what sleeps is six rules of thumb**
-  (`BUDGET`, `WIDE`, `SITES`, `STILL`, `RESTS`, `LONGEST`):
-  a tower cut through stands in the air, a tree that leans stops leaning.
-  One threshold could do for all, the same at every level:
-  awake what is unbalanced, or bears more than a share of its strength;
-  asleep what is balanced, not what is slow.
+- **What wakes is three rules of thumb** (`BUDGET`, `WIDE`, `SITES`):
+  a tower cut through stands in the air.
+  Balance cannot say what wakes, as it says what sleeps:
+  the world at rest bears no stress, and what stands still weighs nothing in the field,
+  so a tower's top hanging on what stands above its cut
+  is as balanced as a wall hanging on what stands about a hole cut in it.
+  Only what joins each to the ground tells them apart, as `BUDGET` counts it.
+  What bears more than a share of its strength could say what else wakes,
+  where what moves hits what stands, and how fine a motion is stepped.
   Sway would hand mechanics what it strains past the same share ("Sway").
   Adaptive schemes elsewhere go finer at 0.5 to 1.0 of it
   ([reading.md](reading.md), "Lattices that break, at many levels").
