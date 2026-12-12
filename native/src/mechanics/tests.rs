@@ -44,7 +44,7 @@ fn grove_field() -> Field {
  * found. The world is as mechanics told it.
  */
 fn cut(field: &mut Field, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
-    let world = field.view.world.clone();
+    let world = field.view.made.world().clone();
     let mut was = View::new(&world, &world.edits.sites());
     let cut: FastSet<[i64; 3]> = sites.iter().copied().collect();
     let (mut changed, mut found, time) = (FastMap::default(), String::new(), std::cell::Cell::new(0.0));
@@ -64,7 +64,7 @@ fn cut(field: &mut Field, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 
 
 /** What `field`'s world holds at `site` now, as it was told: edits and all. */
 fn now(field: &Field, site: [i64; 3]) -> Kind {
-    let world = &field.view.world;
+    let world = field.view.made.world();
     View::new(world, &world.edits.sites()).kind(site)
 }
 
@@ -313,16 +313,14 @@ fn fell(nth: usize) {
     assert!(mean(&came) > mean(&left) + 8.0, "towards the notch: {} to {}; {found}", mean(&left), mean(&came));
     // Every level draws nothing where level 0 holds nothing now: no leaves left in the air where it stood.
     let mut drawn = View::new(&world, &world.edits.sites());
-    let mut tiles: FastMap<(u32, [i64; 3]), VoxelGrid> = FastMap::default();
     for level in 1..GRID_LEVELS as u32 {
+        let mut read = Reader::new(world.clone(), level, world.edits.sites());
         let (s, coarse): (i64, FastSet<[i64; 3]>) = (1 << level, changed.keys().map(|z| z.map(|v| v >> level)).collect());
         let mut empty = |p: [i64; 3]| {
             (0..s * s * s).all(|k| drawn.kind([p[0] * s + k % s, p[1] * s + k / s % s, p[2] * s + k / (s * s)]) == Kind::Empty)
         };
         for p in coarse.into_iter().filter(|&p| empty(p)) {
-            let key = p.map(|v| v.div_euclid(TILE));
-            let tile = tiles.entry((level, key)).or_insert_with(|| sites_as(&world, level, key, &world.edits.sites()));
-            assert_eq!(kind(&tile.held(p[0], p[1], p[2])), Kind::Empty, "level {level}, site {p:?}: {found}");
+            assert_eq!(kind(&read.held(p)), Kind::Empty, "level {level}, site {p:?}: {found}");
         }
     }
 }

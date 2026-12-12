@@ -16,9 +16,7 @@ use std::time::Instant;
 
 use lattice::{ALPHA, FastMap};
 use matter::{Crew, Field, Material, SOIL, V3, WOOD};
-use worldgen::edits::Sites;
-use worldgen::grid::VoxelGrid;
-use worldgen::tiles::{TILE, made_with, sites_as};
+use worldgen::tiles::Reader;
 use worldgen::units::UNIT_SIZE;
 
 /** Leaves: light, soft and weak; carried by the wood they hang on. */
@@ -31,13 +29,6 @@ const CHARGE: f64 = 2.0;
 /** How far a column's ground is looked for about it, m: farther than a trunk is wide, so the ground under a trunk is that about it. */
 const GROUND: f64 = 2.0;
 
-/** A world at a level: whether each site holds anything, and whether that bears. */
-struct View {
-    world: Arc<worldgen::World>,
-    level: u32,
-    tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
     Empty,
@@ -45,19 +36,13 @@ enum Is {
     Bears,
 }
 
-impl View {
-    fn is(&mut self, s: [i64; 3]) -> Is {
-        let key = s.map(|v| v.div_euclid(TILE));
-        if !self.tiles.contains_key(&key) {
-            let sites = Arc::new(sites_as(&self.world, self.level, key, &Sites::default()));
-            self.tiles.extend(made_with(&self.world, self.level, key).map(|with| (with, sites.clone())));
-        }
-        let ((pieces, _), _, solid, ..) = self.tiles[&key].held(s[0], s[1], s[2]);
-        match () {
-            _ if pieces == 0 => Is::Empty,
-            _ if solid > ALPHA / 2 => Is::Bears,
-            _ => Is::Loose,
-        }
+/** Whether site `s` holds anything as `made` reads it, and whether that bears. */
+fn is_at(made: &mut Reader, s: [i64; 3]) -> Is {
+    let ((pieces, _), _, solid, ..) = made.held(s);
+    match () {
+        _ if pieces == 0 => Is::Empty,
+        _ if solid > ALPHA / 2 => Is::Bears,
+        _ => Is::Loose,
     }
 }
 
@@ -73,7 +58,8 @@ fn main() {
     let sites = |metres: f64| (metres / size).round() as i64;
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
     let spawn = world.spawn.map(|v| v >> level);
-    let mut view = View { world, level, tiles: FastMap::default() };
+    // Its sites of the level, as generated.
+    let mut made = Reader::new(world, level, Arc::default());
 
     // Each column's ground: the first site up from deep below that holds nothing that bears; under a trunk, the middling
     // of that about it.
@@ -84,7 +70,7 @@ fn main() {
     for x in -wide..=wide {
         for z in -wide..=wide {
             let (x, z) = (spawn[0] + x, spawn[2] + z);
-            let y = (low..high).find(|&y| view.is([x, y, z]) != Is::Bears).expect("ground with air over it");
+            let y = (low..high).find(|&y| is_at(&mut made, [x, y, z]) != Is::Bears).expect("ground with air over it");
             first.insert([x, z], y);
         }
     }
@@ -109,7 +95,7 @@ fn main() {
             let inside = x * x + z * z <= r * r;
             for y in g - deep - 2..high {
                 let s = [cx, y, cz];
-                let is = view.is(s);
+                let is = is_at(&mut made, s);
                 if is == Is::Empty {
                     continue;
                 }

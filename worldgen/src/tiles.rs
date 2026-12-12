@@ -4,15 +4,18 @@
 //! (generate_shown), and parted into the grids hosts draw (`make_tiles`).
 //! Where a finer level is known, a coarser one is made of what it shows of
 //! it (`Halves`, `sites_from`): where a host made the tiles below, or they
-//! hold an edit; generated where it is not.
+//! hold an edit; generated where it is not. One who reads sites, not
+//! tiles, has a `Reader`.
 
 use std::sync::Arc;
+
+use lattice::FastMap;
 
 use crate::World;
 use crate::coarser::coarser;
 use crate::edits::{Sites, carve};
 use crate::generator::generate_edited;
-use crate::grid::{BRICK, Box3, Grid, VoxelGrid};
+use crate::grid::{BRICK, Box3, Grid, Held, VoxelGrid};
 use crate::world::UP;
 
 /**
@@ -66,6 +69,38 @@ pub fn make_sites(world: &World, level: u32, key: [i64; 3]) -> VoxelGrid {
 /** As `make_sites`, as `edits` have them: as they were at some time. */
 pub fn sites_as(world: &World, level: u32, key: [i64; 3], edits: &Sites) -> VoxelGrid {
     sites_from(world, level, key, edits, &|_, _| None)
+}
+
+/**
+ * The sites of `level` of `world` as `edits` have them (`sites_as`), for
+ * one who reads them site by site: each tile made when first read, and
+ * kept while this is.
+ */
+pub struct Reader {
+    world: Arc<World>,
+    level: u32,
+    edits: Arc<Sites>,
+    tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
+}
+
+impl Reader {
+    pub fn new(world: Arc<World>, level: u32, edits: Arc<Sites>) -> Reader {
+        Reader { world, level, edits, tiles: FastMap::default() }
+    }
+
+    pub fn world(&self) -> &Arc<World> {
+        &self.world
+    }
+
+    /** All `site` holds. */
+    pub fn held(&mut self, site: [i64; 3]) -> Held {
+        let key = site.map(|v| v.div_euclid(TILE));
+        if !self.tiles.contains_key(&key) {
+            let sites = Arc::new(sites_as(&self.world, self.level, key, &self.edits));
+            self.tiles.extend(made_with(&self.world, self.level, key).map(|with| (with, sites.clone())));
+        }
+        self.tiles[&key].held(site[0], site[1], site[2])
+    }
 }
 
 /** The box of the tiles made with tile `key` of `level` of `world` (`made_with`). */

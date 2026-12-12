@@ -30,8 +30,8 @@ use lattice::{ALPHA, FastMap, FastSet, VOXEL_FACES};
 use matter::{HOLDS_ALL, Holds, Lies, M3, Material, Q, V3, Voxel, WOOD};
 use web_time::Instant;
 use worldgen::edits::Sites;
-use worldgen::grid::{Held, VoxelGrid};
-use worldgen::tiles::{TILE, made_with, sites_as};
+use worldgen::grid::Held;
+use worldgen::tiles::Reader;
 use worldgen::units::{UNIT_SIZE, m};
 
 use crate::threads::Post;
@@ -121,8 +121,7 @@ pub fn kind(held: &Held) -> Kind {
  * (`shows`).
  */
 struct View {
-    world: Arc<worldgen::World>,
-    tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
+    made: Reader,
     rest: Sites,
     shows: Sites,
     /** Sites found the world's since the last cut: joined to too many to be free (`Field::free`). */
@@ -131,25 +130,15 @@ struct View {
 
 impl View {
     fn new(world: &Arc<worldgen::World>, edits: &Sites) -> View {
-        View { world: world.clone(), tiles: FastMap::default(), rest: edits.clone(), shows: edits.clone(), stands: FastSet::default() }
-    }
-
-    /** What a site holds as generated. */
-    fn made(&mut self, site: [i64; 3]) -> Held {
-        let key = site.map(|v| v.div_euclid(TILE));
-        if !self.tiles.contains_key(&key) {
-            let sites = Arc::new(sites_as(&self.world, 0, key, &Sites::default()));
-            self.tiles.extend(made_with(&self.world, 0, key).map(|with| (with, sites.clone())));
-        }
-        let [x, y, z] = site;
-        self.tiles[&key].held(x, y, z)
+        let made = Reader::new(world.clone(), 0, Arc::default());
+        View { made, rest: edits.clone(), shows: edits.clone(), stands: FastSet::default() }
     }
 
     /** What the world holds at a site, at rest. */
     fn held(&mut self, site: [i64; 3]) -> Held {
         match self.rest.get(&site) {
             Some(&held) => held,
-            None => self.made(site),
+            None => self.made.held(site),
         }
     }
 
@@ -157,7 +146,7 @@ impl View {
     fn shown(&mut self, site: [i64; 3]) -> Held {
         match self.shows.get(&site) {
             Some(&held) => held,
-            None => self.made(site),
+            None => self.made.held(site),
         }
     }
 
