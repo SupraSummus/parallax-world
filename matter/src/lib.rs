@@ -117,6 +117,13 @@ const TOLERANCE: f64 = 1e-2;
 const ROUNDS: usize = 1000;
 /** How often a step guesses how its points answer and which voxels press each other, at most. */
 const GUESSES: usize = 6;
+/**
+ * Matter lies still when no point of it moves, as a step begins or ends,
+ * as fast as this share of what its weight gives it over the step: so
+ * none is pushed by more than twice this share of its weight either.
+ * Balanced, not only slow.
+ */
+const SETTLED: f64 = 0.01;
 
 const ID: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 const ZERO: M3 = [[0.0; 3]; 3];
@@ -740,6 +747,8 @@ pub struct Field {
     pub time: f64,
     pub rounds: usize,
     pub broke: usize,
+    /** Whether it lies still, as the last step found it (`SETTLED`). */
+    pub settled: bool,
 }
 
 impl Field {
@@ -758,6 +767,7 @@ impl Field {
             time: 0.0,
             rounds: 0,
             broke: 0,
+            settled: false,
         }
     }
 
@@ -929,6 +939,7 @@ impl Field {
      * hold.
      */
     pub fn step(&mut self, most: f64) -> f64 {
+        let began = self.fastest();
         let h = self.spacing();
         let d = 4.0 / (h * h);
         let piece = pieces(&self.points, &self.index);
@@ -1065,6 +1076,7 @@ impl Field {
             }
         });
         self.broke += broke.into_inner();
+        self.settled = began.max(self.fastest()) < SETTLED * fall;
         self.dragged = meets.iter().zip(steady).filter_map(|(m, steady)| m.filter(|_| steady).map(|m| (m.touch, m.drag))).collect();
         self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
         self.time += dt;

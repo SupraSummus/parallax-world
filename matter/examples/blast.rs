@@ -138,12 +138,10 @@ fn main() {
     // On till it is at rest, or the time is up.
     let was: Vec<V3> = field.points.iter().map(|p| p.x).collect();
     let (start, mut steps, mut rounds, mut told) = (Instant::now(), 0usize, 0usize, 0.0);
-    let mut still = 0.0;
-    while field.time < seconds && still < 0.5 {
-        let dt = field.step(0.01);
+    while field.time < seconds && !field.settled {
+        field.step(0.01);
         steps += 1;
         rounds += field.rounds;
-        still = if field.fastest() < 0.05 { still + dt } else { 0.0 };
         if field.time >= told {
             told += 0.25;
             println!(
