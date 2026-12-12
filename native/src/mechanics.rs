@@ -2,31 +2,34 @@
 //! own, which the thread that draws never waits for (threads.rs), and
 //! shown as it moves.
 //!
-//! The world is one lattice, a part of it awake (`Field`). Its level-0
-//! sites, as generated and edited since, are all there is (`View`). What
-//! wakes is what a cut loosens: what bears about it, and what hangs on
-//! that, held by what it still holds on to (`View::loosened`); and what is
-//! free near what moves: joined, across faces that hold, to few sites and
-//! so not to the world (`View::free`, `near`). Matter steps it at a level
-//! of its own, the finest that has it in few enough cubes, each cube a
-//! voxel of matter's. Of the world that stands still matter is told as
-//! what moves comes near: block by block, and only what has a face to
-//! meet. Matter keeps nothing of what it looks like: each site's look is
-//! kept here, and the loose matter that goes with it (`Kind`,
-//! `goes_with`), which bears nothing. A site shows the site woken that
-//! matter says is at its middle (`show`), and when all of it has lain still
-//! for a while, that is the world's again, and the field is kept no
-//! longer.
+//! The world at rest is its level-0 sites as generated, less what was cut
+//! and what woke (`View`). A site that wakes is matter's from then on
+//! (`Site`): what it is, and how it lay as it last came to rest. The
+//! lattice is told what to show of it (`show`), and never read for it.
+//! What bears holds on to what bears next to it in its rest space
+//! (`joined`): the world is one, each body that came off it one of its own.
+//!
+//! What wakes is what a cut loosens (`loosened`): what bears about it, and
+//! what hangs on that; what is free near what moves (`near`, `free`); and
+//! matter that sleeps near either, all of its body (`Body`). Matter steps
+//! what is awake at a level of its own, each cube of it a voxel of
+//! matter's, and is told of the world that stands still as what moves
+//! comes near. When all of it has lain still for a while it sleeps
+//! (`sleep`): each site keeps how it lies, and the field is kept no longer.
+//!
+//! Matter keeps nothing of what it looks like: each site's look is kept
+//! here, and the loose matter that goes with it (`Kind`, `goes_with`),
+//! which bears nothing.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
-use lattice::{ALPHA, FastMap, FastSet, HOLDS_ALL, Holds, VOXEL_FACES, opposite};
-use matter::{M3, Material, Voxel, WOOD};
+use lattice::{ALPHA, FastMap, FastSet, VOXEL_FACES};
+use matter::{HOLDS_ALL, Holds, Lies, M3, Material, Q, V3, Voxel, WOOD};
 use web_time::Instant;
-use worldgen::edits::{Sites, holds};
+use worldgen::edits::Sites;
 use worldgen::grid::{Held, VoxelGrid};
 use worldgen::tiles::{TILE, made_with, sites_as};
 use worldgen::units::{UNIT_SIZE, m};
@@ -51,11 +54,12 @@ const LONGEST: f64 = 10.0;
 /** Matter is told of the world block by block, cubes of this level of its voxels; and how far from what moves, in those voxels. */
 const BLOCK: u32 = 3;
 const NEAR: i64 = 4;
-/** Matter no faster than STILL, m/s, for RESTS seconds lies still: it is the world's again. */
+/** Matter no faster than STILL, m/s, for RESTS seconds lies still, and sleeps. */
 const STILL: f64 = 0.005;
 const RESTS: f64 = 0.5;
 
 const ID: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+const NONE: Q = [1.0, 0.0, 0.0, 0.0];
 
 fn plus(s: [i64; 3], d: [i64; 3]) -> [i64; 3] {
     [s[0] + d[0], s[1] + d[1], s[2] + d[2]]
@@ -110,36 +114,28 @@ pub fn kind(held: &Held) -> Kind {
     }
 }
 
-/** A world's level-0 sites, as generated and as edited (`edits`, as this thread has them). */
+/**
+ * The world at rest: its level-0 sites as generated, and as this thread
+ * found them edited, but where `rest` has them otherwise: nothing where a
+ * site was cut or woke. And what the world was last told each site shows
+ * (`shows`).
+ */
 struct View {
     world: Arc<worldgen::World>,
-    edits: Sites,
     tiles: FastMap<[i64; 3], Arc<VoxelGrid>>,
-    /** Sites that show matter awake that bears: none of them stands still. */
-    awake: FastSet<[i64; 3]>,
-    /** Sites that show the loose matter it carries. */
-    carried: FastSet<[i64; 3]>,
-    /** Sites found the world's since the last cut: joined to too many to be free (`free`). */
+    rest: Sites,
+    shows: Sites,
+    /** Sites found the world's since the last cut: joined to too many to be free (`Field::free`). */
     stands: FastSet<[i64; 3]>,
 }
 
 impl View {
     fn new(world: &Arc<worldgen::World>, edits: &Sites) -> View {
-        View {
-            world: world.clone(),
-            edits: edits.clone(),
-            tiles: FastMap::default(),
-            awake: FastSet::default(),
-            carried: FastSet::default(),
-            stands: FastSet::default(),
-        }
+        View { world: world.clone(), tiles: FastMap::default(), rest: edits.clone(), shows: edits.clone(), stands: FastSet::default() }
     }
 
-    /** What a site holds. */
-    fn held(&mut self, site: [i64; 3]) -> Held {
-        if let Some(e) = self.edits.get(&site) {
-            return e.0;
-        }
+    /** What a site holds as generated. */
+    fn made(&mut self, site: [i64; 3]) -> Held {
         let key = site.map(|v| v.div_euclid(TILE));
         if !self.tiles.contains_key(&key) {
             let sites = Arc::new(sites_as(&self.world, 0, key, &Sites::default()));
@@ -149,114 +145,34 @@ impl View {
         self.tiles[&key].held(x, y, z)
     }
 
-    /** Across which faces what a site holds holds on. */
-    fn holds(&self, site: [i64; 3]) -> Holds {
-        holds(&self.edits, site)
+    /** What the world holds at a site, at rest. */
+    fn held(&mut self, site: [i64; 3]) -> Held {
+        match self.rest.get(&site) {
+            Some(&held) => held,
+            None => self.made(site),
+        }
+    }
+
+    /** What the world shows at a site, as it was last told. */
+    fn shown(&mut self, site: [i64; 3]) -> Held {
+        match self.shows.get(&site) {
+            Some(&held) => held,
+            None => self.made(site),
+        }
     }
 
     fn kind(&mut self, site: [i64; 3]) -> Kind {
         kind(&self.held(site))
     }
 
-    /** Has each of `changes` hold what it says. */
-    fn change(&mut self, changes: impl IntoIterator<Item = ([i64; 3], (Held, Holds))>) {
-        self.edits.extend(changes);
-    }
-
-    /** Whether a site bears and stands still: nothing awake is shown there. */
-    fn asleep(&mut self, site: [i64; 3]) -> bool {
-        !self.awake.contains(&site) && self.kind(site) == Kind::Bearing
-    }
-
-    /** Across which faces what bears at `site` holds on to what bears: all of a face, or none, both sites holding on across it. */
-    fn joined(&mut self, site: [i64; 3]) -> Holds {
-        let joined = |view: &mut View, f: &usize| {
-            let other = faces(site).nth(*f).expect("a face");
-            view.holds(site) & 1 << f != 0 && view.holds(other) & 1 << opposite(*f) != 0 && view.kind(other) == Kind::Bearing
-        };
-        if self.kind(site) != Kind::Bearing {
-            return 0;
-        }
-        (0..6).filter(|f| joined(self, f)).map(|f| 1 << f).sum()
-    }
-
-    /**
-     * What is free with `seeds`: all each is joined to, across faces that
-     * hold, of what bears and is asleep, where that is fewer than BUDGET
-     * sites; it is awake from now on. What is joined to more is the
-     * world's, and stands.
-     */
-    fn free(&mut self, seeds: impl IntoIterator<Item = [i64; 3]>) -> Vec<[i64; 3]> {
-        let mut free = Vec::new();
-        'seeds: for seed in seeds {
-            if self.stands.contains(&seed) || !self.asleep(seed) {
-                continue;
-            }
-            let (mut part, mut seen, mut next) = (vec![seed], FastSet::from_iter([seed]), 0);
-            while let Some(&site) = part.get(next) {
-                next += 1;
-                let joined = self.joined(site);
-                for (_, to) in faces(site).enumerate().filter(|(f, _)| joined >> f & 1 == 1) {
-                    if self.stands.contains(&to) || part.len() >= BUDGET {
-                        self.stands.extend(part);
-                        continue 'seeds;
-                    }
-                    if self.asleep(to) && seen.insert(to) {
-                        part.push(to);
-                    }
-                }
-            }
-            self.awake.extend(&part);
-            free.extend(part);
-        }
-        free
-    }
-
-    /**
-     * What a cut of `cut` loosens, to wake: what bears within WIDE of it,
-     * and what is free without that. So what hangs on little by a cut
-     * wakes, held by that little, and matter asks whether it bears it.
-     */
-    fn loosened(&mut self, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
-        let about: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| around(s, WIDE)).collect();
-        let mut near: Vec<[i64; 3]> = about.into_iter().filter(|&s| self.asleep(s)).collect();
-        self.awake.extend(&near);
-        let seeds: Vec<[i64; 3]> = near.iter().chain(cut).flat_map(|&s| faces(s)).collect();
-        near.extend(self.free(seeds));
-        near
-    }
-
-    /**
-     * The loose matter that goes with the sites to wake (`cell`, each
-     * with its place in their list): that joined to them across faces,
-     * edges or corners, carried by nothing awake, each with its site
-     * (`goes_with`).
-     */
-    fn loose_with(&mut self, cell: &FastMap<[i64; 3], u32>) -> FastMap<[i64; 3], u32> {
-        let mut loose = FastMap::default();
-        let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
-        let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
-        // What each site near is, to wake or of the world, as it is asked again and again.
-        let mut near: FastMap<[i64; 3], Near> = cell.iter().map(|(&s, &c)| (s, Near::Wakes(c))).collect();
-        let mut is = |view: &mut View, site: [i64; 3]| *near.entry(site).or_insert_with(|| Near::Is(view.kind(site)));
-        while let Some(site) = queue.pop_front() {
-            for next in around(site, 1) {
-                if seen.insert(next)
-                    && !self.carried.contains(&next)
-                    && is(self, next) == Near::Is(Kind::Loose)
-                    && let Some(c) = goes_with(next, |site| is(self, site), REACH)
-                {
-                    loose.insert(next, c);
-                    queue.push_back(next);
-                }
-            }
-        }
-        loose
+    /** Whether the world bears at a site, at rest: where it was cut or woke, it does not. */
+    fn bears(&mut self, site: [i64; 3]) -> bool {
+        self.kind(site) == Kind::Bearing
     }
 }
 
-/** Sites changed, what each holds now, and across which faces that holds on. */
-type Changes = Vec<([i64; 3], (Held, Holds))>;
+/** Sites changed, and what each shows now. */
+type Changes = Vec<([i64; 3], Held)>;
 
 /**
  * What the simulation tells: what cuts woke starts moving; what changes
@@ -269,14 +185,77 @@ pub enum Told {
     Done(usize, String),
 }
 
-/** Loose matter that goes with a voxel: the way to it from the voxel, as that is turned at rest; what it is, holding on across which faces. */
-type Loose = ([i64; 3], Held, Holds);
+/** Loose matter that goes with a site: the way to it from the site, at rest, and what it is. */
+type Loose = ([i64; 3], Held);
 
 /**
- * The world's lattice, and the part of it awake: what matter steps, at a
- * level of its own. A voxel of matter's is a cube of that level, as full
- * as its sites woken, if it holds any, and it moves; else as full as
- * those that stand still, and it stands still.
+ * A site of matter's, by where it was at rest: what it is; the body it
+ * sleeps in, or slept in last; the rest space it is of (`label`): the
+ * world's, 0, while it may hold on to the world, else its body's own;
+ * and how it lay as it last came to rest, if it has moved.
+ */
+#[derive(Clone, Copy)]
+struct Site {
+    held: Held,
+    body: u32,
+    space: u32,
+    lies: Option<Lies>,
+}
+
+/**
+ * Matter that sleeps, and wakes whole: a piece of it, or a broken voxel
+ * of matter's alone. Its sites; and the sites that showed them and their
+ * loose matter as it came to rest.
+ */
+struct Body {
+    sites: Vec<[i64; 3]>,
+    drawn: Vec<[i64; 3]>,
+}
+
+/** What is drawn at a site, for the world to show: what it holds, of the site of matter's `of`: that site, or the loose matter the way `leaf` from it at rest. */
+#[derive(Clone, Copy)]
+struct Drawn {
+    held: Held,
+    of: [i64; 3],
+    leaf: Option<[i64; 3]>,
+}
+
+/** How far apart along x two rest spaces are, as a power of two of sites: farther than a world is looked at across, and room for as many as bodies are numbered. */
+const ROOM: u32 = 32;
+
+/**
+ * A site of the rest space `space`, among them all: each body's that
+ * holds on to the world no more is set apart from the world's along x.
+ * So two things that stood in one cube of matter's and lie apart are two
+ * voxels of it, and no two bodies' voxels are neighbours.
+ */
+fn label(site: [i64; 3], space: u32) -> [i64; 3] {
+    [site[0] + (i64::from(space) << ROOM), site[1], site[2]]
+}
+
+/** The site a `label` is of, and its rest space. */
+fn unlabel(l: [i64; 3]) -> ([i64; 3], u32) {
+    let space = (l[0] + (1 << (ROOM - 1))) >> ROOM;
+    ([l[0] - (space << ROOM), l[1], l[2]], space as u32)
+}
+
+/** Where the middle of the cube of `level` whose least site is `s` is at rest, m. */
+fn middle(s: [i64; 3], level: u32) -> V3 {
+    s.map(|v| (v as f64 + 0.5 * f64::from(1u32 << level)) * UNIT_SIZE)
+}
+
+/** How what is `way` from it at rest lies, m, carried with what lies as `lies`: a site in its voxel, a voxel about its site. */
+fn carried(lies: &Lies, way: V3) -> Lies {
+    let x = std::array::from_fn(|r| lies.x[r] + (0..3).map(|k| lies.f[r][k] * way[k]).sum::<f64>());
+    Lies { x, ..*lies }
+}
+
+/**
+ * The world's lattice, and what of it is matter's: the part awake matter
+ * steps, at a level of its own. A voxel of matter's is a cube of that
+ * level of a rest space, as full as its sites awake, if it holds any,
+ * and it moves; else as full as those that stand still, and it stands
+ * still.
  */
 pub struct Field {
     view: View,
@@ -284,18 +263,20 @@ pub struct Field {
     /** The threads matter shares a step among, each behind drawing, as this one is. */
     crew: matter::Crew,
     level: u32,
-    /** Of each site woken, where it was at rest: what it is, and across which faces it holds on, to what bears. */
-    looks: FastMap<[i64; 3], (Held, Holds)>,
+    /** Matter's sites, each by where it was at rest; those awake; the bodies that sleep, by number, and how many there were. */
+    sites: FastMap<[i64; 3], Site>,
+    awake: FastSet<[i64; 3]>,
+    bodies: FastMap<u32, Body>,
+    slept: u32,
     /** The loose matter that goes with each. */
     loose: FastMap<[i64; 3], Vec<Loose>>,
-    /** What it has the world show: each site, what it holds; which site woken that is, and how turned; and of the loose matter shown, whose it is. */
-    showing: FastMap<[i64; 3], (Held, Holds)>,
-    at: FastMap<[i64; 3], ([i64; 3], M3)>,
-    leaves: FastMap<[i64; 3], ([i64; 3], [i64; 3])>,
+    /** What is drawn of matter, site by site, for the world to show; and the sites where what is awake is drawn. */
+    picture: FastMap<[i64; 3], Drawn>,
+    drawn: Vec<[i64; 3]>,
     /** Blocks of the world matter was told of. */
     asked: FastSet<[i64; 3]>,
     /** Changes not told yet; when a cut last woke anything; when anything last moved. */
-    untold: FastMap<[i64; 3], (Held, Holds)>,
+    untold: FastMap<[i64; 3], Held>,
     woke: f64,
     stirred: f64,
     /** When the world last showed it. */
@@ -321,11 +302,13 @@ impl Field {
                 })
             }),
             level: 0,
-            looks: FastMap::default(),
+            sites: FastMap::default(),
+            awake: FastSet::default(),
+            bodies: FastMap::default(),
+            slept: 0,
             loose: FastMap::default(),
-            showing: FastMap::default(),
-            at: FastMap::default(),
-            leaves: FastMap::default(),
+            picture: FastMap::default(),
+            drawn: Vec::new(),
             asked: FastSet::default(),
             untold: FastMap::default(),
             woke: 0.0,
@@ -339,30 +322,168 @@ impl Field {
         }
     }
 
+    /** The rest space of what bears at the rest site `s`: matter's, its own; the world's, of what the world bears there; none where nothing bears. */
+    fn space(&mut self, s: [i64; 3]) -> Option<u32> {
+        match self.sites.get(&s) {
+            Some(site) => Some(site.space),
+            None => self.view.bears(s).then_some(0),
+        }
+    }
+
     /**
-     * A cube as matter's voxel, of its sites woken, if it `moves`, or else
-     * of those that stand still: across which of its faces it holds on,
-     * out of it, where any of them does; and how full it is of them.
-     * None if it has no such site.
+     * Across which faces what bears at the rest site `s` holds on: to
+     * what bears next to it at rest, of its rest space. So what a cut
+     * took holds nothing, and what left the world's rest space holds on
+     * to the world no more.
      */
-    fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<Voxel> {
-        let (mut holds, mut count) = (0, 0);
-        for v in sites(c, self.level) {
-            let joined = if moves { self.looks.get(&v).map(|look| look.1) } else { self.view.asleep(v).then(|| self.view.joined(v)) };
-            if let Some(joined) = joined {
-                holds |= out(v, joined, self.level);
-                count += 1;
+    fn joined(&mut self, s: [i64; 3]) -> Holds {
+        let Some(space) = self.space(s) else { return 0 };
+        faces(s).enumerate().filter(|&(_, to)| self.space(to) == Some(space)).map(|(f, _)| 1 << f).sum()
+    }
+
+    /** Whether the rest site `s` holds what lies still, of the world's rest space: the world's, standing, or matter's asleep that may hold on to it. */
+    fn rests(&mut self, s: [i64; 3]) -> bool {
+        self.space(s) == Some(0) && !self.awake.contains(&s)
+    }
+
+    /** The voxel of matter's the rest site `s` is of, were matter's voxels cubes of `level`: of its own rest space, if it is matter's. */
+    fn voxel_of(&self, s: [i64; 3], level: u32) -> [i64; 3] {
+        cube(label(s, self.sites.get(&s).map_or(0, |site| site.space)), level)
+    }
+
+    /** Whether the voxel of matter's `c` moves. */
+    fn moving(&self, c: [i64; 3]) -> bool {
+        self.field.rest(c).is_some_and(|voxel| !voxel.still)
+    }
+
+    /**
+     * What is free with `seeds`, none of it of `but`: all each is joined
+     * to, across faces that hold, of what lies still (`rests`), where that
+     * is fewer than BUDGET sites. What is joined to more is the world's,
+     * and stands.
+     */
+    fn free(&mut self, seeds: impl IntoIterator<Item = [i64; 3]>, but: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
+        let mut free: Vec<[i64; 3]> = Vec::new();
+        let mut found: FastSet<[i64; 3]> = FastSet::default();
+        'seeds: for seed in seeds {
+            if self.view.stands.contains(&seed) || found.contains(&seed) || but.contains(&seed) || !self.rests(seed) {
+                continue;
+            }
+            let (mut part, mut seen, mut next) = (vec![seed], FastSet::from_iter([seed]), 0);
+            while let Some(&site) = part.get(next) {
+                next += 1;
+                let joined = self.joined(site);
+                for (_, to) in faces(site).enumerate().filter(|(f, _)| joined >> f & 1 == 1) {
+                    if self.view.stands.contains(&to) || part.len() >= BUDGET {
+                        self.view.stands.extend(part);
+                        continue 'seeds;
+                    }
+                    if !but.contains(&to) && !self.awake.contains(&to) && seen.insert(to) {
+                        part.push(to);
+                    }
+                }
+            }
+            found.extend(&part);
+            free.extend(part);
+        }
+        free
+    }
+
+    /**
+     * What a cut of `cut` loosens, to wake: what lies still within WIDE
+     * of it, of the world's rest space; what is free without that; and
+     * matter that sleeps and shows there. So what hangs on little by a
+     * cut wakes, held by that little, and matter asks whether it bears
+     * it; and what the cut takes of matter that sleeps wakes to be cut.
+     */
+    fn loosened(&mut self, cut: &FastSet<[i64; 3]>) -> Vec<[i64; 3]> {
+        let about: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| around(s, WIDE)).collect();
+        let near: FastSet<[i64; 3]> = about.iter().copied().filter(|&s| self.rests(s)).collect();
+        let sleeps: Vec<[i64; 3]> =
+            about.iter().filter_map(|s| self.picture.get(s)).filter(|drawn| drawn.leaf.is_none()).map(|drawn| drawn.of).collect();
+        let seeds: Vec<[i64; 3]> = near.iter().chain(cut).flat_map(|&s| faces(s)).collect();
+        let free = self.free(seeds, &near);
+        near.into_iter().chain(free).chain(sleeps).collect()
+    }
+
+    /**
+     * The loose matter that goes with the sites to wake (`cell`, each
+     * with its place in their list): the world's, joined to them across
+     * faces, edges or corners, each with its site (`goes_with`).
+     */
+    fn loose_with(&mut self, cell: &FastMap<[i64; 3], u32>) -> FastMap<[i64; 3], u32> {
+        let mut loose = FastMap::default();
+        let mut seen: FastSet<[i64; 3]> = cell.keys().copied().collect();
+        let mut queue: VecDeque<[i64; 3]> = cell.keys().copied().collect();
+        // What each site near is, to wake or of the world, as it is asked again and again.
+        let mut near: FastMap<[i64; 3], Near> = cell.iter().map(|(&s, &c)| (s, Near::Wakes(c))).collect();
+        let view = &mut self.view;
+        let mut is = |site: [i64; 3]| *near.entry(site).or_insert_with(|| Near::Is(view.kind(site)));
+        while let Some(site) = queue.pop_front() {
+            for next in around(site, 1) {
+                if seen.insert(next)
+                    && is(next) == Near::Is(Kind::Loose)
+                    && let Some(c) = goes_with(next, &mut is, REACH)
+                {
+                    loose.insert(next, c);
+                    queue.push_back(next);
+                }
             }
         }
-        let fill = f64::from(count) / f64::from(1u32 << (3 * self.level));
-        (count > 0).then_some(Voxel { still: !moves, holds, fill })
+        loose
+    }
+
+    /**
+     * A cube as matter's voxel, of its sites awake, if it `moves`, or else
+     * of the world's that stand still: across which of its faces it holds
+     * on, out of it, where any of them does; how full it is of them; and
+     * how it lies, as they do (`lies`). None if it has no such site.
+     */
+    fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<Voxel> {
+        let level = self.level;
+        let (least, space) = unlabel(c.map(|v| v << level));
+        let mut its = Vec::new();
+        for s in sites(cube(least, level), level) {
+            let is = if moves { self.awake.contains(&s) && self.sites[&s].space == space } else { self.view.bears(s) };
+            if is {
+                its.push(s);
+            }
+        }
+        let holds = its.iter().fold(0, |holds, &s| holds | out(s, self.joined(s), level));
+        let fill = its.len() as f64 / f64::from(1u32 << (3 * level));
+        let lies = if moves { self.lies(&its, middle(least, level)) } else { None };
+        (!its.is_empty()).then_some(Voxel { still: !moves, holds, fill, lies })
+    }
+
+    /**
+     * How `sites` of matter's lie, carried as one about `at`, where that
+     * is at rest: as each has it lie, on average; turned as the first;
+     * broken if most are. None if none of them has moved.
+     */
+    fn lies(&self, sites: &[[i64; 3]], at: V3) -> Option<Lies> {
+        let lain = |s: &[i64; 3]| {
+            let rest = middle(*s, 0);
+            let lies = self.sites[s].lies.unwrap_or(Lies { x: rest, f: ID, turn: NONE, broken: false });
+            carried(&lies, [at[0] - rest[0], at[1] - rest[1], at[2] - rest[2]])
+        };
+        if sites.iter().all(|s| self.sites[s].lies.is_none()) {
+            return None;
+        }
+        let each: Vec<Lies> = sites.iter().map(lain).collect();
+        let mean = |of: &dyn Fn(&Lies) -> f64| each.iter().map(of).sum::<f64>() / each.len() as f64;
+        Some(Lies {
+            x: std::array::from_fn(|a| mean(&|lies| lies.x[a])),
+            f: std::array::from_fn(|r| std::array::from_fn(|k| mean(&|lies| lies.f[r][k]))),
+            turn: each[0].turn,
+            broken: 2 * each.iter().filter(|lies| lies.broken).count() >= each.len(),
+        })
     }
 
     /** Matter is told of those of `cubes` that hold what stands still, and none of what moves. */
     fn stand(&mut self, cubes: impl IntoIterator<Item = [i64; 3]>) {
         let mut told = Vec::new();
         for c in cubes {
-            if !self.field.rest(c).is_some_and(|v| !v.still)
+            if !self.moving(c)
                 && let Some(voxel) = self.voxel(c, false)
             {
                 told.push((c, voxel));
@@ -377,7 +498,8 @@ impl Field {
      * Matter is told of the world near what it steps, as far as a step
      * may bring matter to meet it: block by block, each once, the cubes
      * with a face they hold on across to nothing. What of it is free
-     * wakes (`wake`), to be moved by what meets it; the rest stands.
+     * wakes (`wake`), to be moved by what meets it, and matter that
+     * sleeps and shows there; the rest stands.
      */
     fn near(&mut self) {
         let mut blocks: FastSet<[i64; 3]> = FastSet::default();
@@ -386,153 +508,217 @@ impl Field {
             let within = (lo[0]..=hi[0]).flat_map(|x| (lo[1]..=hi[1]).flat_map(move |y| (lo[2]..=hi[2]).map(move |z| [x, y, z])));
             blocks.extend(within.filter(|b| !self.asked.contains(b)));
         }
-        let mut bare = Vec::new();
+        let level = self.level;
+        let (mut bare, mut sleeps) = (Vec::new(), Vec::new());
         for b in blocks {
             self.asked.insert(b);
             for c in sites(b, BLOCK) {
                 if self.voxel(c, false).is_some_and(|voxel| voxel.holds != HOLDS_ALL) {
                     bare.push(c);
                 }
+                let drawn = sites(c, level).filter_map(|s| self.picture.get(&s)).filter(|drawn| drawn.leaf.is_none());
+                sleeps.extend(drawn.map(|drawn| drawn.of));
             }
         }
-        let free = self.view.free(bare.iter().flat_map(|&c| sites(c, self.level)));
-        self.wake(free);
+        let mut wakes = self.free(bare.iter().flat_map(|&c| sites(c, level)), &FastSet::default());
+        wakes.extend(sleeps);
+        self.wake(wakes);
         self.stand(bare);
     }
 
     /**
-     * Wakes `region`, as `View` found it to wake: each site
-     * with what it is and the loose matter that goes with it; of matter's,
-     * each cube that holds any of them a voxel. A motion begins at the
-     * finest level that has what it first wakes in SITES cubes, and
-     * keeps to it. What in a cube is joined to what wakes is woken with
-     * it; what else it holds stands where it is, and matter knows nothing
-     * of it; and where a cube has moved, nothing more wakes.
+     * With what is to wake (`region`, all of it `seen`), what wakes with
+     * it: of matter that sleeps, all of its body, a body no more; matter
+     * that sleeps, where what wakes holds on to it; and, `in_cubes`, what
+     * stands in a site's cube of matter's, where the site holds on to it,
+     * if the cube does not move yet.
      */
-    fn wake(&mut self, mut region: Vec<[i64; 3]>) {
-        if self.woken == 0 && !region.is_empty() {
-            let cubes = |level: u32| region.iter().map(|&s| cube(s, level)).collect::<FastSet<_>>().len();
+    fn with(&mut self, region: &mut Vec<[i64; 3]>, seen: &mut FastSet<[i64; 3]>, in_cubes: bool) {
+        let mut next = 0;
+        while let Some(&s) = region.get(next) {
+            next += 1;
+            let mut more: Vec<[i64; 3]> = Vec::new();
+            if let Some(id) = self.sites.get(&s).map(|site| site.body)
+                && let Some(body) = self.bodies.remove(&id)
+            {
+                // What showed it, and its loose matter, shows what is awake, but where another's shows since.
+                let its =
+                    |at: &[i64; 3]| self.picture.get(at).and_then(|drawn| self.sites.get(&drawn.of)).is_some_and(|site| site.body == id);
+                let drawn: Vec<[i64; 3]> = body.drawn.into_iter().filter(its).collect();
+                self.drawn.extend(drawn);
+                more = body.sites;
+            }
+            let joined = self.joined(s);
+            for (_, to) in faces(s).enumerate().filter(|(f, _)| joined >> f & 1 == 1) {
+                let wakes = match self.sites.contains_key(&to) {
+                    true => !self.awake.contains(&to),
+                    false => in_cubes && cube(to, self.level) == cube(s, self.level) && !self.moving(cube(to, self.level)),
+                };
+                if wakes {
+                    more.push(to);
+                }
+            }
+            region.extend(more.into_iter().filter(|&to| seen.insert(to)));
+        }
+    }
+
+    /**
+     * Wakes `region`: sites of the world that stand, each from now on
+     * matter's, with what it is and the loose matter that goes with it;
+     * and matter that sleeps, lying as it was left. Of matter's, each
+     * cube that holds any of them a voxel. A motion begins at the finest
+     * level that has what it first wakes in SITES cubes, and keeps to it.
+     * What in a cube is joined to what wakes is woken with it; what else
+     * of the world it holds stands where it is, and matter knows nothing
+     * of it; and where a cube has moved, nothing more of the world wakes.
+     */
+    fn wake(&mut self, region: Vec<[i64; 3]>) {
+        let mut seen: FastSet<[i64; 3]> = FastSet::default();
+        let mut region: Vec<[i64; 3]> = region.into_iter().filter(|&s| !self.awake.contains(&s) && seen.insert(s)).collect();
+        // Bodies whole first, for the level to be chosen by all that wakes; then, at that level, what shares their cubes.
+        self.with(&mut region, &mut seen, false);
+        if self.awake.is_empty() && !region.is_empty() {
+            let cubes = |level: u32| region.iter().map(|&s| self.voxel_of(s, level)).collect::<FastSet<_>>().len();
             self.level = (0..).find(|&level| cubes(level) <= SITES).expect("a level");
             self.field = matter::Field::new(UNIT_SIZE * f64::from(1u32 << self.level), &[MATTER]);
             self.field.crew = self.crew.clone();
             self.asked.clear();
         }
         let level = self.level;
-        region.retain(|&s| !self.field.rest(cube(s, level)).is_some_and(|v| !v.still));
+        region.retain(|&s| self.sites.contains_key(&s) || !self.moving(cube(s, level)));
+        self.with(&mut region, &mut seen, true);
         if region.is_empty() {
             return;
         }
-        // What in its cubes is joined to it, with it.
-        let mut next = 0;
-        while let Some(&s) = region.get(next) {
-            next += 1;
-            let joined = self.view.joined(s);
-            for (f, to) in faces(s).enumerate() {
-                if joined >> f & 1 == 1 && cube(to, level) == cube(s, level) && self.view.asleep(to) {
-                    self.view.awake.insert(to);
-                    region.push(to);
-                }
-            }
+        // Of the world's that wake, each with what it is: they are matter's then, and the world shows them as it did.
+        let fresh: Vec<[i64; 3]> = region.iter().copied().filter(|s| !self.sites.contains_key(s)).collect();
+        for &s in &fresh {
+            let held = self.view.held(s);
+            self.sites.insert(s, Site { held, body: 0, space: 0, lies: None });
+            self.view.rest.insert(s, Held::default());
+            self.draw(s, Drawn { held, of: s, leaf: None });
         }
-        let cubes: FastSet<[i64; 3]> = region.iter().map(|&s| cube(s, level)).collect();
-        let index: FastMap<[i64; 3], u32> = region.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
-        for &s in &region {
-            let (held, holds) = (self.view.held(s), self.view.holds(s));
-            self.looks.insert(s, (held, self.view.joined(s)));
-            self.showing.insert(s, (held, holds));
-            self.at.insert(s, (s, ID));
-        }
-        // What stands about them, for them to rest on; then they, to move.
-        let by: FastSet<[i64; 3]> = cubes.iter().flat_map(|&c| around(c, 1)).filter(|c| !cubes.contains(c)).collect();
+        self.awake.extend(&region);
+        // What stands about those of the world's rest space, for them to hold on to and rest on; then they, to move.
+        let voxels: FastSet<[i64; 3]> = region.iter().map(|&s| self.voxel_of(s, level)).collect();
+        let worlds: FastSet<[i64; 3]> = region.iter().filter(|s| self.sites[*s].space == 0).map(|&s| cube(s, level)).collect();
+        let by: FastSet<[i64; 3]> = worlds.iter().flat_map(|&c| around(c, 1)).filter(|c| !voxels.contains(c)).collect();
         self.stand(by);
-        let told: Vec<([i64; 3], Voxel)> = cubes.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
+        let told: Vec<([i64; 3], Voxel)> = voxels.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
         self.field.tell(0, &told);
-        for (site, c) in self.view.loose_with(&index) {
-            let (owner, held, holds) = (region[c as usize], self.view.held(site), self.view.holds(site));
-            let way = [site[0] - owner[0], site[1] - owner[1], site[2] - owner[2]];
-            self.loose.entry(owner).or_default().push((way, held, holds));
-            self.leaves.insert(site, (owner, way));
-            self.showing.insert(site, (held, holds));
-            self.view.carried.insert(site);
+        let index: FastMap<[i64; 3], u32> = fresh.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
+        for (site, c) in self.loose_with(&index) {
+            let (of, held) = (fresh[c as usize], self.view.held(site));
+            let way = [site[0] - of[0], site[1] - of[1], site[2] - of[2]];
+            self.loose.entry(of).or_default().push((way, held));
+            self.view.rest.insert(site, Held::default());
+            self.draw(site, Drawn { held, of, leaf: Some(way) });
         }
         self.woken += region.len();
         (self.woke, self.stirred) = (self.field.time, self.field.time);
     }
 
-    /**
-     * Whether the sites woken `a` and `b`, a site apart at most, or `b`
-     * one that stands still, hold on to each other at rest: across faces
-     * that hold, from one to the next between them. A face between two
-     * of matter's voxels holds while matter has them whole: there it may break.
-     */
-    fn joined(&self, a: [i64; 3], b: [i64; 3]) -> bool {
-        let within = |v: [i64; 3]| (0..3).all(|k| (a[k].min(b[k])..=a[k].max(b[k])).contains(&v[k]));
-        if (0..3).any(|k| (a[k] - b[k]).abs() > 1) {
-            return false;
+    /** Has the world show at `site` what is there now: matter's, where any shows; else its own, at rest. */
+    fn shows(&mut self, site: [i64; 3]) {
+        let held = match self.picture.get(&site) {
+            Some(drawn) => drawn.held,
+            None => self.view.held(site),
+        };
+        if self.view.shown(site) != held {
+            self.view.shows.insert(site, held);
+            self.untold.insert(site, held);
         }
-        let (mut reached, mut next) = (vec![a], 0);
-        while let Some(&v) = reached.get(next).filter(|_| !reached.contains(&b)) {
-            next += 1;
-            let Some(&(_, holds)) = self.looks.get(&v) else { continue };
-            let c = cube(v, self.level);
-            for (f, to) in faces(v).enumerate() {
-                let whole = cube(to, self.level) == c || self.field.rest(c).is_some_and(|voxel| voxel.holds >> f & 1 == 1);
-                if holds >> f & 1 == 1 && whole && within(to) && !reached.contains(&to) {
-                    reached.push(to);
-                }
-            }
+    }
+
+    /** Draws `drawn` at `site`, of what is awake, where the world does not stand and nothing of matter's is drawn yet. Whether it does. */
+    fn draw(&mut self, site: [i64; 3], drawn: Drawn) -> bool {
+        let free = !self.view.bears(site) && !self.picture.contains_key(&site);
+        if free {
+            self.picture.insert(site, drawn);
+            self.drawn.push(site);
         }
-        reached.contains(&b)
+        free
     }
 
     /**
-     * Has the world show what matter has, where it is: each site the site
-     * woken that matter says is at its middle, holding on to what the next
-     * shows, or to what stands still there, where the two hold on to each
-     * other at rest, or are one; the loose matter with each, where
-     * nothing that bears is. What it showed and shows no more is emptied,
-     * if it is still what it put.
+     * Has the world show what is awake, where it is: each site the site
+     * of matter's that matter says is at its middle, then the loose
+     * matter that goes with each, as it is turned (`draw`). What it
+     * showed and shows no more is the world's as it is at rest.
      */
     fn show(&mut self) {
-        let mut at: FastMap<[i64; 3], ([i64; 3], M3)> = FastMap::default();
-        for (site, came, turn) in self.field.shown(1 << self.level, |voxel| self.looks.contains_key(&voxel)) {
-            let voxel = came.map(|x| x.floor() as i64);
-            if !self.view.asleep(site) {
-                at.insert(site, (voxel, turn));
+        let mut changed = std::mem::take(&mut self.drawn);
+        for s in &changed {
+            self.picture.remove(s);
+        }
+        let awake = |v: [i64; 3]| {
+            let (s, space) = unlabel(v);
+            self.awake.contains(&s) && self.sites[&s].space == space
+        };
+        let mut leaves = Vec::new();
+        for (site, came, turn) in self.field.shown(1 << self.level, awake) {
+            let of = unlabel(came).0;
+            if self.draw(site, Drawn { held: self.sites[&of].held, of, leaf: None }) {
+                let loose = self.loose.get(&of).into_iter().flatten();
+                leaves.extend(loose.map(|&(way, held)| (plus(site, turned(&turn, way)), Drawn { held, of, leaf: Some(way) })));
             }
         }
-        let mut picture: FastMap<[i64; 3], (Held, Holds)> = FastMap::default();
-        for (&site, &(voxel, _)) in &at {
-            let mut holds = 0;
-            for (f, next) in faces(site).enumerate() {
-                let other = at.get(&next).map(|&(other, _)| other).or_else(|| self.view.asleep(next).then_some(next));
-                holds |= Holds::from(other.is_some_and(|other| self.joined(voxel, other))) << f;
-            }
-            picture.insert(site, (self.looks[&voxel].0, holds));
+        for (site, drawn) in leaves {
+            self.draw(site, drawn);
         }
-        let mut leaves = FastMap::default();
-        for (&site, &(voxel, turn)) in &at {
-            for &(way, held, holds) in self.loose.get(&voxel).into_iter().flatten() {
-                let to = plus(site, turned(&turn, way));
-                let bears = picture.get(&to).is_some_and(|(held, _)| kind(held) == Kind::Bearing);
-                if !bears && !leaves.contains_key(&to) && !self.view.asleep(to) {
-                    picture.insert(to, (held, holds));
-                    leaves.insert(to, (voxel, way));
-                }
-            }
+        changed.extend(&self.drawn);
+        for s in changed {
+            self.shows(s);
         }
-        let mut changes: FastMap<[i64; 3], (Held, Holds)> = FastMap::default();
-        for (&s, &(held, _)) in &self.showing {
-            if !picture.contains_key(&s) && self.view.held(s) == held {
-                changes.insert(s, (Held::default(), 0));
-            }
+    }
+
+    /**
+     * All of it sleeps, as it lies and as the world shows it: each site
+     * of matter's keeps how it lies, carried with its voxel, and each
+     * piece of matter's is a body, each broken voxel one alone. A body
+     * that holds on to the world's that stands is of the world's rest
+     * space still; one that does not is of a rest space of its own. The
+     * field is kept no longer.
+     */
+    fn sleep(&mut self) {
+        let level = self.level;
+        let mut of: FastMap<[i64; 3], Vec<[i64; 3]>> = FastMap::default();
+        for &s in &self.awake {
+            of.entry(self.voxel_of(s, level)).or_default().push(s);
         }
-        changes.extend(picture.iter().filter(|(s, now)| self.showing.get(*s) != Some(*now)).map(|(&s, &now)| (s, now)));
-        self.view.awake = at.keys().copied().collect();
-        self.view.carried = leaves.keys().copied().collect();
-        self.view.change(changes.iter().map(|(&s, &now)| (s, now)));
-        self.untold.extend(changes);
-        (self.showing, self.at, self.leaves) = (picture, at, leaves);
+        // By piece, and of what is broken by voxel, in the order of their numbers.
+        let mut bodies: BTreeMap<(u32, usize), Vec<[i64; 3]>> = BTreeMap::new();
+        for (i, piece) in self.field.pieces().into_iter().enumerate() {
+            let c = self.field.points[i].voxel;
+            let (Some(sites), Some(lies)) = (of.remove(&c), self.field.rest(c).and_then(|voxel| voxel.lies)) else { continue };
+            let at = middle(unlabel(c.map(|v| v << level)).0, level);
+            for s in &sites {
+                let rest = middle(*s, 0);
+                self.sites.get_mut(s).expect("a site awake").lies =
+                    Some(carried(&lies, [rest[0] - at[0], rest[1] - at[1], rest[2] - at[2]]));
+            }
+            bodies.entry((piece, if piece == 0 { i } else { 0 })).or_default().extend(sites);
+        }
+        debug_assert!(of.is_empty(), "sites awake of no voxel of matter's");
+        for ((piece, _), sites) in bodies {
+            let holds_on = piece != 0 && sites.iter().any(|&s| self.sites[&s].space == 0 && faces(s).any(|to| self.view.bears(to)));
+            self.slept += 1;
+            for s in &sites {
+                let site = self.sites.get_mut(s).expect("a site awake");
+                (site.body, site.space) = (self.slept, if holds_on { 0 } else { self.slept });
+            }
+            self.bodies.insert(self.slept, Body { sites, drawn: Vec::new() });
+        }
+        // What shows each body is its to show till it wakes.
+        for at in std::mem::take(&mut self.drawn) {
+            let body = self.sites[&self.picture[&at].of].body;
+            self.bodies.get_mut(&body).expect("the body of a site that slept").drawn.push(at);
+        }
+        self.awake.clear();
+        self.field = matter::Field::new(UNIT_SIZE, &[MATTER]);
+        self.view.stands.clear();
+        self.asked.clear();
+        (self.woken, self.changed, self.woke, self.stirred, self.shown, self.level) = (0, 0, 0.0, 0.0, 0.0, 0);
     }
 
     /** What changed and is not told yet, told. */
@@ -543,7 +729,13 @@ impl Field {
         }
     }
 
-    /** Takes `cut`'s sites out of the world, and wakes what that sets moving; the world is told at once. */
+    /**
+     * Takes `cut`'s sites out of the world, as it shows: of the world's
+     * own, what is there; of matter's, the site that shows there, and the
+     * loose matter that goes with it; or loose matter alone. What that
+     * loosens wakes, and what it takes of matter is taken awake. The
+     * world is told at once.
+     */
     pub fn cut(&mut self, cut: Vec<[i64; 3]>, tell: &mut dyn FnMut(Told)) {
         let cut: FastSet<[i64; 3]> = cut.into_iter().collect();
         if self.cuts == 0 {
@@ -551,58 +743,39 @@ impl Field {
             tell(Told::Start);
         }
         (self.cuts, self.taken) = (self.cuts + 1, self.taken + 1);
-        // What moves is shown where it is: the cut is taken from it there.
-        if !self.field.points.is_empty() {
-            self.show();
+        let mut taken: FastSet<[i64; 3]> = FastSet::default();
+        for &s in &cut {
+            match self.picture.get(&s) {
+                Some(&Drawn { of, leaf: Some(way), .. }) => self.loose.entry(of).or_default().retain(|(other, _)| *other != way),
+                Some(&Drawn { of, .. }) => _ = taken.insert(of),
+                None => {}
+            }
+            self.view.rest.insert(s, Held::default());
         }
-        let stood: Vec<[i64; 3]> = cut.iter().copied().filter(|&s| self.view.asleep(s)).collect();
-        self.view.change(cut.iter().map(|&s| (s, (Held::default(), 0))));
-        self.untold.extend(cut.iter().map(|&s| (s, (Held::default(), 0))));
-        // The cubes of matter's the cut takes of: where what it shows there was at rest, and where what stands is.
-        let mut cubes: FastSet<[i64; 3]> = stood.iter().map(|&s| cube(s, self.level)).collect();
-        for s in &cut {
-            self.showing.remove(s);
-            self.view.awake.remove(s);
-            self.view.carried.remove(s);
-            if let Some((voxel, way)) = self.leaves.remove(s) {
-                self.loose.entry(voxel).or_default().retain(|(other, ..)| *other != way);
-            }
-            // What the cut takes holds on to nothing: of what moves, at rest; of what stands, where it is.
-            let taken = self.at.remove(s);
-            if taken.is_some() || stood.contains(s) {
-                for (f, next) in faces(taken.map_or(*s, |(voxel, _)| voxel)).enumerate() {
-                    if let Some(other) = self.looks.get_mut(&next) {
-                        other.1 &= !(1 << opposite(f));
-                    }
-                }
-            }
-            let Some((voxel, turn)) = taken else { continue };
-            self.looks.remove(&voxel);
-            cubes.insert(cube(voxel, self.level));
-            // The loose matter that went with it stays where it is, the world's.
-            for (way, ..) in self.loose.remove(&voxel).unwrap_or_default() {
-                let to = plus(*s, turned(&turn, way));
-                if self.leaves.get(&to) == Some(&(voxel, way)) {
-                    self.showing.remove(&to);
-                    self.leaves.remove(&to);
-                    self.view.carried.remove(&to);
-                }
-            }
+        // What the cut loosens wakes, and with it what it takes of matter that sleeps: what was found the world's may be so no more.
+        self.view.stands.clear();
+        let loosened = self.loosened(&cut);
+        self.wake(loosened);
+        // Of each voxel of matter's it takes of, what is left: none of it, and the voxel is gone; or some, less full, holding on across fewer faces.
+        let mut voxels: FastSet<[i64; 3]> = cut.iter().map(|&s| cube(s, self.level)).collect();
+        for s in taken {
+            voxels.insert(self.voxel_of(s, self.level));
+            self.sites.remove(&s);
+            self.awake.remove(&s);
+            self.loose.remove(&s);
         }
-        // Of each, what is left: none of it, and matter's voxel is gone; or some, less full, holding on across fewer faces.
         let mut left = Vec::new();
-        for c in cubes {
+        for c in voxels {
             let Some(voxel) = self.field.rest(c) else { continue };
             left.push((c, self.voxel(c, !voxel.still)));
         }
         self.field.cut(&left);
-        // What the cut loosens wakes: what was found the world's may be so no more.
-        self.view.stands.clear();
-        let loosened = self.view.loosened(&cut);
-        self.wake(loosened);
         // What the cut bared of the world that stands.
         let bared: FastSet<[i64; 3]> = cut.iter().flat_map(|&s| faces(s)).map(|s| cube(s, self.level)).collect();
         self.stand(bared);
+        // What it took shows no more, there or where else it showed.
+        self.drawn.extend(&cut);
+        self.show();
         self.tell(tell);
     }
 
@@ -632,14 +805,8 @@ impl Field {
                 self.field.time,
                 self.started.elapsed().as_secs_f64(),
             );
+            self.sleep();
             tell(Told::Done(std::mem::take(&mut self.cuts), found));
-            // All of it is the world's again, as it lies.
-            self.field = matter::Field::new(UNIT_SIZE, &[MATTER]);
-            for sites in [&mut self.view.awake, &mut self.view.carried, &mut self.view.stands, &mut self.asked] {
-                sites.clear();
-            }
-            (self.looks, self.loose, self.showing, self.at, self.leaves) = Default::default();
-            (self.woken, self.changed, self.woke, self.stirred, self.shown, self.level) = (0, 0, 0.0, 0.0, 0.0, 0);
         }
         awake
     }

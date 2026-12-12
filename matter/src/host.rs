@@ -1,19 +1,45 @@
 //! What a host tells matter of the world, and is told back to show:
 //! voxels of the world at rest, still or to move, as full as they are and
-//! holding on across which faces; cut; and where what they were is now.
+//! holding on across which faces, lying as they were left; cut; and where
+//! what they were is now.
 
 use super::*;
 
 /**
+ * Across which of its faces a voxel's matter holds on, a bit per kind of
+ * `VOXEL_FACES`: two voxels are joined across a face where both hold on
+ * across it, so what only touches is not.
+ */
+pub type Holds = u8;
+
+/** Holding on across every face. */
+pub const HOLDS_ALL: Holds = (1 << lattice::FACE_KINDS) - 1;
+
+/**
  * A voxel of the world at rest that holds matter, as a host tells of it:
  * whether it stands still; across which faces (of `VOXEL_FACES`) it
- * holds on; and how full it is, of 1, not where in it.
+ * holds on; how full it is, of 1, not where in it; and how it lies, if
+ * not at rest where it is.
  */
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Voxel {
     pub still: bool,
-    pub holds: lattice::Holds,
+    pub holds: Holds,
     pub fill: f64,
+    pub lies: Option<Lies>,
+}
+
+/**
+ * How a voxel that moved lies: where its middle is, m; how it is strained
+ * and turned (`f`), and turned alone; whether it is broken. All of it a
+ * host keeps for matter that lies still, to tell of it again as it was.
+ */
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lies {
+    pub x: V3,
+    pub f: M3,
+    pub turn: Q,
+    pub broken: bool,
 }
 
 /** How far out of a voxel, of its size, a site it nearly reaches is shown as its: what two turned a little differently leave between them. */
@@ -26,15 +52,16 @@ impl Field {
     }
 
     /** Whether a point of `voxel`, holding on across `holds`, holds on to something that stands still. */
-    fn anchors(&self, voxel: [i64; 3], holds: lattice::Holds) -> bool {
+    fn anchors(&self, voxel: [i64; 3], holds: Holds) -> bool {
         (0..6).any(|f| holds >> f & 1 == 1 && self.still.contains_key(&next(voxel, f)))
     }
 
     /**
      * Voxels of the world, of `material`, as a host tells of them: each
-     * standing still, or to move, at rest where it is, holding on to what
-     * stands still across the faces it holds on across. What was told to
-     * move before is as it is: it is where it was no longer.
+     * standing still, or to move, at rest where it is or lying as it was
+     * left (`Lies`), holding on to what stands still across the faces it
+     * holds on across. What was told to move before is as it is: it is
+     * where it was no longer.
      */
     pub fn tell(&mut self, material: u8, voxels: &[([i64; 3], Voxel)]) {
         for &(v, told) in voxels {
@@ -47,6 +74,11 @@ impl Field {
                 self.still.remove(&v);
                 let anchored = self.anchors(v, told.holds);
                 self.add(v, material, told.fill, told.holds, anchored);
+                if let Some(lies) = told.lies {
+                    let p = self.points.last_mut().expect("the point added");
+                    (p.x, p.f, p.turn, p.broken) = (lies.x, lies.f, lies.turn, lies.broken);
+                    p.yields(&self.materials[material as usize]);
+                }
             }
         }
     }
@@ -80,16 +112,22 @@ impl Field {
     /**
      * The voxel at rest `v`, as matter has it now: standing still; or
      * moving, holding on across the faces it holds on across while it is
-     * whole, as full as it was told; or none.
+     * whole, as full as it was told, lying as it does; or none.
      */
     pub fn rest(&self, v: [i64; 3]) -> Option<Voxel> {
         match self.moving(v) {
             Some(i) => {
                 let p = &self.points[i];
-                Some(Voxel { still: false, holds: if p.broken { 0 } else { p.holds }, fill: p.volume / self.size.powi(3) })
+                let lies = Some(Lies { x: p.x, f: p.f, turn: p.turn, broken: p.broken });
+                Some(Voxel { still: false, holds: if p.broken { 0 } else { p.holds }, fill: p.volume / self.size.powi(3), lies })
             }
-            None => self.still.contains_key(&v).then_some(Voxel { still: true, holds: lattice::HOLDS_ALL, fill: 1.0 }),
+            None => self.still.contains_key(&v).then_some(Voxel { still: true, holds: HOLDS_ALL, fill: 1.0, lies: None }),
         }
+    }
+
+    /** Each point's piece of matter, by number: 0 what is broken, a heap; else matter whole that holds on to itself (`pieces`). */
+    pub fn pieces(&self) -> Vec<u32> {
+        pieces(&self.points, &self.index)
     }
 
     /** The voxels matter that moves is in now. */
@@ -107,9 +145,9 @@ impl Field {
      * the nearer's middle has a site. What is one piece turns as one, and
      * its voxels leave no room between them but SEAM.
      */
-    pub fn shown(&self, parts: i64, holds: impl Fn([i64; 3]) -> bool) -> Vec<([i64; 3], V3, M3)> {
+    pub fn shown(&self, parts: i64, holds: impl Fn([i64; 3]) -> bool) -> Vec<([i64; 3], [i64; 3], M3)> {
         let fine = self.size / parts as f64;
-        let mut best: FastMap<[i64; 3], (f64, V3, M3)> = FastMap::default();
+        let mut best: FastMap<[i64; 3], (f64, [i64; 3], M3)> = FastMap::default();
         let reach = (0.87 * parts as f64).ceil() as i64 + 1;
         for p in &self.points {
             let turn = matrix(p.turn);
@@ -125,8 +163,10 @@ impl Field {
                 if out > SEAM {
                     continue;
                 }
-                let came: V3 = std::array::from_fn(|a| (p.voxel[a] as f64 + 0.5 + back[a].clamp(-0.499, 0.499)) * parts as f64);
-                if !holds(came.map(|v| v.floor() as i64)) {
+                // In whole sites of the voxel: a voxel's number may be too large to add a part of one to.
+                let came: [i64; 3] =
+                    std::array::from_fn(|a| p.voxel[a] * parts + ((0.5 + back[a].clamp(-0.499, 0.499)) * parts as f64).floor() as i64);
+                if !holds(came) {
                     continue;
                 }
                 let score = out * 1e6 + dot(off, off);

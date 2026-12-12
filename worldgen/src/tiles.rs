@@ -246,7 +246,7 @@ mod tests {
         assert_eq!(generated.0.0, ALPHA, "whole as generated");
         let layer = (0..64).map(|k| [k % 8, -1, k / 8]);
         let pit = (0..64).map(|k| [k % 4, -1 - k / 16, k / 4 % 4]);
-        world.edits.change(layer.chain(pit).map(|s| (s, (Held::default(), 0))));
+        world.edits.change(layer.chain(pit).map(|s| (s, Held::default())));
         let half = site(1, [3, -1, 3]);
         let views = half.4.expect("unlike through its faces");
         assert_eq!(views.get(3).0, ALPHA, "whole from above");

@@ -498,7 +498,7 @@ fn off(a: &relax::Settling, b: &relax::Settling, grounds: &[(u32, [i64; 3])]) ->
  * follow, `grounds` asked for again, as a host asks for what shows anew:
  * settled again, how many times a site's light was found.
  */
-fn edit(world: &World, settling: &mut relax::Settling, changes: impl IntoIterator<Item = ([i64; 3], (Held, lattice::Holds))>) -> usize {
+fn edit(world: &World, settling: &mut relax::Settling, changes: impl IntoIterator<Item = ([i64; 3], Held)>) -> usize {
     let (_, b) = world.edits.change(changes).expect("an edit");
     settling.edited(b);
     ask(settling, &grounds());
@@ -518,15 +518,15 @@ fn wall() -> Arc<World> {
 }
 
 /** A door cut through `wall`'s middle, as worldgen's Edits take it. */
-fn door() -> Vec<([i64; 3], (Held, lattice::Holds))> {
+fn door() -> Vec<([i64; 3], Held)> {
     let door = (0..2).flat_map(|x| (0..16).flat_map(move |y| (-8..8).map(move |z| [x, y, z])));
-    door.map(|p| (p, (Held::default(), 0))).collect()
+    door.map(|p| (p, Held::default())).collect()
 }
 
 /** The door closed again, as `world` was generated. */
-fn closed(world: &World) -> Vec<([i64; 3], (Held, lattice::Holds))> {
+fn closed(world: &World) -> Vec<([i64; 3], Held)> {
     let grid = worldgen::generator::generate(&world.generator, &Box3 { min: [0, 0, -8], max: [2, 16, 8] }, 0);
-    door().into_iter().map(|([x, y, z], _)| ([x, y, z], (grid.held(x, y, z), lattice::HOLDS_ALL))).collect()
+    door().into_iter().map(|([x, y, z], _)| ([x, y, z], grid.held(x, y, z))).collect()
 }
 
 /**
