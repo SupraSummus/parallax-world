@@ -133,7 +133,7 @@ fn main() {
         let next = lattice::VOXEL_FACES
             .iter()
             .any(|f| standing.contains(&[s[0] + i64::from(f[0]), s[1] + i64::from(f[1]), s[2] + i64::from(f[2])]));
-        field.add(s, m, 1.0, lattice::HOLDS_ALL, m != 2 && next);
+        field.add(s, m, 1.0, matter::HOLDS_ALL, m != 2 && next);
     }
 
     // The blast: energy let go at the ground in the middle, the matter within CHARGE of it thrown out.

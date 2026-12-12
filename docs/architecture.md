@@ -72,9 +72,9 @@ whichever way it looks (`Wants`), and dropped farther:
 `voxels::most`, as far as its rays read;
 `Lod::grid_reach`, as far as each grid's chunks read.
 A tile never changes once made; it may be replaced.
-A world's edits (`worldgen/src/edits.rs`) are what its level-0 sites hold
-since it was generated: nothing where something was cut, matter where it fell,
-and across which faces that holds on ([mechanics.md](mechanics.md)).
+A world's edits (`worldgen/src/edits.rs`) are what its level-0 sites show
+since it was generated: nothing where something was cut,
+matter where mechanics has it lie ([mechanics.md](mechanics.md)).
 A coarser level is what the finer one shows of it wherever the finer is known,
 as rays see a cube's eight (`worldgen/src/coarser.rs`),
 and generated only where it is not (`sites_from` in `tiles.rs`).

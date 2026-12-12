@@ -32,14 +32,20 @@ pub fn grove() -> worldgen::World {
     worldgen::World { generator, spawn: [0; 3], heights: Some((-64, 128)), points: Vec::new(), edits: Default::default() }
 }
 
+/** The grove, and mechanics in it. */
+fn grove_field() -> Field {
+    Field::new(Arc::new(grove()))
+}
+
 /**
- * Cuts `sites` of `world`, as a stroke does, and simulates what that sets
- * moving till it lies still, or for `seconds`: what each site but those
- * cut whose matter changed holds then (not where only what holds on did),
- * and what was found. The world is as mechanics told it.
+ * Cuts `sites` of `field`'s world, as a stroke does, and has it simulate
+ * what that sets moving till it lies still, or for `seconds`: what each
+ * site but those cut that shows other matter holds then, and what was
+ * found. The world is as mechanics told it.
  */
-fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
-    let mut was = View::new(world, &world.edits.sites());
+fn cut(field: &mut Field, sites: Vec<[i64; 3]>, seconds: f64) -> (FastMap<[i64; 3], Held>, String) {
+    let world = field.view.world.clone();
+    let mut was = View::new(&world, &world.edits.sites());
     let cut: FastSet<[i64; 3]> = sites.iter().copied().collect();
     let (mut changed, mut found, time) = (FastMap::default(), String::new(), std::cell::Cell::new(0.0));
     let mut tell = |told| match told {
@@ -50,23 +56,28 @@ fn cut(world: &Arc<worldgen::World>, sites: Vec<[i64; 3]>, seconds: f64) -> (Fas
         Told::Done(_, f) => found = f,
         Told::Start => {}
     };
-    let mut field = Field::new(world.clone());
     field.cut(sites, &mut tell);
     while time.get() < seconds && field.step(&mut tell) {}
     world.edits.change(changed.iter().map(|(&s, &h)| (s, h)));
-    let changed = changed.into_iter().filter(|&(s, (held, _))| !cut.contains(&s) && was.held(s) != held);
-    (changed.map(|(s, (held, _))| (s, held)).collect(), found)
+    (changed.into_iter().filter(|&(s, held)| !cut.contains(&s) && was.held(s) != held).collect(), found)
 }
 
-/** What `world` holds at `site` now, edits and all. */
-fn now(world: &Arc<worldgen::World>, site: [i64; 3]) -> Kind {
+/** What `field`'s world holds at `site` now, as it was told: edits and all. */
+fn now(field: &Field, site: [i64; 3]) -> Kind {
+    let world = &field.view.world;
     View::new(world, &world.edits.sites()).kind(site)
 }
 
-/** Whether `world`'s site `[x, y, z]` and the one over it are joined now: each holds on across the face between them, +y and −y. */
-fn joined_over(world: &Arc<worldgen::World>, [x, y, z]: [i64; 3]) -> bool {
-    let edits = world.edits.sites();
-    worldgen::edits::holds(&edits, [x, y, z]) & (1 << 3) != 0 && worldgen::edits::holds(&edits, [x, y + 1, z]) & (1 << 2) != 0
+/** The sites where what fell is drawn: matter's of rest spaces of its own. */
+fn lying(field: &Field) -> Vec<[i64; 3]> {
+    let fell = |drawn: &Drawn| drawn.leaf.is_none() && field.sites[&drawn.of].space != 0;
+    field.picture.iter().filter(|(_, drawn)| fell(drawn)).map(|(&s, _)| s).collect()
+}
+
+/** What fell: how many bodies of rest spaces of their own, and how many sites they are of. */
+fn fallen(field: &Field) -> (usize, usize) {
+    let own = |body: &&Body| field.sites[&body.sites[0]].space != 0;
+    (field.bodies.values().filter(own).count(), field.sites.values().filter(|site| site.space != 0).count())
 }
 
 fn layer(y: i64) -> impl Iterator<Item = [i64; 3]> {
@@ -75,41 +86,43 @@ fn layer(y: i64) -> impl Iterator<Item = [i64; 3]> {
 
 #[test]
 fn a_post_cut_through_drops_down_its_kerf_and_stands_its_leaves_with_it() {
-    let world = Arc::new(grove());
-    let (changed, found) = cut(&world, layer(8).collect(), f64::INFINITY);
+    let mut field = grove_field();
+    let (changed, found) = cut(&mut field, layer(8).collect(), f64::INFINITY);
     let column = |s: &[i64; 3]| (0..4).contains(&s[0]) && (0..4).contains(&s[2]);
-    assert!((8..48).all(|y| (y == 47) != (now(&world, [1, y, 1]) == Kind::Bearing)), "a site lower, upright: {found}");
+    assert!((8..48).all(|y| (y == 47) != (now(&field, [1, y, 1]) == Kind::Bearing)), "a site lower, upright: {found}");
     assert!(changed.keys().any(|s| !column(s) && s[1] > 40), "its leaves moved with it");
     assert!(changed.keys().all(|s| s[0] < 20), "nothing of the other post");
 }
 
 /**
  * A post dropped onto its stump only stands on it: cut under them both,
- * they drop down the kerf together, the stump holding on to itself, and
- * not to the post.
+ * they drop down the kerf together, and lie as two bodies, the post and
+ * what was cut off the stump, of all their sites.
  */
 #[test]
 fn a_post_dropped_onto_its_stump_does_not_hold_on_to_it_when_both_move() {
-    let world = Arc::new(grove());
-    cut(&world, layer(8).collect(), f64::INFINITY);
-    let (_, found) = cut(&world, layer(4).collect(), f64::INFINITY);
-    assert!((4..46).all(|y| now(&world, [1, y, 1]) == Kind::Bearing), "both a site lower: {found}");
-    assert!(joined_over(&world, [1, 5, 1]), "the stump whole: {found}");
-    assert!(!joined_over(&world, [1, 6, 1]), "on it, the post apart: {found}");
+    let mut field = grove_field();
+    cut(&mut field, layer(8).collect(), f64::INFINITY);
+    let (_, found) = cut(&mut field, layer(4).collect(), f64::INFINITY);
+    assert!((4..46).all(|y| now(&field, [1, y, 1]) == Kind::Bearing), "both a site lower: {found}");
+    assert_eq!(fallen(&field), (2, (3 + 39) * 16), "the post and the stump's top, each one body: {found}");
 }
 
 #[test]
 fn a_post_cut_twice_drops_both_kerfs() {
-    let world = Arc::new(grove());
-    let (_, found) = cut(&world, layer(8).chain(layer(24)).collect(), f64::INFINITY);
-    assert!((8..48).all(|y| (y >= 46) != (now(&world, [1, y, 1]) == Kind::Bearing)), "{found}");
+    let mut field = grove_field();
+    let (_, found) = cut(&mut field, layer(8).chain(layer(24)).collect(), f64::INFINITY);
+    assert!((8..48).all(|y| (y >= 46) != (now(&field, [1, y, 1]) == Kind::Bearing)), "{found}");
 }
 
+/** What a nick wakes holds on to the post, and sleeps holding on to it: nicked again there, it stands still. */
 #[test]
-fn a_post_nicked_stands() {
-    let world = Arc::new(grove());
-    let (changed, found) = cut(&world, vec![[0, 8, 0], [1, 8, 0]], f64::INFINITY);
-    assert!(changed.is_empty(), "{found}");
+fn a_post_nicked_stands_and_nicked_again() {
+    let mut field = grove_field();
+    for nick in [vec![[0, 8, 0], [1, 8, 0]], vec![[2, 8, 0], [0, 8, 1]]] {
+        let (changed, found) = cut(&mut field, nick, f64::INFINITY);
+        assert!(changed.is_empty() && fallen(&field) == (0, 0), "{found}");
+    }
 }
 
 /**
@@ -120,12 +133,33 @@ fn a_post_nicked_stands() {
  */
 #[test]
 fn an_arm_cut_at_its_foot_falls_with_its_end_that_droops_lower() {
-    let world = Arc::new(grove());
+    let mut field = grove_field();
     let foot = (0..8).map(|i| [4 + i % 2, 30 + i / 2 % 2, 41 + i / 4]).collect();
-    let (changed, found) = cut(&world, foot, f64::INFINITY);
+    let (changed, found) = cut(&mut field, foot, f64::INFINITY);
     let lies: Vec<[i64; 3]> = changed.iter().filter(|(_, h)| kind(h) == Kind::Bearing).map(|(&s, _)| s).collect();
     assert!((64..=66).contains(&lies.len()) && lies.iter().all(|s| s[1] < 12 && s[0] >= 4), "{} sites, {lies:?}: {found}", lies.len());
-    assert!(now(&world, [11, 25, 41]) == Kind::Empty && now(&world, [1, 30, 41]) == Kind::Bearing, "{found}");
+    assert!(now(&field, [11, 25, 41]) == Kind::Empty && now(&field, [1, 30, 41]) == Kind::Bearing, "{found}");
+}
+
+/**
+ * What fell is matter's as it lies, site for site: the arm, cut at its
+ * foot and fallen, is one body of as many sites as it was, where the
+ * world showed a site more or fewer of it turned; cut again at its end,
+ * where it lies, it wakes as it lay, and is one body still, a site less,
+ * lying where it did.
+ */
+#[test]
+fn what_fell_wakes_again_as_it_lay() {
+    let mut field = grove_field();
+    let foot = (0..8).map(|i| [4 + i % 2, 30 + i / 2 % 2, 41 + i / 4]).collect();
+    let (_, found) = cut(&mut field, foot, f64::INFINITY);
+    assert_eq!(fallen(&field), (1, 64), "{found}");
+    let lay: FastSet<[i64; 3]> = lying(&field).into_iter().collect();
+    let end = *lay.iter().max().expect("a site shown");
+    let (_, found) = cut(&mut field, vec![end], f64::INFINITY);
+    assert_eq!(fallen(&field), (1, 63), "{found}");
+    let lies: FastSet<[i64; 3]> = lying(&field).into_iter().collect();
+    assert!(lay.symmetric_difference(&lies).count() <= 3, "it lay at {lay:?}, lies at {lies:?}: {found}");
 }
 
 /** A layer of the grove's thick post, from `x` on. */
@@ -143,11 +177,11 @@ fn slab(y: i64, x: i64) -> impl Iterator<Item = [i64; 3]> {
  */
 #[test]
 fn a_thick_post_cut_through_is_stepped_a_level_coarser_and_shown_site_by_site() {
-    let world = Arc::new(grove());
-    let (_, found) = cut(&world, (9..12).flat_map(|y| slab(y, 80)).collect(), f64::INFINITY);
+    let mut field = grove_field();
+    let (_, found) = cut(&mut field, (9..12).flat_map(|y| slab(y, 80)).collect(), f64::INFINITY);
     assert!(found.contains("level 1"), "{found}");
     for site in (8..64).flat_map(|y| slab(y, 80)) {
-        assert_eq!(now(&world, site) == Kind::Bearing, site[1] < 61, "at {site:?}: {found}");
+        assert_eq!(now(&field, site) == Kind::Bearing, site[1] < 61, "at {site:?}: {found}");
     }
 }
 
@@ -158,10 +192,10 @@ fn a_thick_post_cut_through_is_stepped_a_level_coarser_and_shown_site_by_site() 
  */
 #[test]
 fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
-    let world = Arc::new(grove());
-    let (changed, found) = cut(&world, (10..14).flat_map(|y| slab(y, 82)).collect(), f64::INFINITY);
+    let mut field = grove_field();
+    let (changed, found) = cut(&mut field, (10..14).flat_map(|y| slab(y, 82)).collect(), f64::INFINITY);
     assert!(changed.is_empty(), "notched, it stands: {found}");
-    let (changed, found) = cut(&world, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
+    let (changed, found) = cut(&mut field, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
     let lies: Vec<[i64; 3]> = changed.iter().filter(|(_, h)| kind(h) == Kind::Bearing).map(|(&s, _)| s).collect();
     let stood = 54 * 64 - 4 * 48;
     assert!(
@@ -171,6 +205,48 @@ fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
     );
     let (far, high) = (lies.iter().map(|s| s[0]).max().expect("a site"), lies.iter().map(|s| s[1]).max().expect("a site"));
     assert!(far > 120 && high < 14, "as far as x = {far}, as high as {high}: {found}");
+}
+
+/**
+ * What fell is cut where it lies as what stands is, at whatever level:
+ * the thick post, felled, a level coarser, lies whole, each site of it
+ * matter's. Sawn through in its middle there, then one half in its
+ * middle, it is three bodies, of all its sites but those sawn out. The
+ * least, nicked at its end, is few enough sites to be stepped site by
+ * site, lying as its cubes left it; and when the half is nicked then,
+ * and stepped in cubes again, what lies by it wakes into that as it
+ * lies. All of it lies on the ground throughout, where it lay.
+ */
+#[test]
+fn a_thick_post_felled_is_sawn_where_it_lies_and_wakes_at_any_level_as_it_lay() {
+    let mut field = grove_field();
+    cut(&mut field, (10..14).flat_map(|y| slab(y, 82)).collect(), f64::INFINITY);
+    let (_, found) = cut(&mut field, slab(8, 80).chain(slab(9, 80)).collect(), f64::INFINITY);
+    let mut sites = 54 * 64 - 4 * 48;
+    assert_eq!(fallen(&field), (1, sites), "{found}");
+    // Where the least and the most of those of `shown` along x are, and their middle.
+    let along = |shown: &[[i64; 3]]| {
+        let (low, high) = (shown.iter().map(|s| s[0]).min().expect("a site"), shown.iter().map(|s| s[0]).max().expect("a site"));
+        (low, (low + high) / 2, high)
+    };
+    let lay = lying(&field);
+    let (low, middle, high) = along(&lay);
+    for (x, bodies, level) in [(middle, 2, "level 1"), ((low + middle) / 2, 3, "level 1"), (low, 3, "level 0"), (high, 3, "level 1")] {
+        let saw: Vec<[i64; 3]> = lying(&field).into_iter().filter(|s| (x..x + 2).contains(&s[0])).collect();
+        sites -= saw.len();
+        let (_, found) = cut(&mut field, saw, f64::INFINITY);
+        assert!(found.contains(level), "sawn at x = {x}: {found}");
+        assert_eq!(fallen(&field), (bodies, sites), "{found}");
+        let lies = lying(&field);
+        let top = lies.iter().map(|s| s[1]).max().expect("a site");
+        assert!(top < 14 && lies.len().abs_diff(sites) * 50 < sites, "{} sites shown, as high as {top}: {found}", lies.len());
+        assert!(
+            along(&lies).0.abs_diff(low) <= 4 && along(&lies).2.abs_diff(high) <= 4,
+            "from {:?} to {:?}: {found}",
+            (low, high),
+            along(&lies)
+        );
+    }
 }
 
 /**
@@ -184,6 +260,7 @@ fn a_thick_post_notched_and_cut_through_falls_and_lies_whole() {
  */
 fn fell(nth: usize) {
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
+    let mut field = Field::new(world.clone());
     let mut voxels = View::new(&world, &world.edits.sites());
     // A trunk near the spawn: bearing 3 m high and more, with none half a metre to its side.
     let [x0, y0, z0] = world.spawn;
@@ -213,12 +290,12 @@ fn fell(nth: usize) {
     let across = low.iter().map(lean).fold(f64::NEG_INFINITY, f64::max) - low.iter().map(lean).fold(f64::INFINITY, f64::min);
     // The notch: two thirds of the trunk on the side it leans to, half a metre high, over the cut.
     let notch: Vec<[i64; 3]> = (y + 1..=y + 4).flat_map(|y| trunk(y, &mut voxels)).filter(|s| lean(s) > -across / 6.0).collect();
-    let (changed, found) = cut(&world, notch, f64::INFINITY);
+    let (changed, found) = cut(&mut field, notch, f64::INFINITY);
     assert!(changed.is_empty(), "notched, it stands: {found}");
     // Cut under it, two sites high, as a stroke cuts at least: all but the site the most towards the notch.
     let hinge = *low.iter().max_by(|a, b| lean(a).total_cmp(&lean(b))).expect("a trunk");
     let back = low.iter().filter(|&&s| s != hinge).flat_map(|&[x, y, z]| [[x, y, z], [x, y - 1, z]]);
-    let (changed, found) = cut(&world, back.collect(), f64::INFINITY);
+    let (changed, found) = cut(&mut field, back.collect(), f64::INFINITY);
     // What bore and is gone, and what bears where nothing bore: the tree as it stood, and as it lies, in leaves or not.
     let (mut left, mut came) = (Vec::new(), Vec::new());
     for (&s, h) in &changed {
@@ -289,9 +366,9 @@ fn a_cut_while_another_moves_wakes_into_what_is_awake() {
         while field.step(&mut tell) {}
     }
     assert_eq!((starts, cuts), (1, 3), "one motion, all its cuts done");
-    world.edits.change(strokes.concat().into_iter().map(|s| (s, (Held::default(), 0))).chain(changed));
+    world.edits.change(strokes.concat().into_iter().map(|s| (s, Held::default())).chain(changed));
     for x in [1, 41] {
-        assert!((8..48).all(|y| (y == 47) != (now(&world, [x, y, 1]) == Kind::Bearing)), "post at x = {x} a site lower");
+        assert!((8..48).all(|y| (y == 47) != (now(&field, [x, y, 1]) == Kind::Bearing)), "post at x = {x} a site lower");
     }
 }
 
@@ -321,7 +398,7 @@ fn what_is_cut_while_it_moves_stays_cut() {
         while field.step(&mut tell) {}
         let mut world_now = View::new(&world, &world.edits.sites());
         for s in (0..56).flat_map(|y| around([2, y, 2], 2)) {
-            assert_eq!(kind(&world_now.held(s)), field.view.kind(s), "at {s:?}, cut {steps} steps in");
+            assert_eq!(kind(&world_now.held(s)), kind(&field.view.shown(s)), "at {s:?}, cut {steps} steps in");
         }
     }
 }

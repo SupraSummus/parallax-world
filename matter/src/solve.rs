@@ -966,7 +966,7 @@ mod tests {
         }
         for y in 0..8 {
             for (x, z) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                field.add([x, y, z], 0, 1.0, lattice::HOLDS_ALL, y == 0);
+                field.add([x, y, z], 0, 1.0, HOLDS_ALL, y == 0);
             }
         }
         for p in &mut field.points {

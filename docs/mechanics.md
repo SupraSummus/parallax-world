@@ -101,24 +101,53 @@ too coarse yet to do much there ([todo.md](todo.md), "Mechanics").
 
 ## In the engine
 
-A cut (C) wakes what it loosens (`View::loosened`):
+A site that wakes is matter's from then on (`Site` in `native/src/mechanics.rs`),
+by where it was at rest:
+what it is, and, as it comes to rest, how it lies.
+The world at rest is what was generated, less what was cut and what woke;
+the lattice is told what to show of matter, and never read for it.
+So what fell is cut, hit and felled again as it lies, site for site.
+
+A rest space is sites as they were at rest, next to each other.
+The world is one; a body that came off it keeps its own (`label`).
+What bears holds on to what bears next to it in its rest space (`Field::joined`),
+and nothing more is kept of what holds on to what:
+a cut empties a site, and what falls leaves the world's rest space.
+So a stack of blocks is not a trunk, nor two stones that land on each other one.
+
+A cut (C) takes what the world shows where it cuts:
+the world's own, or the site of matter's that shows there,
+and the loose matter that goes with it.
+It wakes what it loosens (`Field::loosened`):
 what bears within `WIDE` of it,
 and what would be free without that:
 joined, across faces that hold, to fewer than `BUDGET` sites.
 It wakes held by what it still holds on to, which stands still,
 and matter's law there bears it or breaks:
 a tree cut all but a hinge stands on it, or breaks it and falls.
-What moves wakes what is free near it (`View::free`), to be moved by what meets it;
+What moves wakes what is free near it (`Field::free`), to be moved by what meets it;
 its strength is not asked.
-Each site woken is at rest where it is.
+Each site of the world's woken is at rest where it is.
 Of the world that stands still the field is told block by block,
 as what moves comes near, and only of what has a face to meet.
 What bears is all wood; the worlds give no materials.
 
+When all of it has lain still for a while (`STILL`, `RESTS`),
+or been followed for long enough (`LONGEST`),
+it sleeps (`Field::sleep`), and the field is kept no longer.
+Each site keeps how its voxel lay: where, strained and turned how, broken or not.
+Each piece of matter's is a body then (`Body`), and each broken voxel one alone:
+of the world's rest space while it holds on to the world that stands,
+as what a cut woke and left standing does; else of one of its own,
+so that two things that stood in one cube and lie apart are two voxels of matter's.
+A body sleeps till a cut or what moves comes near, and wakes whole, as it lay;
+matter is only ever cut awake.
+
 A motion is stepped at a level of its own:
-the finest at which what its first cut wakes is in `SITES` cubes.
-A point is a cube of that level, as full as its sites woken,
-holding on across a face where any site of it does.
+the finest at which what first wakes into it is in `SITES` cubes.
+A point is a cube of that level of a rest space, as full as its sites awake,
+holding on across a face where any site of it does,
+and lying as its sites do, carried as one.
 What in a cube is joined to what wakes is woken with it.
 A cube that stands is all of it still.
 So a tree is no more work than a post:
@@ -126,24 +155,11 @@ cubes twice as large are an eighth as many.
 The world shows it site by site all the same:
 matter says which level-0 site at rest is at each level-0 site's middle (`Field::shown`),
 each point's cube carried as it is turned,
-and the site woken that stood there is shown where nothing stands.
-
-What each site holds on across is part of the matter,
-so that a stack of blocks is not a trunk, nor two stones that land on each other one.
-Each level-0 site holds six bits, one per face (`Holds` in `lattice/`):
-whether its matter holds on across that face.
-Two sites are joined across a face where both hold on across it,
-so a site's state is all its own, and moves with its matter, as its colours do.
-What a site shows holds on across a face
-where its voxel and the next site's hold on to each other at rest, or are one
-(`Field::joined` in `native/src/mechanics.rs`),
-while matter has them whole.
-Generated matter holds on across every face;
-edits keep the bits of the sites they change (`worldgen/src/edits.rs`).
+and the site of matter's that stood there is shown where nothing stands.
 
 Loose matter (leaves) is not simulated:
-it goes with the voxel that bears nearest it, turned as that is,
-and shows where nothing that bears is.
+it goes with the site that bears nearest it, turned as that is,
+shows where nothing that bears is, and is cut with it.
 
 It runs on a thread of its own, with the world as that thread has it,
 and shares each step with threads the host lends it (`Crew`):
@@ -153,11 +169,7 @@ each site the voxel at its middle, as often as it is told, not each step.
 This thread alone tells the world of a cut, as of all that moves,
 in the order it finds them:
 so nothing found before a cut shows where it cut.
-When all of it has lain still for a while (`STILL`, `RESTS`),
-or been followed for long enough (`LONGEST`),
-it is the world's again as it shows, and the field is kept no longer.
-So the world at rest is the world as it was when its matter began to move,
-never older; a cut meanwhile wakes into what is awake.
+A cut while matter moves wakes into what is awake.
 
 ## What it asks of worlds
 
@@ -188,11 +200,21 @@ A level coarser, a point is a cube, and knows only how full it is:
 it weighs that much, but bears and meets as a whole cube,
 and holds on across a face where any site of it does,
 so a thin branch is as strong as a thick one.
-What stands still in a cube that moves is not met.
+What stands still in a cube that moves is not met,
+and what sleeps there, when it wakes, is carried with the cube.
+Stepped coarser than it last was, what broke apart within a cube is carried as one,
+from the middle of where its parts lay.
 How slow it is, and what it does not do yet,
 is in [todo.md](todo.md), "Mechanics".
 
 ## Tried before, and not kept
+
+In the engine:
+matter that lay still given back to the lattice as its sites showed it,
+each with a bit for each face it held on across,
+and woken from them again.
+What lay turned was a staircase of sites meeting at edges, which hold on to nothing:
+a second fall took it apart, and each one cost it sites.
 
 In `matter/`:
 a step's guesses solved loosely till they held, then tightly:

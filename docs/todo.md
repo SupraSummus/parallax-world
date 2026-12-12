@@ -837,17 +837,21 @@ Numbers are for the forest at 1280×800, as measured when written.
   it flows a quarter as fast, and on the staircase not till some 12° steeper.
   So heaps stand steeper than their friction, as tall at μ 2 as at 0.6.
   Not the guesses: forty a step find what six do.
-- **What moves for longer than `LONGEST` is the world's where it is**
+- **What moves for longer than `LONGEST` sleeps where it is**
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
-  till it is cut again.
+  till a cut or what moves wakes it.
 - **Loose matter is carried, not simulated**, and weighs nothing,
   in the engine; the blast's leaves are matter.
-- **What lies turned is the world's as each site's middle has it**:
-  where two voxels a little differently turned meet at an inner corner, a site shows twice;
-  what is one voxel thick lies as a staircase,
-  its sites meeting at edges, which hold on to nothing,
-  so a second fall takes it apart.
+- **What lies turned is shown as each site's middle has it**:
+  where two voxels a little differently turned meet at an inner corner, a site shows twice,
+  and what is one voxel thick shows as a staircase.
+  Matter has each site once, as it lies ([mechanics.md](mechanics.md), "In the engine"),
+  but light, rays and a walking body meet what is shown.
+- **Matter that sleeps is kept as long as its world is**, each site with how it lies.
+  A body wakes whole, however little of it a cut or what moves is near,
+  and all of it is stepped then, at the level the motion began at:
+  a twig that rolls against a felled tree wakes it site by site.
 - **A blast is no action in the engine**: only `matter/examples/blast.rs` lets one go.
   At level 3, voxels a metre across, its charge is a site or two wide,
   which the sites do not carry: it fells no tree and leaves no hole.
@@ -869,9 +873,9 @@ Numbers are for the forest at 1280×800, as measured when written.
   ([reading.md](reading.md), "Lattices that break, at many levels").
 - **All that bears is wood** in the engine. Worlds give no materials.
 - **Worlds give no bodies**: generated matter holds on across every face
-  (`worldgen/src/edits.rs`), so a pile of stones a world draws is one stone.
-  A thing's sites could hold on to each other and not to other things,
-  sand to nothing.
+  (`Field::joined` in `native/src/mechanics.rs`), so a pile of stones a world draws is one stone.
+  A thing could be of a rest space of its own, as what fell is,
+  holding on to itself and not to other things; sand to nothing.
 
 ## Sway
 

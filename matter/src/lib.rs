@@ -31,7 +31,7 @@ mod tests;
 
 pub use crew::Crew;
 use crew::Part;
-pub use host::Voxel;
+pub use host::{HOLDS_ALL, Holds, Lies, Voxel};
 use solve::System;
 
 pub type V3 = [f64; 3];
@@ -293,7 +293,7 @@ pub struct Point {
     pub voxel: [i64; 3],
     pub material: u8,
     pub anchored: bool,
-    pub holds: lattice::Holds,
+    pub holds: Holds,
     pub mass: f64,
     pub volume: f64,
     pub x: V3,
@@ -772,7 +772,7 @@ impl Field {
      * faces `holds` to what moves, if that holds on to it; `anchored` if
      * it holds on to matter that stands still next to it.
      */
-    pub fn add(&mut self, voxel: [i64; 3], material: u8, fill: f64, holds: lattice::Holds, anchored: bool) {
+    pub fn add(&mut self, voxel: [i64; 3], material: u8, fill: f64, holds: Holds, anchored: bool) {
         let m = self.materials[material as usize];
         let volume = self.size.powi(3) * fill;
         self.index.insert(voxel, self.points.len() as u32);

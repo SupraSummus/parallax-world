@@ -15,7 +15,7 @@ fn world(materials: &[Material], still: &[[i64; 3]], moving: &[([i64; 3], u8)], 
     let set: lattice::FastSet<[i64; 3]> = still.iter().copied().collect();
     for &(v, m) in moving {
         let next = (0..6).any(|f| set.contains(&add3(v, lattice::VOXEL_FACES[f].map(i64::from))));
-        field.add(v, m, 1.0, lattice::HOLDS_ALL, anchored && next);
+        field.add(v, m, 1.0, HOLDS_ALL, anchored && next);
     }
     field
 }
@@ -523,7 +523,7 @@ fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
             field.stand(v, 2);
         }
         for v in voxels([-24, 0, 0], [24, 6, 6]) {
-            field.add(v, 0, 1.0, lattice::HOLDS_ALL, false);
+            field.add(v, 0, 1.0, HOLDS_ALL, false);
         }
         for p in &mut field.points {
             p.broken = true;
