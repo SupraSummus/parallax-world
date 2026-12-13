@@ -10,7 +10,11 @@
 //! hole left, and the ground thrown; and of the wood, by how far it stood
 //! from the blast, how much moved and how much broke.
 //!
-//! cargo run --release -p matter --example blast [level] [megajoules] [seconds]
+//! cargo run --release -p matter --example blast [level] [megajoules] [seconds] [soft|ticks]
+//!
+//! `soft` leaves what is stiff (`STIFF`) standing, as matter that is not
+//! points would be (docs/physics.md); `ticks` steps the rest by ticks
+//! (`Field::ticks`), to tell what each costs on the same matter.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -29,6 +33,8 @@ const DEEP: f64 = 2.0;
 const CHARGE: f64 = 2.0;
 /** How far a column's ground is looked for about it, m: farther than a trunk is wide, so the ground under a trunk is that about it. */
 const GROUND: f64 = 2.0;
+/** Matter in which sound goes faster than this, m/s, is stiff: not what ticks are for. */
+const STIFF: f64 = 500.0;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Is {
@@ -63,6 +69,8 @@ fn main() {
     let level = arg(1, 2.0) as u32;
     let energy = arg(2, 10.0) * 1e6;
     let seconds = arg(3, 3.0);
+    let way = std::env::args().nth(4).unwrap_or_default();
+    let (soft, ticks) = (way == "soft" || way == "ticks", way == "ticks");
     let size = UNIT_SIZE * f64::from(1u32 << level);
     let sites = |metres: f64| (metres / size).round() as i64;
     let world = Arc::new((worlds::by_name("forest").expect("forest").make)(12345));
@@ -114,6 +122,10 @@ fn main() {
                         standing.insert(s, of);
                     }
                     _ if !inside => {}
+                    // Of what moves as the world made it, not as leaves.
+                    _ if soft && (ground || is == Is::Bears) && (of.e / of.rho).sqrt() > STIFF => {
+                        standing.insert(s, of);
+                    }
                     _ if ground => moving.push((s, Part::Ground, of)),
                     _ if is == Is::Bears => moving.push((s, Part::Wood, of)),
                     _ => moving.push((s, Part::Leaves, LEAVES)),
@@ -149,7 +161,11 @@ fn main() {
     let was: Vec<V3> = field.points.iter().map(|p| p.x).collect();
     let (start, mut steps, mut rounds, mut told) = (Instant::now(), 0usize, 0usize, 0.0);
     while field.time < seconds && !field.settled {
-        field.step(0.01);
+        if ticks {
+            field.ticks(0.01)
+        } else {
+            field.step(0.01)
+        };
         steps += 1;
         rounds += field.rounds;
         if field.time >= told {

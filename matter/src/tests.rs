@@ -30,11 +30,21 @@ fn middle(points: &[Point]) -> V3 {
     scale(points.iter().fold([0.0; 3], |m, p| add(m, scale(p.x, p.mass))), 1.0 / whole)
 }
 
+/** How a field is stepped: by steps solved for (`Field::step`), or by ticks (`Field::ticks`). */
+type Way = fn(&mut Field, f64) -> f64;
+/** Both: what is soft enough for ticks is held to the same by either. */
+const WAYS: [(&str, Way); 2] = [("steps", Field::step), ("ticks", Field::ticks)];
+
 /** Steps `field` for `seconds`, `most` long each at most. */
 fn run(field: &mut Field, seconds: f64, most: f64) {
+    run_by(field, seconds, most, Field::step);
+}
+
+/** Steps `field` so, the way `way` is. */
+fn run_by(field: &mut Field, seconds: f64, most: f64, way: Way) {
     let end = field.time + seconds;
     while field.time < end {
-        field.step(most.min(end - field.time).max(1e-6));
+        way(field, most.min(end - field.time).max(1e-6));
     }
 }
 
@@ -244,14 +254,16 @@ fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
 fn soil_broken_slumps_into_a_heap() {
     let ground = voxels([-30, -2, -30], [30, 0, 30]);
     let column = voxels([-3, 0, -3], [3, 24, 3]);
-    let mut field = world(SOIL, &ground, &column, false);
-    for p in &mut field.points {
-        p.broken = true;
+    for (name, way) in WAYS {
+        let mut field = world(SOIL, &ground, &column, false);
+        for p in &mut field.points {
+            p.broken = true;
+        }
+        run_by(&mut field, 6.0, 0.01, way);
+        let (high, wide) = field.points.iter().fold((0.0f64, 0.0f64), |(h, w), p| (h.max(p.x[1]), w.max(p.x[0].hypot(p.x[2]))));
+        let slope = high / (wide - 3.0 * SIZE);
+        assert!(slope < SOIL.friction * 1.3 && high < 12.0 * SIZE, "by {name}: {high} m high, {wide} m wide");
     }
-    run(&mut field, 6.0, 0.01);
-    let (high, wide) = field.points.iter().fold((0.0f64, 0.0f64), |(h, w), p| (h.max(p.x[1]), w.max(p.x[0].hypot(p.x[2]))));
-    let slope = high / (wide - 3.0 * SIZE);
-    assert!(slope < SOIL.friction * 1.3 && high < 12.0 * SIZE, "{high} m high, {wide} m wide");
 }
 
 /**
@@ -265,36 +277,44 @@ fn soil_blasted_leaves_a_crater() {
     let ground = voxels([-12, -10, -12], [12, -8, 12]);
     let soil = voxels([-12, -8, -12], [12, 0, 12]);
     let at = [0.0, -0.5, 0.0];
-    let blasted = |most: f64| {
-        let mut field = world(SOIL, &ground, &soil, true);
-        field.gas(at, 0.0, 3e5);
-        run(&mut field, 0.05, most);
-        let up: f64 = field.points.iter().map(|p| p.mass * p.v[1]).sum();
-        (field, up)
-    };
-    let ((mut field, up), (_, finely)) = (blasted(0.01), blasted(0.001));
-    assert!((up / finely - 1.0).abs() < 0.1, "going up with {up} kg m/s, {finely} in short steps");
-    run(&mut field, 0.1, 0.01);
-    let left = field.points.iter().filter(|p| len(sub(p.x, at)) < 0.4).count();
-    let thrown = field.points.iter().filter(|p| p.x[1] > 0.25).count();
-    assert!(left < 30 && thrown > 200, "{left} left in the hole, {thrown} thrown over it");
+    for (name, way) in WAYS {
+        let blasted = |most: f64| {
+            let mut field = world(SOIL, &ground, &soil, true);
+            field.gas(at, 0.0, 3e5);
+            run_by(&mut field, 0.05, most, way);
+            let up: f64 = field.points.iter().map(|p| p.mass * p.v[1]).sum();
+            (field, up)
+        };
+        let ((mut field, up), (_, finely)) = (blasted(0.01), blasted(0.001));
+        assert!((up / finely - 1.0).abs() < 0.1, "by {name}: going up with {up} kg m/s, {finely} in short steps");
+        run_by(&mut field, 0.1, 0.01, way);
+        let left = field.points.iter().filter(|p| len(sub(p.x, at)) < 0.4).count();
+        let thrown = field.points.iter().filter(|p| p.x[1] > 0.25).count();
+        assert!(left < 30 && thrown > 200, "by {name}: {left} left in the hole, {thrown} thrown over it");
+    }
 }
 
-/** A post cut through, toppling off its stump, thick enough that threads share each part of a step: it is where it is stepped alone, to the last bit. */
+/**
+ * A post cut through, toppling off its stump, thick enough that threads
+ * share each part of a step: it is where it is stepped alone, to the last
+ * bit, by steps and by ticks.
+ */
 #[test]
 fn threads_find_what_one_does() {
     let ground = voxels([-6, -2, -6], [12, 0, 8]);
     let post: Vec<[i64; 3]> = voxels([0, 0, 0], [4, 16, 4]).into_iter().filter(|v| v[1] != 4).collect();
-    let stepped = |crew: Crew| {
-        let mut field = world(WOOD, &ground, &post, true);
-        field.crew = crew;
-        for p in field.points.iter_mut().filter(|p| p.voxel[1] > 4) {
-            p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 5.0 * SIZE, 0.0]));
-        }
-        run(&mut field, 0.1, 0.01);
-        field.points.iter().map(|p| (p.x, p.v)).collect::<Vec<_>>()
-    };
-    assert!(stepped(Crew::alone()) == stepped(Crew::new(3, |work| _ = std::thread::spawn(work))));
+    for (name, way) in WAYS {
+        let stepped = |crew: Crew| {
+            let mut field = world(WOOD, &ground, &post, true);
+            field.crew = crew;
+            for p in field.points.iter_mut().filter(|p| p.voxel[1] > 4) {
+                p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 5.0 * SIZE, 0.0]));
+            }
+            run_by(&mut field, 0.1, 0.01, way);
+            field.points.iter().map(|p| (p.x, p.v)).collect::<Vec<_>>()
+        };
+        assert!(stepped(Crew::alone()) == stepped(Crew::new(3, |work| _ = std::thread::spawn(work))), "by {name}");
+    }
 }
 
 // Laws of the large that nothing in the law states, measured against theory: a fault in the law shows as one gone or
@@ -540,7 +560,7 @@ fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
     let soil = Material { friction: 0.5, ..SOIL };
     // Rough under it, and at its sides walls nothing rubs on: friction of two is their mean.
     let (rough, smooth) = (Material { friction: 20.0, ..SOIL }, Material { friction: -soil.friction, ..SOIL });
-    for (off, flows) in [(-0.1, false), (0.15, true)] {
+    for ((name, way), (off, flows)) in WAYS.into_iter().flat_map(|way| [(way, (-0.1, false)), (way, (0.15, true))]) {
         let angle = soil.friction.atan() + off;
         let mut field = Field::new(SIZE);
         for v in voxels([-30, -2, -2], [30, 0, 8]) {
@@ -556,9 +576,9 @@ fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
             p.broken = true;
         }
         field.gravity = [9.81 * angle.sin(), -9.81 * angle.cos(), 0.0];
-        run(&mut field, 0.5, 0.01);
+        run_by(&mut field, 0.5, 0.01, way);
         let flowing = speed(&part(&field, |p| p.voxel[0].abs() < 8))[0];
-        assert_eq!(flowing > 0.1, flows, "at {:.0}°: flows at {flowing} m/s", angle.to_degrees());
-        assert!(flows || flowing < 0.02, "at {:.0}°: creeps at {flowing} m/s", angle.to_degrees());
+        assert_eq!(flowing > 0.1, flows, "by {name}, at {:.0}°: flows at {flowing} m/s", angle.to_degrees());
+        assert!(flows || flowing < 0.02, "by {name}, at {:.0}°: creeps at {flowing} m/s", angle.to_degrees());
     }
 }

@@ -939,6 +939,26 @@ Numbers are for the forest at 1280×800, as measured when written.
   (`Field::joined` in `native/src/mechanics.rs`), so a pile of stones a world draws is one stone.
   A thing could be of a rest space of its own, as what fell is,
   holding on to itself and not to other things; sand to nothing.
+- **The plan** ([physics.md](physics.md)), in the order it would be tried:
+  what is stiff as bodies, each a rest space and how it lies,
+  met by points as what stands still is;
+  then equilibrium about an edit, in rock first,
+  where what the world bears as generated is known:
+  a gallery's roof falling in is the least thing
+  that goes all the way round the plan's loop.
+- **Nothing in the engine steps by ticks** (`Field::ticks`; [physics.md](physics.md), "What was measured"):
+  with wood among its points a tick is microseconds long.
+  They wait for what is stiff to be bodies.
+  Till then there are two ways to step, and what meets is told twice:
+  a step holds two apart by how stiff they are, and rubs them smoothly (`CREEP`);
+  a tick pushes them apart by how heavy they are, and they slide or stick.
+- **A tick pushes what meets apart twice** (`PUSHES`):
+  a number found on a heap, which crept on pushed once; not a law.
+  By it soil's crater passes its test barely, a fiftieth over what is asked thrown.
+- **What lies by ticks is not found still**:
+  a heap goes on at millimetres a second, a few times what `SETTLED` takes for still.
+- **A tick numbers its sites and finds its pieces anew**, most of what it costs.
+  A step by ticks could find them once, as it does what is near (`Field::near`).
 
 ## Sway
 
@@ -997,6 +1017,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   Coarse strengths are then only a guess, though too strong by √(2^l)
   if they do not fall with a cell's size as breaking's energy asks.
 - Mechanics faster.
+  What it costs by what matter is, and a step with nothing to solve for what is soft:
+  [physics.md](physics.md), "What was measured".
   What lies still could be left unstepped, as what would only be done again;
   a step's sites and points could share the cores, each round of its solve a gather and a scatter;
   a compute shader.

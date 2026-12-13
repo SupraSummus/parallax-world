@@ -968,7 +968,8 @@ mod tests {
         let crew = Crew::new(3, |work| _ = std::thread::spawn(work));
         let (grid, reach, cubes) = gather(&crew, &field.points, &piece, h, |p| (p.v, p.c));
         let still: Vec<bool> = (0..grid.site.len()).map(|i| field.held(grid.site[i], grid.anchored[i])).collect();
-        let meeting = field.meeting(&piece, &vec![1e3; field.points.len()], dt);
+        let mut meeting = field.meeting(&field.near(0.0), &piece, dt);
+        meeting.iter_mut().for_each(|m| m.held = 1e3);
         assert!(meeting.iter().any(|m| m.q.is_some()) && meeting.iter().any(|m| m.q.is_none()), "two pieces and the ground meet");
         let volume: Vec<f64> = field.points.iter().map(|p| p.volume).collect();
         let moduli = Moduli::of(&WOOD);
