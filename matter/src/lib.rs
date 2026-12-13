@@ -30,6 +30,7 @@ mod host;
 mod solve;
 #[cfg(test)]
 mod tests;
+mod tick;
 
 pub use crew::Crew;
 use crew::Part;
@@ -72,6 +73,8 @@ const GIVE: f64 = 0.4;
  * the step, short steps would throw it out.
  */
 const RISE: f64 = 0.05;
+/** Two voxels whose middles are farther apart than this, of a voxel, do not meet: the middle of neither is within half a voxel of the other's cube. */
+const NEAR: f64 = 1.4;
 /** Sites are this many voxels apart. */
 const APART: f64 = 2.0;
 /** A step carries matter at most this much of the way between sites, and turns or strains it at most so far. */
@@ -371,7 +374,8 @@ impl Point {
  * Two voxels of two pieces that touch (`apart`): a point, and a point or
  * a voxel that stands still. The way out of the second for the first;
  * how hard they are held apart, and dragged as they slide, kg (impulse a
- * m/s): as stiff as the softer, and friction as smooth as IPC's, as much
+ * m/s), as what steps them has it (a step: as stiff as the softer; a
+ * tick: as heavy as the two are to each other); friction as smooth as IPC's, as much
  * as they press for any speed but the least, sticking only as they creep
  * (`CREEP`); how fast they are to part, as far as they have sunk. The
  * way they slide on, if a step takes them to (`slides`): dragged against
@@ -394,6 +398,13 @@ impl Meet {
     fn sides(&self) -> impl Iterator<Item = (u32, f64)> {
         [Some((self.p, 1.0)), self.q.map(|q| (q, -1.0))].into_iter().flatten()
     }
+}
+
+/** What a point is near enough to meet (`Field::near`): another, or a voxel that stands still, with its friction. */
+#[derive(Clone, Copy)]
+pub(crate) enum Near {
+    Point(u32),
+    Still([i64; 3], f64),
 }
 
 /** The voxel next to `v` across its face `f` (of `VOXEL_FACES`). */
@@ -742,11 +753,13 @@ fn gather(crew: &Crew, points: &[Point], pieces: &[u32], h: f64, motion: impl Fn
     let cubes = Cubes::new(&begins);
     // The sites numbered as the points are, cube by cube: what is near in the lattice is near in memory, and threads
     // that write sites apart write apart.
+    // Points that begin at one site, of one piece, reach the same sites: found once.
+    let mut reached: FastMap<([i64; 3], u32), [u32; 27]> = FastMap::default();
     for &p in &cubes.points {
         let (base, piece) = (begins[p as usize], pieces[p as usize]);
-        for k in 0..27 {
-            reach[p as usize].at[k] = grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece);
-        }
+        reach[p as usize].at = *reached.entry((base, piece)).or_insert_with(|| {
+            std::array::from_fn(|k| grid.at([base[0] + k as i64 % 3, base[1] + k as i64 / 3 % 3, base[2] + k as i64 / 9], piece))
+        });
     }
     let d = 4.0 / (h * h);
     let mut gathered = vec![(0.0, [0.0; 3], false); grid.site.len()];
@@ -770,6 +783,25 @@ fn gather(crew: &Crew, points: &[Point], pieces: &[u32], h: f64, motion: impl Fn
     (grid.mass, grid.momentum, grid.anchored) =
         (gathered.iter().map(|g| g.0).collect(), gathered.iter().map(|g| g.1).collect(), gathered.iter().map(|g| g.2).collect());
     (grid, reach, cubes)
+}
+
+/**
+ * What a step begins with (`Field::begin`): each point's piece; the sites
+ * and what was gathered there, each point's reach among them, and the
+ * points by cube; the sites' speeds as gathered, and whether each is held
+ * still; how long the step is, s; and what gas pushes each point by and
+ * how it leaks (`Field::blown`).
+ */
+struct Begun {
+    piece: Vec<u32>,
+    grid: Grid,
+    reach: Vec<Reach>,
+    cubes: Cubes,
+    speeds: Vec<V3>,
+    still: Vec<bool>,
+    dt: f64,
+    blown: Vec<V3>,
+    leaking: Vec<(f64, f64)>,
 }
 
 /** Matter, some of it moving, the rest standing still about it, on sites `APART` voxels of `size` m apart. */
@@ -901,32 +933,17 @@ impl Field {
     }
 
     /**
-     * The voxels that meet, of two pieces: each two points, and each point
-     * and voxel that stands still, that touch (`apart`); each held apart as
-     * stiff as the softer of the two (`held`, of each point), to come no
-     * nearer, and to part as far as they have sunk into each other in a
-     * while (`RISE`), a step `dt` where that is longer.
+     * The voxels near enough to meet (`NEAR`), and to still be so once
+     * each point has strayed `slack` voxels at most from where it is:
+     * each two points, and each point and voxel that stands still, with
+     * its friction. Of any pieces: a point's piece changes as it breaks.
      */
-    fn meeting(&self, piece: &[u32], held: &[f64], dt: f64) -> Vec<Meet> {
+    fn near(&self, slack: f64) -> Vec<(u32, Near)> {
         let size = self.size;
-        let turns: Vec<M3> = self.points.iter().map(|p| matrix(p.turn)).collect();
-        let mut meeting = Vec::new();
-        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), friction: f64, stiff: f64| {
-            if gap < 0.0 {
-                meeting.push(Meet {
-                    p: p as u32,
-                    q,
-                    out,
-                    held: held[p].min(stiff),
-                    rise: -gap / RISE.max(dt),
-                    friction: 0.5 * (self.points[p].of.friction + friction),
-                    drag: 0.0,
-                    slides: [0.0; 3],
-                });
-            }
-        };
-        // Points by the cube of sites they are in, in order: two that meet are nearer than a site, so in the same cube or
-        // next to each other; each two cubes looked at once.
+        let (far, wide) = ((NEAR + 2.0 * slack) * size, 1 + slack.ceil() as i64);
+        // Points by the cube of sites they are in, in order: two so near are nearer than a site, so in the same cube
+        // or next to each other; each two cubes looked at once.
+        assert!(far <= self.spacing(), "no more slack than leaves two that are near within a site of each other");
         let cell = |x: V3| x.map(|v| (v / self.spacing()).floor() as i64);
         let mut order: Vec<([i64; 3], u32)> = self.points.iter().enumerate().map(|(i, p)| (cell(p.x), i as u32)).collect();
         order.sort_unstable();
@@ -934,6 +951,65 @@ impl Field {
         for (k, &(c, _)) in order.iter().enumerate() {
             runs.entry(c).or_insert((k, k)).1 = k + 1;
         }
+        let points = |(from, to): (usize, usize)| order[from..to].iter().map(|&(_, i)| i as usize);
+        let (mut near, mut still) = (Vec::new(), Vec::new());
+        for (&c, &run) in &runs {
+            for o in 0..27 {
+                let next = [c[0] + o % 3 - 1, c[1] + o / 3 % 3 - 1, c[2] + o / 9 - 1];
+                if next < c {
+                    continue;
+                }
+                let Some(&other) = runs.get(&next) else { continue };
+                for i in points(run) {
+                    for j in points(other).filter(|&j| (next != c || j > i) && len(sub(self.points[i].x, self.points[j].x)) < far) {
+                        near.push((i.min(j) as u32, Near::Point(i.max(j) as u32)));
+                    }
+                }
+            }
+            // What stands still within `wide` voxels of this cube's.
+            still.clear();
+            let side = 2 + 2 * wide;
+            for o in 0..side.pow(3) {
+                let voxel = [2 * c[0] - wide + o % side, 2 * c[1] - wide + o / side % side, 2 * c[2] - wide + o / (side * side)];
+                if let Some(of) = self.still.get(&voxel) {
+                    still.push((voxel, of.friction));
+                }
+            }
+            for i in points(run) {
+                let v = self.points[i].x.map(|v| (v / size).floor() as i64);
+                for &(voxel, m) in still.iter().filter(|(s, _)| (0..3).all(|a| (s[a] - v[a]).abs() <= wide)) {
+                    near.push((i as u32, Near::Still(voxel, m)));
+                }
+            }
+        }
+        near
+    }
+
+    /**
+     * The voxels that meet, of two pieces, among those `near`: each two
+     * points, and each point and voxel that stands still, that touch
+     * (`apart`); each to come no nearer, and to part as far as they have
+     * sunk into each other in a while (`RISE`), a step `dt` where that is
+     * longer. How hard they are held apart is for what steps them to say.
+     */
+    fn meeting(&self, near: &[(u32, Near)], piece: &[u32], dt: f64) -> Vec<Meet> {
+        let size = self.size;
+        let turns: Vec<M3> = self.points.iter().map(|p| matrix(p.turn)).collect();
+        let mut meeting = Vec::new();
+        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), friction: f64| {
+            if gap < 0.0 {
+                meeting.push(Meet {
+                    p: p as u32,
+                    q,
+                    out,
+                    held: 0.0,
+                    rise: -gap / RISE.max(dt),
+                    friction: 0.5 * (self.points[p].of.friction + friction),
+                    drag: 0.0,
+                    slides: [0.0; 3],
+                });
+            }
+        };
         // Whether a point's piece goes on next to it, whole: what is broken has flowed.
         let joined = |i: usize| {
             move |a: usize, side: i64| {
@@ -943,54 +1019,91 @@ impl Field {
             }
         };
         let fill = |i: usize| self.points[i].volume / size.powi(3);
-        let points = |(from, to): (usize, usize)| order[from..to].iter().map(|&(_, i)| i as usize);
-        let mut still = Vec::new();
-        for (&c, &run) in &runs {
-            for o in 0..27 {
-                let near = [c[0] + o % 3 - 1, c[1] + o / 3 % 3 - 1, c[2] + o / 9 - 1];
-                if near < c {
-                    continue;
+        for &(p, other) in near {
+            let p = p as usize;
+            let seen = (self.points[p].x, &turns[p], fill(p), &joined(p) as &dyn Fn(usize, i64) -> bool);
+            match other {
+                Near::Point(q) if piece[q as usize] != piece[p] => {
+                    let q = q as usize;
+                    let far = apart(seen, (self.points[q].x, &turns[q], fill(q), &joined(q)), size);
+                    meet(p, Some(q as u32), far, self.points[q].of.friction);
                 }
-                let Some(&other) = runs.get(&near) else { continue };
-                for i in points(run) {
-                    for j in points(other).filter(|&j| (near != c || j > i) && piece[j] != piece[i]) {
-                        let (p, q) = (i.min(j), i.max(j));
-                        let far = apart(
-                            (self.points[p].x, &turns[p], fill(p), &joined(p)),
-                            (self.points[q].x, &turns[q], fill(q), &joined(q)),
-                            size,
-                        );
-                        meet(p, Some(q as u32), far, self.points[q].of.friction, held[q]);
+                Near::Point(_) => {}
+                // What stands still is matter that does not move, full.
+                Near::Still(voxel, m) => {
+                    let v = self.points[p].x.map(|v| (v / size).floor() as i64);
+                    if (0..3).any(|a| (voxel[a] - v[a]).abs() > 1) {
+                        continue;
                     }
-                }
-            }
-            // What stands still is matter that does not move: as stiff as anything, full. A voxel next to one in this
-            // cube is within one of it.
-            still.clear();
-            for o in 0..64 {
-                let voxel = [2 * c[0] - 1 + o % 4, 2 * c[1] - 1 + o / 4 % 4, 2 * c[2] - 1 + o / 16];
-                if let Some(of) = self.still.get(&voxel) {
-                    still.push((voxel, of.friction));
-                }
-            }
-            for i in points(run) {
-                let v = self.points[i].x.map(|v| (v / size).floor() as i64);
-                for &(voxel, m) in still.iter().filter(|(s, _)| (0..3).all(|a| (s[a] - v[a]).abs() <= 1)) {
                     let stands = |a: usize, side: i64| {
                         let mut next = voxel;
                         next[a] += side;
                         self.still.contains_key(&next)
                     };
-                    let far = apart(
-                        (self.points[i].x, &turns[i], fill(i), &joined(i)),
-                        (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0, &stands),
-                        size,
-                    );
-                    meet(i, None, far, m, f64::INFINITY);
+                    let far = apart(seen, (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0, &stands), size);
+                    meet(p, None, far, m);
                 }
             }
         }
         meeting
+    }
+
+    /**
+     * What a step begins with, however its speeds are then found
+     * (`Begun`): the points' mass and momentum gathered to the sites, and
+     * how long it is, of `most` seconds at most, and shorter as matter
+     * moves, turns or strains fast: so that it never goes far between
+     * sites in one, and what turns stays as long as it was.
+     */
+    fn begin(&self, most: f64) -> Begun {
+        let h = self.spacing();
+        let d = 4.0 / (h * h);
+        let piece = pieces(&self.points, &self.index);
+        let (grid, reach, cubes) = gather(&self.crew, &self.points, &piece, h, |p| (p.v, p.c));
+        let n = grid.site.len();
+        // How long the step is: as the speeds gathered at the sites have it, how fast matter moves and turns or strains
+        // there, whatever it was told it did.
+        let speeds: Vec<V3> = (0..n).map(|i| scale(grid.momentum[i], 1.0 / grid.mass[i].max(1e-30))).collect();
+        let (fastest, quickest) = reach.iter().fold((0.0f64, 0.0f64), |(most, quick), r| {
+            let (v, c) = r.motion(&speeds, d);
+            (most.max(len(v)), quick.max(norm(&c)))
+        });
+        let mut dt = most.min(CARRY * h / fastest.max(1e-9)).min(TURN / quickest.max(1e-9));
+        // Gas presses on the matter about it, and shortens the step (`gas.rs`).
+        let (blown, leaking) = self.blown(&mut dt);
+        let still: Vec<bool> = (0..n).map(|i| self.held(grid.site[i], grid.anchored[i])).collect();
+        Begun { piece, grid, reach, cubes, speeds, still, dt, blown, leaking }
+    }
+
+    /**
+     * A step's end, of `dt` seconds, its points moving as `motion` has
+     * them: each carried and strained so, and the law's as it ends
+     * (`Point::yields`); gas having done its work (`leaking`); each point
+     * pressed as hard as what it met pressed it, each of `meeting` as
+     * `pressing` has it, N.
+     */
+    fn end(&mut self, leaking: &[(f64, f64)], motion: &[(V3, M3)], meeting: &[Meet], pressing: &[f64], dt: f64) {
+        self.spent(leaking, motion, dt);
+        let broke = std::sync::atomic::AtomicUsize::new(0);
+        self.crew.clone().fill(&mut self.points, |i, p| {
+            (p.v, p.c) = motion[i];
+            p.x = add(p.x, scale(p.v, dt));
+            p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
+            p.pressed = 0.0;
+            if p.yields() {
+                broke.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+        self.broke += broke.into_inner();
+        for (m, pressed) in meeting.iter().zip(pressing) {
+            m.sides().for_each(|(p, _)| self.points[p as usize].pressed += pressed);
+        }
+        self.time += dt;
+    }
+
+    /** Whether matter lies still (`SETTLED`), having moved no faster than `began` m/s as `over` seconds of it began. */
+    fn lies(&self, began: f64, over: f64) -> bool {
+        self.gas.is_empty() && began.max(self.fastest()) < SETTLED * len(self.gravity) * over
     }
 
     /**
@@ -1014,21 +1127,9 @@ impl Field {
         let began = self.fastest();
         let h = self.spacing();
         let d = 4.0 / (h * h);
-        let piece = pieces(&self.points, &self.index);
         let crew = &self.crew.clone();
-        let (grid, reach, cubes) = gather(crew, &self.points, &piece, h, |p| (p.v, p.c));
+        let Begun { piece, grid, reach, cubes, speeds, still, dt, blown, leaking } = self.begin(most);
         let n = grid.site.len();
-        // How long the step is: as the speeds gathered at the sites have it, how fast matter moves and turns or strains
-        // there, whatever it was told it did.
-        let speeds: Vec<V3> = (0..n).map(|i| scale(grid.momentum[i], 1.0 / grid.mass[i].max(1e-30))).collect();
-        let (fastest, quickest) = reach.iter().fold((0.0f64, 0.0f64), |(most, quick), r| {
-            let (v, c) = r.motion(&speeds, d);
-            (most.max(len(v)), quick.max(norm(&c)))
-        });
-        let mut dt = most.min(CARRY * h / fastest.max(1e-9)).min(TURN / quickest.max(1e-9));
-        // Gas presses on the matter about it, and shortens the step (`gas.rs`).
-        let (blown, leaking) = self.blown(&mut dt);
-        let still: Vec<bool> = (0..n).map(|i| self.held(grid.site[i], grid.anchored[i])).collect();
         // How hard each point would be held out of what it meets, as stiff as it is.
         let held: Vec<f64> = self
             .points
@@ -1038,7 +1139,9 @@ impl Field {
                 p.mass + (m.mu2 + m.lambda) * p.volume * d * dt * dt
             })
             .collect();
-        let meeting = self.meeting(&piece, &held, dt);
+        // Each two that meet, held apart as stiff as the softer.
+        let softer = |m: &Meet| m.sides().map(|(p, _)| held[p as usize]).fold(f64::INFINITY, f64::min);
+        let meeting: Vec<Meet> = self.meeting(&self.near(0.0), &piece, dt).into_iter().map(|m| Meet { held: softer(&m), ..m }).collect();
         // From the speeds gathered: what lies still is found still at once, what falls in a few rounds.
         let mut v: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { speeds[i] }).collect();
         // Enough, were the sites' speeds `v`: what is left unbalanced at each site small beside what they change its momentum
@@ -1245,25 +1348,10 @@ impl Field {
             before = Some(unbalanced);
             slid = Some(sliding);
         }
-        self.spent(&leaking, &motion, dt);
-        let broke = std::sync::atomic::AtomicUsize::new(0);
-        crew.fill(&mut self.points, |i, p| {
-            (p.v, p.c) = motion[i];
-            p.x = add(p.x, scale(p.v, dt));
-            p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
-            if p.yields() {
-                broke.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            }
-        });
-        self.broke += broke.into_inner();
-        self.settled = self.gas.is_empty() && began.max(self.fastest()) < SETTLED * fall;
-        self.points.iter_mut().for_each(|p| p.pressed = 0.0);
-        for m in &meeting {
-            let back = m.held * (m.rise - dot(by(m, &motion), m.out)).max(0.0) / dt;
-            m.sides().for_each(|(p, _)| self.points[p as usize].pressed += back);
-        }
+        let pressing: Vec<f64> = meeting.iter().map(|m| m.held * (m.rise - dot(by(m, &motion), m.out)).max(0.0) / dt).collect();
+        self.end(&leaking, &motion, &meeting, &pressing, dt);
+        self.settled = self.lies(began, dt);
         self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
-        self.time += dt;
         dt
     }
 }

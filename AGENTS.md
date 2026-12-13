@@ -15,6 +15,7 @@ Entry point for AI agents working on this codebase. Read this first.
 | [docs/checks.md](docs/checks.md) | The contract worlds keep, checks of places and directions, what generating costs | A world's check or cost fails |
 | [docs/light.md](docs/light.md) | Light: what the prototype gets wrong, what was tried, what it costs | Touching `light/` or native's lighting |
 | [docs/mechanics.md](docs/mechanics.md) | Mechanics on the voxels: one law of matter that stands, bends, breaks, falls and flows | Touching `matter/` or `native/src/mechanics.rs` |
+| [docs/physics.md](docs/physics.md) | Physics, a plan: what the worlds are to do, a model for it, what was measured on the way | Deciding what mechanics is to become |
 | [docs/statics.md](docs/statics.md) | Statics, an experiment kept without its code: what stands and what falls, what was measured | Measuring what coarse cells bear |
 | [docs/sway.md](docs/sway.md) | Sway, an experiment: small motion about rest, a field on the lattice; what was measured | Touching `sway/` or `native/src/sway.rs` |
 | [docs/reading.md](docs/reading.md) | Work by others near ours: physics on a voxel lattice, at many levels, that breaks | Looking for how others did it |
@@ -133,6 +134,7 @@ matter/                      # Mechanics: one law of matter, by the material poi
 ├── src/lib.rs               # The law: points, each of what its host says; what bears, slides and parts; pieces, contacts, meets; a step; a blast
 ├── src/gas.rs               # A blast's gas, a rule beside the law: what presses on matter while it is shut in
 ├── src/solve.rs             # A step's speeds at the sites: conjugate gradients, a cycle over the octree's groups each round
+├── src/tick.rs              # Ticks, an experiment (docs/physics.md): a step with nothing to solve, for matter soft enough
 ├── src/crew.rs              # Threads a host lends it, a step's work shared among them, found the same however many
 ├── src/host.rs              # What a host tells it of the world, and is told to show
 ├── src/tests.rs             # What falls, tumbles, sags, breaks, topples, slides, slumps; a post cut through; a crater

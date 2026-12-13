@@ -68,6 +68,9 @@ as much as it is pressed for any speed but the least, and sticking only as it cr
 A step is implicit (backward Euler),
 so wood takes steps as long as matter moving lets it,
 not the microseconds sound takes across a voxel of it.
+Matter soft enough needs none of it:
+a step by ticks (`Field::ticks`), an experiment, moves it by what it bears as each begins
+([physics.md](physics.md), "What was measured").
 
 What friction may bear is held, while the speeds are sought,
 as it was pressed when the step began: each point's shear, each meet's rub.
