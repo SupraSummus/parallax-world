@@ -127,6 +127,19 @@ What [mechanics.md](mechanics.md) does: `matter/` is the material point method;
   modes an element's few points do not strain, held by a little stiffness.
 - Fei, Guo, Jiang, [easing dissipation and ringing in MPM](https://arxiv.org/abs/2104.02908) (2021):
   FLIP blended into APIC keeps energy the grid loses; tried, it kept energy that moved nothing.
+- Li, Li, Jiang, [inelasticity for optimization time integration](https://doi.org/10.1145/3528223.3530072) (2022):
+  plasticity by return mapping gives a step no function to be the least of;
+  theirs is made to have one, for sand, snow and metal.
+  `matter/` holds what friction may bear over a solve, to the same end.
+- Castro, Permenter, Han, [a convex formulation of compliant contact](https://arxiv.org/abs/2110.10107) (2021);
+  Zong and others, [the same for MPM against rigid bodies](https://arxiv.org/abs/2403.13783) (2024):
+  contact and friction as the least of one convex function, sought by Newton's steps along which it is searched exactly.
+  The step `matter/` takes, friction lagged where theirs is made convex.
+- Larionov and others, [implicit frictional dynamics with soft constraints](https://arxiv.org/abs/2211.10618) (2022):
+  it is friction lagged, not friction smoothed, that slips where it should stick.
+- Cao and others, [compressible flow, shock waves and fracturing solids](https://doi.org/10.1145/3519595) (2022):
+  air as a field on the grid the points are gathered to, pressing them and pressed by them;
+  what a blast's gas would be, and wind.
 
 - Kamrin, Rycroft, Nave, [the reference map technique](https://www.math.mcgill.ca/jcnave/papers/elasticity.pdf) (2012):
   each node of a fixed grid keeps where its matter came from, as `Site` does,

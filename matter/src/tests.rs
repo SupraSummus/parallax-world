@@ -150,9 +150,8 @@ fn top(field: &Field) -> f64 {
 
 /**
  * A beam out of a wall, over the ground: of matter strong enough it
- * holds, at rest; of weaker it breaks first at the wall, where it bears
- * most, and falls. Landing, it may break again; it does not come to rest
- * (docs/todo.md, "Mechanics").
+ * holds; of weaker it breaks first at the wall, where it bears most,
+ * and falls. Landing, it may break again. Either comes to rest.
  */
 #[test]
 fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall() {
@@ -165,8 +164,8 @@ fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall() {
         }
         let far = field.points.iter().filter(|p| p.broken && p.voxel[0] > 4).count();
         let rests = settled(&mut field, 4.0);
+        assert!(rests, "{strong}: not at rest");
         if holds {
-            assert!(rests, "{strong}: not at rest");
             assert!(field.broke == 0 && top(&field) > 7.5 * SIZE - 0.01, "{strong}: broke {}, as high as {}", field.broke, top(&field));
         } else {
             assert!(field.broke > 0 && far == 0, "{strong}: broke {} first, {far} of them far from the wall", field.broke);
@@ -259,18 +258,30 @@ fn soil_broken_slumps_into_a_heap() {
     assert!(slope < SOIL.friction * 1.3 && high < 12.0 * SIZE, "{high} m high, {wide} m wide");
 }
 
-/** Soil, the ground below it standing still, a blast under its face: what is struck is thrown out, and leaves a hole. */
+/**
+ * Soil, the ground below it standing still, gas let go half a metre
+ * under its face: what is over it is thrown out, and leaves a hole. As
+ * hard however long the steps: in steps a tenth as long at most, the
+ * soil goes up as fast.
+ */
 #[test]
 fn soil_blasted_leaves_a_crater() {
-    let ground = voxels([-16, -10, -16], [16, -8, 16]);
-    let soil = voxels([-16, -8, -16], [16, 0, 16]);
-    let mut field = world(&[SOIL], &ground, &of(&soil, 0), true);
-    let at = [0.0, -0.25, 0.0];
-    field.blast(at, 1.0, 3e5);
-    run(&mut field, 0.3, 0.01);
+    let ground = voxels([-12, -10, -12], [12, -8, 12]);
+    let soil = voxels([-12, -8, -12], [12, 0, 12]);
+    let at = [0.0, -0.5, 0.0];
+    let blasted = |most: f64| {
+        let mut field = world(&[SOIL], &ground, &of(&soil, 0), true);
+        field.gas(at, 0.0, 3e5);
+        run(&mut field, 0.05, most);
+        let up: f64 = field.points.iter().map(|p| p.mass * p.v[1]).sum();
+        (field, up)
+    };
+    let ((mut field, up), (_, finely)) = (blasted(0.01), blasted(0.001));
+    assert!((up / finely - 1.0).abs() < 0.1, "going up with {up} kg m/s, {finely} in short steps");
+    run(&mut field, 0.1, 0.01);
     let left = field.points.iter().filter(|p| len(sub(p.x, at)) < 0.4).count();
     let thrown = field.points.iter().filter(|p| p.x[1] > 0.25).count();
-    assert!(left < 20 && thrown > 50, "{left} left in the hole, {thrown} thrown over it");
+    assert!(left < 30 && thrown > 200, "{left} left in the hole, {thrown} thrown over it");
 }
 
 /** A post cut through, toppling off its stump, thick enough that threads share each part of a step: it is where it is stepped alone, to the last bit. */
@@ -395,6 +406,26 @@ fn friction_stops_what_slides_alike_whatever_its_weight_size_or_way() {
             material.rho
         );
     }
+}
+
+/**
+ * A voxel a little over the edge of another, and into it, meets it
+ * there where neither's piece goes on. Not where the other's goes on
+ * past that edge, or its own back over it: the voxel next to either
+ * meets flat on instead, and what slides over a floor of voxels does not
+ * catch on their edges.
+ */
+#[test]
+fn a_voxel_over_an_edge_meets_it_only_where_no_piece_goes_on() {
+    let (alone, east, west) =
+        (|_: usize, _: i64| false, |k: usize, side: i64| (k, side) == (0, 1), |k: usize, side: i64| (k, side) == (0, -1));
+    let meets = |its: &dyn Fn(usize, i64) -> bool, others: &dyn Fn(usize, i64) -> bool| {
+        apart(([0.52, 0.98, 0.0], &ID, 1.0, its), ([0.0; 3], &ID, 1.0, others), 1.0).0 < 0.0
+    };
+    assert!(meets(&alone, &alone));
+    assert!(!meets(&alone, &east), "the other goes on past the edge");
+    assert!(!meets(&west, &alone), "its own goes on back over the other");
+    assert!(meets(&east, &west), "both go on, away from each other");
 }
 
 /**
