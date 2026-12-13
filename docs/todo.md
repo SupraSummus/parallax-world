@@ -808,17 +808,29 @@ Numbers are for the forest at 1280×800, as measured when written.
   A tree of the forest felled onto one felled before, in the same world,
   moved till `LONGEST` and took a hundred times as long as it moved,
   where the two before it took five;
-  the broken voxels of a beam out of a wall (`matter/src/tests.rs`) hop for seconds,
-  and as rounding has them, settle within the test's time or do not.
+  the broken voxels of a beam out of a wall (`matter/src/tests.rs`) creep under it for seconds,
+  six of them keeping most of its steps from settling.
   A heap of soil slumped (`matter/src/tests.rs`) creeps on, its top sinking,
   long after it should rest.
+  Two causes were found, neither mended
+  ([mechanics.md](mechanics.md), "Tried before, and not kept").
+  Matter that begins to slide lets go of the shear it bore, all at once:
+  guessed to bear, it slides; guessed to slide, it bears.
+  And what parts keeps nothing of how far it parted:
+  each step it is guessed to part, is pressed together with nothing to resist,
+  and bears again, as stiff as wood.
+  Nor do Newton's guesses on the law as one thing settle, for soil.
+  A step wants a measure to go down by, as IPC has ([reading.md](reading.md)):
+  what friction bears bounded by the pressure as the step began,
+  in matter as it is where voxels meet,
+  so that a step is the least of an energy,
+  and a guess that overshoots is stepped back along till it is less.
 - **Backward Euler damps what rings** ([mechanics.md](mechanics.md), "What it gets wrong"):
   a blast keeps its momentum, not its energy, and throws soil slower than it would;
   what sways after a blow stops at once.
   What meets does not bounce: wood on wood stops dead.
-  Soft matter bounces some, but less the finer it is stepped
-  (two blocks head on: a restitution of 0.45 at 1 ms, 0.13 at 0.2 ms),
-  which backward Euler does not explain: it damps less the finer its steps.
+  Soft matter bounces some, alike however finely it is stepped
+  (two blocks head on: a restitution of 0.38).
   A step of the trapezoidal rule, or BDF2, would keep more,
   but rings where matter meets and stops.
 - **A blast in the ground throws none of it** (`Field::strike` in `native/src/mechanics.rs`):

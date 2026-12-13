@@ -862,16 +862,17 @@ impl<'a> System<'a> {
      * The speeds `v` at which `apply` gives `b`, each site kept as it is
      * held: by conjugate gradients, what the sites are held to kept out
      * of every round (Baraff and Witkin), each round going by a cycle
-     * over the levels, from `v` as it is. The rounds it took.
+     * over the levels, from `v` as it is, till what is left unbalanced,
+     * squared, is `enough` for the speeds found. The rounds it took.
      */
-    pub fn solve(&self, b: &[V3], v: &mut [V3], enough: f64, kept: &mut Kept) -> usize {
+    pub fn solve(&self, b: &[V3], v: &mut [V3], enough: impl Fn(&[V3]) -> f64, kept: &mut Kept) -> usize {
         let n = v.len();
         let mut av = vec![[0.0; 3]; n];
         self.apply(v, &mut av);
         let mut r: Vec<V3> = (0..n).map(|i| self.keep(i, sub(b[i], av[i]))).collect();
-        let balanced = |r: &[V3]| (0..n).map(|i| dot(r[i], r[i])).sum::<f64>() <= enough;
+        let balanced = |r: &[V3], v: &[V3]| (0..n).map(|i| dot(r[i], r[i])).sum::<f64>() <= enough(v);
         // As the last guess found them, they may do: then nothing is to be made of the levels.
-        if balanced(&r) {
+        if balanced(&r, v) {
             return 0;
         }
         let diagonal = self.diagonal();
@@ -920,7 +921,7 @@ impl<'a> System<'a> {
         let mut rz: f64 = (0..n).map(|i| dot(r[i], z[i])).sum();
         let mut ap = vec![[0.0; 3]; n];
         for round in 0..ROUNDS {
-            if balanced(&r) || rz <= 0.0 {
+            if balanced(&r, v) || rz <= 0.0 {
                 return round;
             }
             self.apply(&p, &mut ap);

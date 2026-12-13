@@ -112,9 +112,17 @@ const APART: f64 = 2.0;
 /** A step carries matter at most this much of the way between sites, and turns or strains it at most so far. */
 const CARRY: f64 = 0.25;
 const TURN: f64 = 0.02;
-/** The speeds at the sites are found till what is unbalanced is this much of their momentum, or what falling a step gives; in so many rounds at most. */
+/**
+ * The speeds at the sites are found till what is left unbalanced at each
+ * is this much of what the step changes its momentum by, or of what
+ * falling a step gives it; in so many rounds at most. Not of its
+ * momentum: a step is shorter the faster matter goes, and pushes it less,
+ * till all it is pushed by would be as good as balanced.
+ */
 const TOLERANCE: f64 = 1e-2;
 const ROUNDS: usize = 1000;
+/** What is left unbalanced at a site is found no nearer than this much of its momentum: as that is rounded. */
+const ROUNDING: f64 = 1e-9;
 /** How often a step guesses how its points answer and which voxels press each other, at most. */
 const GUESSES: usize = 6;
 /**
@@ -993,17 +1001,18 @@ impl Field {
         let mut rates: Vec<f64> = self.points.iter().map(|p| shearing(&p.c)).collect();
         // From the speeds gathered: what lies still is found still at once, what falls in a few rounds.
         let mut v: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { speeds[i] }).collect();
-        // Enough: what is left unbalanced at each site small beside its momentum, or what it gains falling a step: the
-        // pushes back from what stands still are read from it.
+        // Enough, were the sites' speeds `v`: what is left unbalanced at each site small beside what they change its momentum
+        // by over the step, or what it gains falling one: the pushes back from what stands still are read from it.
         let fall = len(self.gravity) * dt;
-        let enough = TOLERANCE
-            * TOLERANCE
-            * (0..n)
+        let enough = |v: &[V3]| {
+            (0..n)
+                .filter(|&i| !still[i])
                 .map(|i| {
-                    let speed = len(grid.momentum[i]) / grid.mass[i].max(1e-30) + fall;
-                    (grid.mass[i] * speed).powi(2)
+                    let (was, mass) = (grid.momentum[i], grid.mass[i]);
+                    (TOLERANCE * (len(sub(scale(v[i], mass), was)) + mass * fall) + ROUNDING * len(was)).powi(2)
                 })
-                .sum::<f64>();
+                .sum::<f64>()
+        };
         self.rounds = 0;
         let mut kept = solve::Kept::default();
         // The stiffest motion of the sites as the step before found it, where they are sites still.

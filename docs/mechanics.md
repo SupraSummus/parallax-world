@@ -83,7 +83,8 @@ so a point holds the sites it reaches to its own motion, by a little of its stif
 
 A step is short enough that matter goes less than a site in it,
 and turns or strains little (`CARRY`, `TURN`);
-its speeds are found till what is left unbalanced is small beside the sites' momentum
+its speeds are found till what is left unbalanced at each site
+is small beside what the step changes its momentum by, or what falling gives it
 (`TOLERANCE`).
 
 ## A blast
@@ -225,7 +226,46 @@ What lay turned was a staircase of sites meeting at edges, which hold on to noth
 a second fall took it apart, and each one cost it sites.
 
 In `matter/`:
-a step's guesses solved loosely till they held, then tightly:
+what a solve leaves unbalanced held small beside the sites' momentum:
+a step shortens as matter speeds up, its pushes with it,
+and past a speed they were all left out:
+what fell faster than 8 m/s, at sites a quarter of a metre apart,
+gained half of what it should,
+and what met bounced less the finer it was stepped.
+Beside each site's weight and the stress about it:
+it fell as it should, and a tree felled took over forty times as long.
+The error of the speeds held small by its energy, which a round of the solve finds:
+a round a step for what falls,
+but what meets pressed too hard or not at all,
+and a block slid stopped at two fifths of its way.
+What slides bearing a share of its shear as the step would leave it, were it whole,
+so that nothing jumps as matter begins to slide,
+where now it lets go of the shear it bore and bears as it flows:
+the share by its pressure as each guess finds it,
+a broken beam lay still a second after it fell,
+but soil slumped eight times too slowly, its guesses never holding;
+by its pressure as the step began, a heap crept a sixth as fast,
+but a blast threw half as much.
+A step found by Newton's method on the law as one thing,
+what matter bears of the stress it would bear whole, bounded twice,
+with no answers to guess:
+each guess solved about the last, as stiff as matter is there,
+till what it leaves unbalanced is small.
+What slides as stiff as it truly is, not at all along its sliding:
+wood stood, fell and broke as it does, and most steps of a broken beam settled,
+but soil's guesses swung, nearer balanced and further by turns,
+a slope of it flowed uphill, and a heap took fourteen times as long.
+As stiff all ways as across its sliding:
+the slope flowed, and the heap stayed too steep.
+Half the way back wherever a guess left more unbalanced:
+the swing went, but each guess only halved what was left,
+and the broken beam took seven times as long.
+What is left unbalanced is nothing to go down by,
+and the law has no other while what friction bears is bounded by the pressure a guess finds.
+What meets guessed anew from the speeds a step begins with,
+not as the step before left it:
+a block that had bounced was stepped with no ground under it, and sank in.
+A step's guesses solved loosely till they held, then tightly:
 fewer rounds in a blast,
 but a tree felled lay down differently each time, and some never rested.
 A round led by the cycle and each site alone added,
