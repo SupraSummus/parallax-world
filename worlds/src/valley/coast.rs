@@ -25,7 +25,7 @@ use worldgen::world::Find;
 use super::Terrain;
 use super::badlands;
 use super::mountains::{Ranges, SEA};
-use super::town::{House, K as T, Style, thing};
+use super::town::{House, K as T, Style, building, inside, thing};
 use crate::forest::K as F;
 
 kinds! {
@@ -198,6 +198,18 @@ fn lighthouse([x, y, z]: Point, sea: f64, random: &mut Rng) -> Node {
     let front = -(r0 as i64);
     part.cut([-5, 0, front - 3], [5, m(2.1), front + 5]);
     part.paint([-5, 0, front + 5], [5, m(2.1), front + 6], T::door);
+    // Inside, hollow within walls THICK, a floor every few metres up it.
+    const THICK: f64 = 6.0;
+    let inner = move |v: f64| radius(v / tall) - THICK;
+    let inside = inside(&mut part, |part| {
+        part.lathe(up(1.0), up(tall - 2.0), move |t| inner(1.0 + t * (tall - 3.0)), 0, SOLID, Op::Carve);
+        let mut v = m(4.5) as f64;
+        while v < tall - m(2.0) as f64 {
+            part.lathe(up(v - 1.0), up(v + 1.0), inner(v), T::planks, SOLID, Op::Fill);
+            v += m(4.5) as f64;
+        }
+    });
+    let tower = building(tower, inside);
     // The gallery, a railing round it; the lantern, its glazing bars; its dome.
     let (top, rt) = (tall + 3.0, radius(1.0));
     let mut head = Vec::new();
@@ -226,13 +238,12 @@ fn lighthouse([x, y, z]: Point, sea: f64, random: &mut Rng) -> Node {
     // The keeper's cottage, landward, turned to face the tower.
     let (length, depth) = (m(8.0) + random.below(m(2.0) as u32) as i64, m(6.0));
     let far = r0 as i64 + m(4.0) + depth / 2;
-    let mut cottage = Vec::new();
     let house = frame.then(Frame::centred([0, 1, -far], [length, 0, depth], 2));
-    House::new(length, depth, 1, Style::of(random.next_u64())).build(&mut Part::new(house, &mut cottage), random);
+    let (cottage, _) = House::new(length, depth, 1, Style::of(random.next_u64())).build(house, random);
     Node::group(vec![
-        Child::new("tower", ANY_SIZE, thing(tower)),
+        Child::new("tower", ANY_SIZE, tower),
         Child::new("lantern", ANY_SIZE, Node::of(head)),
-        Child::new("cottage", ANY_SIZE, thing(cottage)),
+        Child::new("cottage", ANY_SIZE, cottage),
     ])
 }
 

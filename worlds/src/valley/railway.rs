@@ -29,7 +29,7 @@ use ground::land::{Columns, Pull, of_columns};
 use ground::plan::{Large, Plan, Sloped};
 use worldgen::build::thick;
 use worldgen::curve::{self, Curve, Near};
-use worldgen::frame::{Frame, Part, facing};
+use worldgen::frame::{Frame, facing};
 use worldgen::generator::{Kind, Layer, Node, Op, Population, Span};
 use worldgen::js;
 use worldgen::kinds;
@@ -44,7 +44,7 @@ use super::Terrain;
 use super::course::COURSE_SLOPE;
 use super::moor;
 use super::mountains;
-use super::town::{self, House, K as T, Style, Town, Towns, thing};
+use super::town::{self, House, K as T, Style, Town, Towns};
 use crate::forest::K as F;
 
 kinds! {
@@ -812,9 +812,7 @@ fn arch(e: i64) -> i64 {
 
 /** A station's building: a house of a style its seed picks, its front to the track. */
 fn building(s: &Station) -> Node {
-    let mut shapes = Vec::new();
-    House::new(BUILDING[0], BUILDING[1], 2, Style::of(s.seed)).build(&mut Part::new(s.frame(), &mut shapes), &mut Rng::new(s.seed));
-    thing(shapes)
+    House::new(BUILDING[0], BUILDING[1], 2, Style::of(s.seed)).build(s.frame(), &mut Rng::new(s.seed)).0
 }
 
 #[cfg(test)]

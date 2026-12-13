@@ -32,7 +32,7 @@ use worldgen::world::Find;
 use super::Terrain;
 use super::mountains::{self, K as M};
 use super::railway::Railway;
-use super::town::{House, K as T, ROOF, Style, gable_ends, thing};
+use super::town::{House, K as T, ROOF, Style, WALL, attic, building, floors, gable_ends, inside, rooms, thing};
 use crate::SURFACE;
 use crate::forest::K as F;
 
@@ -884,7 +884,7 @@ fn watchtower(s: &Site, random: &mut Rng) -> Node {
 /**
  * A wayside chapel: a stone nave, its gable to the path with an arched
  * door and a round window, lancets down its sides, an apse at the back,
- * a bell-cote with its bell over the front gable. Solid, measured far away.
+ * a bell-cote with its bell over the front gable. Hollow (`building`), measured far away.
  */
 fn chapel(s: &Site, random: &mut Rng) -> Node {
     let mut shapes = Vec::new();
@@ -893,10 +893,12 @@ fn chapel(s: &Site, random: &mut Rng) -> Node {
     let roof_kind: Kind = if random.chance(fx(0.6)) { T::slate.into() } else { T::roofRed.into() };
     let (width, top, rise) = (m(5.0), m(4.0), m(3.0));
     let length = s.size[1] - m(3.6);
-    let mut nave = part.within(Frame::at([(s.size[0] - width) / 2, 0, m(1.0)]));
+    let to_nave = Frame::at([(s.size[0] - width) / 2, 0, m(1.0)]);
+    let mut nave = part.within(to_nave);
     nave.add([-2, -m(1.5), -2], [width + 2, 2, length + 2], F::stone);
     nave.add([0, 0, 0], [width, top, length], stone);
     roof(&mut nave, [width, length], top, rise, 2, (stone, roof_kind));
+    const THICK: i64 = m(0.6);
     let c = width / 2;
     let [(front, _), (right, side), _, (left, _)] = walls(width, length);
     {
@@ -909,11 +911,14 @@ fn chapel(s: &Site, random: &mut Rng) -> Node {
         let v = (top + 7) as f64;
         wall.lathe([c as f64, v, 0.0], [c as f64, v, 2.0], 3.5, 0, SOLID, Op::Carve);
         wall.lathe([c as f64, v, 2.0], [c as f64, v, 3.0], 3.5, T::glass, SOLID, Op::Paint);
+        wall.lathe([c as f64, v, 3.0], [c as f64, v, THICK as f64], 3.5, 0, SOLID, Op::Carve);
     }
     for frame in [right, left] {
         let mut wall = nave.within(frame);
         for j in 0..3 {
-            arch(&mut wall, side * (2 * j + 1) / 6, m(1.4), 2, m(1.4), 2, Some(T::glass.into()));
+            let u = side * (2 * j + 1) / 6;
+            arch(&mut wall, u, m(1.4), 2, m(1.4), 2, Some(T::glass.into()));
+            arch(&mut wall.within(Frame::at([0, 0, 3])), u, m(1.4), 2, m(1.4), THICK - 3, None);
         }
     }
     // The apse: a half round at the back, lower, under a cone.
@@ -937,7 +942,15 @@ fn chapel(s: &Site, random: &mut Rng) -> Node {
     nave.gable([(c - 8) as f64, cap as f64, -2.0], [(c + 8) as f64, (cap + 6) as f64, 7.0], 2, roof_kind, Op::Fill);
     nave.add([c - 1, cap + 5, 2], [c + 1, cap + 5 + m(1.0), 4], T::iron);
     nave.add([c - 3, cap + 9, 2], [c + 3, cap + 11, 4], T::iron);
-    thing(shapes)
+    // Inside: walls THICK under a loft of boards, the apse open to it.
+    let inside = inside(&mut part, |part| {
+        let mut nave = part.within(to_nave);
+        rooms(&mut nave, [width, top, length], THICK);
+        attic(&mut nave, [width, length], top, THICK, rise as f64, m(0.5), 2);
+        nave.lathe([cu, 1.0, back], [cu, eaves - 3.0, back], r - THICK as f64, 0, SOLID, Op::Carve);
+        floors(&mut nave, [width, length], THICK, &[top], T::planks);
+    });
+    building(shapes, inside)
 }
 
 /**
@@ -988,13 +1001,11 @@ fn farmstead(s: &Site, random: &mut Rng) -> Node {
     let mut children = Vec::new();
     let (length, depth) = (m(10.0) + below(random, m(2.0)), m(7.0) + below(random, m(1.5)));
     let house = House { thatched: random.chance(fx(0.4)), ..House::new(length, depth, 1 + below(random, 2), Style::of(s.seed)) };
-    let mut shapes = Vec::new();
-    house.build(&mut Part::new(s.frame().then(Frame::at([m(2.5), 0, m(3.0)])), &mut shapes), random);
-    children.push(Child::new("house", ANY_SIZE, thing(shapes)));
+    let (house, _) = house.build(s.frame().then(Frame::at([m(2.5), 0, m(3.0)])), random);
+    children.push(Child::new("house", ANY_SIZE, house));
     let (length, depth) = (m(13.0) + below(random, m(3.0)), m(8.0));
-    let mut shapes = Vec::new();
-    barn(&mut Part::new(s.frame().then(Frame::at([su - m(2.5) - length, 0, sw - m(2.5) - depth])), &mut shapes), length, depth, random);
-    children.push(Child::new("barn", ANY_SIZE, thing(shapes)));
+    let barn = barn(s.frame().then(Frame::at([su - m(2.5) - length, 0, sw - m(2.5) - depth])), length, depth, random);
+    children.push(Child::new("barn", ANY_SIZE, barn));
     let mut shapes = Vec::new();
     well(&mut Part::new(s.frame().then(Frame::at([su - m(4.5), 0, m(7.0)])), &mut shapes), random);
     children.push(Child::new("well", ANY_SIZE, thing(shapes)));
@@ -1046,7 +1057,9 @@ fn farmstead(s: &Site, random: &mut Rng) -> Node {
 }
 
 /** A barn in its frame, `length` along its front and `depth` back: red boards on a stone footing, timbered corners, a steep roof, doors to the yard, a hayloft. */
-fn barn(part: &mut Part, length: i64, depth: i64, random: &mut Rng) {
+fn barn(frame: Frame, length: i64, depth: i64, random: &mut Rng) -> Node {
+    let mut shapes = Vec::new();
+    let part = &mut Part::new(frame, &mut shapes);
     let top = m(4.0);
     let (boards, timber): (Kind, Kind) = (T::faluRed.into(), F::bark.into());
     let roof_kind: Kind = if random.chance(Fx::HALF) { T::thatch.into() } else { T::roofBrown.into() };
@@ -1057,6 +1070,12 @@ fn barn(part: &mut Part, length: i64, depth: i64, random: &mut Rng) {
     }
     part.paint([0, top - 3, 0], [length, top, depth], timber);
     roof(part, [length, depth], top, m(3.6), 0, (boards, roof_kind));
+    // Inside: one room up to the hayloft's boards under the roof.
+    let inside = inside(part, |part| {
+        rooms(part, [length, top, depth], WALL);
+        attic(part, [length, depth], top, WALL, m(3.6) as f64, m(0.5), 0);
+        floors(part, [length, depth], WALL, &[top], T::planks);
+    });
     // Double doors in the front, planked, braced across.
     let c = length / 2;
     let (half, tall) = (m(1.6), m(3.2));
@@ -1068,7 +1087,8 @@ fn barn(part: &mut Part, length: i64, depth: i64, random: &mut Rng) {
     let [_, (gable, _), _, _] = walls(length, depth);
     let mut end = part.within(gable);
     end.cut([depth / 2 - 6, top + 2, 0], [depth / 2 + 6, top + 2 + m(1.2), 3]);
-    end.paint([depth / 2 - 6, top + 2, 3], [depth / 2 + 6, top + 2 + m(1.2), 4], F::hay);
+    end.add([depth / 2 - m(1.6), top + 1, WALL], [depth / 2 + m(1.6), top + 2 + m(0.8), WALL + m(2.0)], F::hay);
+    building(shapes, inside)
 }
 
 /** A well: a ring of stone with water down in it, two posts and a little roof. */
@@ -1114,8 +1134,9 @@ fn windmill(s: &Site, random: &mut Rng) -> Node {
     let front = cw - r0 as i64;
     part.cut([cu - 5, 0, front - 3], [cu + 5, m(2.1), front + 5]);
     part.paint([cu - 5, 0, front + 5], [cu + 5, m(2.1), front + 6], T::door);
+    const THICK: i64 = 6;
     for (v, (du, dw)) in [(m(6.0), (1, 0)), (m(4.8), (-1, 0)), (m(7.5), (0, 1)), (m(7.0), (0, -1))] {
-        // Cut two units either way of the wall's face, three across; its glass a unit in behind.
+        // Cut two units either way of the wall's face, three across; its glass a unit in behind, the wall cut on behind it.
         let r = (r0 + (r1 - r0) * v as f64 / h as f64) as i64;
         let (pu, pw) = (cu + du * r, cw + dw * r);
         let cut = |p: i64, d: i64| if d == 0 { (p - 3, p + 3) } else { (p - 2, p + 2) };
@@ -1124,10 +1145,17 @@ fn windmill(s: &Site, random: &mut Rng) -> Node {
             -1 => (p + 2, p + 3),
             _ => (p - 3, p + 3),
         };
+        let behind = |p: i64, d: i64| match d {
+            1 => (p - THICK - 1, p - 3),
+            -1 => (p + 3, p + THICK + 1),
+            _ => (p - 3, p + 3),
+        };
         let ((u0, u1), (w0, w1)) = (cut(pu, du), cut(pw, dw));
         part.cut([u0, v, w0], [u1, v + 7, w1]);
         let ((u0, u1), (w0, w1)) = (glass(pu, du), glass(pw, dw));
         part.paint([u0, v, w0], [u1, v + 7, w1], T::glass);
+        let ((u0, u1), (w0, w1)) = (behind(pu, du), behind(pw, dw));
+        part.cut([u0, v, w0], [u1, v + 7, w1]);
     }
     // The cap, its windshaft out of the front, a hub.
     let cap: Kind = if random.chance(Fx::HALF) { T::thatch.into() } else { T::roofBrown.into() };
@@ -1136,6 +1164,15 @@ fn windmill(s: &Site, random: &mut Rng) -> Node {
     let hub_w = cw - r1 as i64 - m(1.4);
     part.capsule([u, hub_v as f64, w], [u, hub_v as f64, hub_w as f64], 2.0, F::deadwood, Op::Fill);
     part.ball([u, hub_v as f64, hub_w as f64], 3.5, F::deadwood, Op::Fill);
+    // Inside, hollow within walls THICK; a floor of boards at the stage and one under the cap.
+    let inner = move |v: f64| r0 + (r1 - r0) * v / h as f64 - THICK as f64;
+    let inside = inside(&mut part, |part| {
+        part.lathe([u, 1.0, w], [u, (h - 2) as f64, w], move |t| inner(1.0 + t * (h - 3) as f64), 0, SOLID, Op::Carve);
+        for v in [m(3.6) + 1, m(8.6)] {
+            part.lathe([u, (v - 1) as f64, w], [u, (v + 1) as f64, w], inner(v as f64), T::planks, SOLID, Op::Fill);
+        }
+    });
+    let tower = building(shapes, inside);
     // Four sails in a cross, each a stock with its cloth on one side, barred across.
     let mut sails = Vec::new();
     let mut part = Part::new(s.frame(), &mut sails);
@@ -1164,7 +1201,7 @@ fn windmill(s: &Site, random: &mut Rng) -> Node {
         rect(&mut part, at(inner, outer - 1), at(length, outer), (w0, w1), bars, true);
     }
     Node::group(vec![
-        Child::new("tower", ANY_SIZE, thing(shapes)),
+        Child::new("tower", ANY_SIZE, tower),
         Child::new("stage", ANY_SIZE, Node::of(stage)),
         Child::new("sails", ANY_SIZE, thing(sails)),
     ])

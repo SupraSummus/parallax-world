@@ -210,10 +210,10 @@ spawn            4         0         0         0         0         0         0  
 spawn            4         0         0         0         0         0         0     16384     16384         0         0         0 sea
 spawn            4         0         0         0         0         0         0      8192     14454         0         0         0 railway
 spawn            4         0         0         0         0         0         0     16384    285404         0         0         0 trees
-spawn            4         1         1        32         0     62752     88008         0         4         0         0      5756 towns
+spawn            4         1         1        40         0     62762     88008         0         4         0         0      5766 towns
 spawn            4         0         0         0         0         0         0         0       328         0         0         0 badlands' formations
 spawn            4         0         0         0         0         0         0         0        16         0         0         0 coast
-spawn            4         2         2         2         0      5828     13804         0        69         0         0       354 landmarks
+spawn            4         2         2         3         0      5992     13804         0        69         0         0       354 landmarks
 spawn            4         1         0         0         0         0         0         0         6         0         0         0 stations
 spawn            4       122        15        10         0        28         0         0      1789         0         0        24 boulders
 spawn            4        76        23         8         0       806         0         0      3864         0         0       176 logs
@@ -262,10 +262,10 @@ spawn            5         0         0         0         0         0         0  
 spawn            5         0         0         0         0         0         0     16384     16384         0         0         0 sea
 spawn            5         0         0         0         0         0         0     12288     24626         0         0         0 railway
 spawn            5         0         0         0         0         0         0     16384    255835         0         0         0 trees
-spawn            5         1         1       118         0     41356     58996         0         5         0         0      5998 towns
+spawn            5         1         1       135         0     41983     58996         0         5         0         0      5953 towns
 spawn            5         0         0         0         0         0         0         0       733         0         0         0 badlands' formations
 spawn            5         0         0         0         0         0         0         0        36         0         0         0 coast
-spawn            5         5         5         5         0      2266      5709         0       233         0         0        76 landmarks
+spawn            5         5         5         7         0      2469      5709         0       233         0         0        72 landmarks
 spawn            5         1         1         0         0         0         0         0         7         0         0         0 stations
 spawn            5         0         0         0         0         0         0         0      2304         0         0         0 water
 spawn            5       638        82         3         0        24         0         0      5670         0         0         8 haystacks
@@ -308,10 +308,10 @@ spawn            6         0         0         0         0         0         0  
 spawn            6         0         0         0         0         0         0     16384     16384         0         0         0 sea
 spawn            6         0         0         0         0         0         0     12288     19450         0         0         0 railway
 spawn            6         0         0         0         0         0         0     16384    245417         0         0         0 trees
-spawn            6         1         1       314         0     26022     22419         0         6         0         0      6140 towns
+spawn            6         1         1       338         0     26465     22419         0         6         0         0      6163 towns
 spawn            6         0         0         0         0         0         0         0      2106         0         0         0 badlands' formations
 spawn            6         0         0         0         0         0         0         0       121         0         0         0 coast
-spawn            6         8         8         9         0      1334      2677         0       794         0         0        36 landmarks
+spawn            6         8         8        11         0      1446      2677         0       794         0         0        32 landmarks
 spawn            6         1         1         0         0         0         0         0         8         0         0         0 stations
 spawn            6         0         0         0         0         0         0         0      6400         0         0         0 water
 spawn            6        24         3         3         0        24         0         0       267         0         0         8 moor boulders
@@ -356,11 +356,11 @@ spawn            7         0         0         0         0         0         0  
 spawn            7         0         0         0         0         0         0     16384     16384         0         0         0 sea
 spawn            7         0         0         0         0         0         0      8192     12014         0         0         0 railway
 spawn            7         0         0         0         0         0         0     16384    258763         0         0         0 trees
-spawn            7         1         1       357         0     23428     12326         0         9         0         0      5914 towns
+spawn            7         1         1       389         0     23666     12326         0         9         0         0      5936 towns
 spawn            7         0         0         0         0         0         0         0      7012         0         0         0 badlands' formations
 spawn            7         0         0         0         0         0         0         0       441         0         0         0 coast
-spawn            7        11        11        24         0      8641      3409         0      3041         0         0      1144 landmarks
-spawn            7         1         1         2         0      1018       392         0        11         0         0        14 stations
+spawn            7        11        11        28         0      8970      3409         0      3041         0         0      1144 landmarks
+spawn            7         1         1         3         0      1011       392         0        11         0         0         7 stations
 spawn            7         0         0         0         0         0         0     16384     32796         0         0         0 water
 spawn            7         1         1        13         0        96         0         0      1601         0         0        96 steadings
 spawn            7         0         0         0         0         0         0     16384     45453         0         0         0 mist
@@ -403,11 +403,11 @@ spawn            8         0         0         0         0         0         0  
 spawn            8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 spawn            8         0         0         0         0         0         0      5120      7157         0         0         0 railway
 spawn            8         0         0         0         0         0         0     16384    258765         0         0         0 trees
-spawn            8         2         2      1241         0     51190     18599         0        14         0         0     11897 towns
+spawn            8         2         2      1321         0     51446     18599         0        14         0         0     11894 towns
 spawn            8         0         0         0         0         0         0         0     26574         0         0         0 badlands' formations
 spawn            8         0         0         0         0         0         0         0      1600         0         0         0 coast
-spawn            8        28        28        74         0     19367      4813         0     11703         0         0      1144 landmarks
-spawn            8         2         2         4         0      1969       432         0        18         0         0         6 stations
+spawn            8        28        28        87         0     20033      4813         0     11703         0         0      1144 landmarks
+spawn            8         2         2         6         0      1970       432         0        18         0         0         6 stations
 spawn            8         0         0         0         0         0         0     16384     32817         0         0         0 water
 spawn            8         5         1        13         0        96         0         0      5934         0         0        96 steadings
 spawn            8         0         0         0         0         0         0     16384     42388         0         0         0 mist
@@ -550,7 +550,7 @@ town             2         0         0         0         0         0         0  
 town             2         0         0         0         0         0         0         0         0         0         0         0 sea
 town             2         0         0         0         0         0         0         0         0         0         0         0 railway
 town             2        11        11        35         0     12655         0         0      1851         0         0      8703 trees
-town             2         1         1       227         0    276418    226337         0         3         0         0    115196 towns
+town             2         1         1       231         0    276415    226337         0         3         0         0    115193 towns
 town             2         0         0         0         0         0         0         0       134         0         0         0 badlands' formations
 town             2         0         0         0         0         0         0         0         4         0         0         0 coast
 town             2         1         1         0         0         0         0         0        18         0         0         0 landmarks
@@ -599,10 +599,10 @@ town             3         0         0         0         0         0         0  
 town             3         0         0         0         0         0         0         0         0         0         0         0 sea
 town             3         0         0         0         0         0         0         0         0         0         0         0 railway
 town             3       354       348      4262         0    234284         0         0     23265         0         0      2545 trees
-town             3         1         1       235         0    418173    511268         0         3         0         0     35987 towns
+town             3         1         1       243         0    418175    511268         0         3         0         0     35989 towns
 town             3         0         0         0         0         0         0         0       201         0         0         0 badlands' formations
 town             3         0         0         0         0         0         0         0         6         0         0         0 coast
-town             3         1         1         6         0     52741    102784         0        33         0         0      2015 landmarks
+town             3         1         1         7         0     52853    102784         0        33         0         0      2015 landmarks
 town             3         0         0         0         0         0         0         0         0         0         0         0 stations
 town             3        24        24        22         0      1172         0         0      1226         0         0       128 boulders
 town             3        22        18        14         0      1154         0         0      2902         0         0       142 logs
@@ -649,11 +649,11 @@ town             4         0         0         0         0         0         0  
 town             4         0         0         0         0         0         0         0         0         0         0         0 sea
 town             4         0         0         0         0         0         0      8192     14428         0         0         0 railway
 town             4         0         0         0         0         0         0     16384    284152         0         0         0 trees
-town             4         1         1       235         0     66452     91298         0         3         0         0      8625 towns
+town             4         1         1       243         0     66472     91298         0         3         0         0      8645 towns
 town             4         0         0         0         0         0         0         0       328         0         0         0 badlands' formations
 town             4         0         0         0         0         0         0         0        12         0         0         0 coast
-town             4         3         3        10         0     20733     53100         0        77         0         0       425 landmarks
-town             4         1         1         2         0     12208     14960         0         5         0         0       728 stations
+town             4         3         3        11         0     20761     53100         0        77         0         0       425 landmarks
+town             4         1         1         3         0     12194     14960         0         5         0         0       714 stations
 town             4       133       131       127         0      2032         0         0      5867         0         0        96 boulders
 town             4        71        68        63         0      8259         0         0     10193         0         0       320 logs
 town             4         0         0         0         0         0         0         0      1024         0         0         0 water
@@ -701,11 +701,11 @@ town             5         0         0         0         0         0         0  
 town             5         0         0         0         0         0         0         0         0         0         0         0 sea
 town             5         0         0         0         0         0         0     12288     24626         0         0         0 railway
 town             5         0         0         0         0         0         0     16384    255835         0         0         0 trees
-town             5         1         1       296         0     42961     58996         0         5         0         0      7603 towns
+town             5         1         1       313         0     43588     58996         0         5         0         0      7558 towns
 town             5         0         0         0         0         0         0         0       733         0         0         0 badlands' formations
 town             5         0         0         0         0         0         0         0        36         0         0         0 coast
-town             5         5         5        14         0     11781     14963         0       233         0         0       196 landmarks
-town             5         1         1         2         0      2674      2964         0         7         0         0       171 stations
+town             5         5         5        16         0     11984     14963         0       233         0         0       196 landmarks
+town             5         1         1         3         0      2673      2964         0         7         0         0       170 stations
 town             5         0         0         0         0         0         0         0      2304         0         0         0 water
 town             5       638       164         3         0        24         0         0     18969         0         0         8 haystacks
 town             5        11        11        11         0        76         0         0       272         0         0         8 moor boulders
@@ -747,11 +747,11 @@ town             6         0         0         0         0         0         0  
 town             6         0         0         0         0         0         0         0         0         0         0         0 sea
 town             6         0         0         0         0         0         0     12288     19450         0         0         0 railway
 town             6         0         0         0         0         0         0     16384    245417         0         0         0 trees
-town             6         1         1       318         0     26075     22419         0         6         0         0      6193 towns
+town             6         1         1       342         0     26518     22419         0         6         0         0      6216 towns
 town             6         0         0         0         0         0         0         0      2106         0         0         0 badlands' formations
 town             6         0         0         0         0         0         0         0       121         0         0         0 coast
-town             6         8         8        15         0      4385      4729         0       794         0         0       192 landmarks
-town             6         1         1         2         0      1385       864         0         8         0         0        33 stations
+town             6         8         8        17         0      4497      4729         0       794         0         0       192 landmarks
+town             6         1         1         3         0      1381       864         0         8         0         0        29 stations
 town             6         0         0         0         0         0         0         0      6400         0         0         0 water
 town             6        24        24        24         0       184         0         0       447         0         0         8 moor boulders
 town             6         0         0         0         0         0         0         0       441         0         0         0 steadings
@@ -795,11 +795,11 @@ town             7         0         0         0         0         0         0  
 town             7         0         0         0         0         0         0         0         0         0         0         0 sea
 town             7         0         0         0         0         0         0      8192     12014         0         0         0 railway
 town             7         0         0         0         0         0         0     16384    258763         0         0         0 trees
-town             7         1         1       357         0     23428     12326         0         9         0         0      5914 towns
+town             7         1         1       389         0     23666     12326         0         9         0         0      5936 towns
 town             7         0         0         0         0         0         0         0      7012         0         0         0 badlands' formations
 town             7         0         0         0         0         0         0         0       441         0         0         0 coast
-town             7        11        11        24         0      8665      3409         0      3041         0         0      1168 landmarks
-town             7         1         1         2         0      1018       392         0        11         0         0        14 stations
+town             7        11        11        28         0      8994      3409         0      3041         0         0      1168 landmarks
+town             7         1         1         3         0      1011       392         0        11         0         0         7 stations
 town             7         0         0         0         0         0         0     16384     32796         0         0         0 water
 town             7         1         1        13         0        96         0         0      1601         0         0        96 steadings
 town             7         0         0         0         0         0         0     16384     45453         0         0         0 mist
@@ -842,11 +842,11 @@ town             8         0         0         0         0         0         0  
 town             8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 town             8         0         0         0         0         0         0      5120      7157         0         0         0 railway
 town             8         0         0         0         0         0         0     16384    258765         0         0         0 trees
-town             8         2         2      1241         0     51190     18599         0        14         0         0     11897 towns
+town             8         2         2      1321         0     51446     18599         0        14         0         0     11894 towns
 town             8         0         0         0         0         0         0         0     26574         0         0         0 badlands' formations
 town             8         0         0         0         0         0         0         0      1600         0         0         0 coast
-town             8        28        28        74         0     19367      4813         0     11703         0         0      1144 landmarks
-town             8         2         2         4         0      1969       432         0        18         0         0         6 stations
+town             8        28        28        87         0     20033      4813         0     11703         0         0      1144 landmarks
+town             8         2         2         6         0      1970       432         0        18         0         0         6 stations
 town             8         0         0         0         0         0         0     16384     32817         0         0         0 water
 town             8         5         5        54         0       400         0         0      5934         0         0       112 steadings
 town             8         0         0         0         0         0         0     16384     42388         0         0         0 mist
@@ -1243,11 +1243,11 @@ mountainside     8         0         0         0         0         0         0  
 mountainside     8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 mountainside     8         0         0         0         0         0         0      6144      8297         0         0         0 railway
 mountainside     8         0         0         0         0         0         0     16384    257049         0         0         0 trees
-mountainside     8         3         3      1564         0    110170     49973         0        16         0         0     16812 towns
+mountainside     8         3         3      1766         0    110298     49973         0        16         0         0     16781 towns
 mountainside     8         2         2         5         0       160         0         0     26625         0         0       160 badlands' formations
 mountainside     8         0         0         0         0         0         0         0      1600         0         0         0 coast
-mountainside     8        28        28        75         0     28469      6064         0     11700         0         0      1192 landmarks
-mountainside     8         3         3         6         0      3205       798         0        22         0         0         6 stations
+mountainside     8        28        28        86         0     28778      6064         0     11700         0         0      1192 landmarks
+mountainside     8         3         3         9         0      3201       798         0        22         0         0         4 stations
 mountainside     8         0         0         0         0         0         0     16384     32797         0         0         0 water
 mountainside     8         4         4        57         0       416         0         0      5934         0         0       120 steadings
 mountainside     8         0         0         0         0         0         0     16384     42576         0         0         0 mist
@@ -1636,7 +1636,7 @@ coast            8         0         0         0         0         0         0  
 coast            8         0         0         0         0         0         0     16384    218395         0         0         0 trees
 coast            8         3         0         0         0         0         0         0        16         0         0         0 towns
 coast            8         0         0         0         0         0         0         0     24834         0         0         0 badlands' formations
-coast            8         6         6        32         0      4366      2540         0      1634         0         0       252 coast
+coast            8         6         6        40         0      4363      2540         0      1634         0         0       250 coast
 coast            8         2         2         3         0      1368         0         0     11559         0         0      1176 landmarks
 coast            8         0         0         0         0         0         0         0         0         0         0         0 stations
 coast            8         0         0         0         0         0         0     16384     32772         0         0         0 water
@@ -1984,7 +1984,7 @@ steading         7         0         0         0         0         0         0  
 steading         7         1         1         0         0         0         0         0         9         0         0         0 towns
 steading         7         0         0         0         0         0         0         0      6818         0         0         0 badlands' formations
 steading         7         0         0         0         0         0         0         0       441         0         0         0 coast
-steading         7        13        13        20         0     13392      3241         0      3042         0         0      1248 landmarks
+steading         7        13        13        21         0     13492      3241         0      3042         0         0      1248 landmarks
 steading         7         1         0         0         0         0         0         0        11         0         0         0 stations
 steading         7         0         0         0         0         0         0     16384     32788         0         0         0 water
 steading         7         1         1        13         0        96         0         0      1601         0         0        96 steadings
@@ -2024,10 +2024,10 @@ steading         8         0         0         0         0         0         0  
 steading         8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 steading         8         0         0         0         0         0         0      2048      2290         0         0         0 railway
 steading         8         0         0         0         0         0         0     16384    264441         0         0         0 trees
-steading         8         3         1        38         0       458       216         0        16         0         0       348 towns
+steading         8         3         1        39         0       455       216         0        16         0         0       345 towns
 steading         8         0         0         0         0         0         0         0     24839         0         0         0 badlands' formations
-steading         8         9         9        52         0      7282      4388         0      1646         0         0       252 coast
-steading         8        44        44        63         0     34712      2594         0     11718         0         0      1192 landmarks
+steading         8         9         9        68         0      7274      4388         0      1646         0         0       250 coast
+steading         8        44        44        65         0     34919      2594         0     11718         0         0      1192 landmarks
 steading         8         3         0         0         0         0         0         0        22         0         0         0 stations
 steading         8         0         0         0         0         0         0     16384     32833         0         0         0 water
 steading         8         5         5        75         0       560         0         0      5935         0         0       120 steadings
@@ -2412,10 +2412,10 @@ pool             7         0         0         0         0         0         0  
 pool             7         0         0         0         0         0         0         0         0         0         0         0 sea
 pool             7         0         0         0         0         0         0         0         0         0         0         0 railway
 pool             7         0         0         0         0         0         0     16384    251221         0         0         0 trees
-pool             7         1         1       298         0     22878     12326         0         9         0         0      5364 towns
+pool             7         1         1       330         0     23116     12326         0         9         0         0      5386 towns
 pool             7         0         0         0         0         0         0         0      6826         0         0         0 badlands' formations
 pool             7         0         0         0         0         0         0         0       441         0         0         0 coast
-pool             7        14        14        20         0     13731      2152         0      3046         0         0      1288 landmarks
+pool             7        14        14        22         0     13938      2152         0      3046         0         0      1288 landmarks
 pool             7         1         0         0         0         0         0         0        11         0         0         0 stations
 pool             7         0         0         0         0         0         0     16384     32798         0         0         0 water
 pool             7         1         1        14         0       104         0         0      1603         0         0       104 steadings
@@ -2456,10 +2456,10 @@ pool             8         0         0         0         0         0         0  
 pool             8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 pool             8         0         0         0         0         0         0      3072      3435         0         0         0 railway
 pool             8         0         0         0         0         0         0     16384    260294         0         0         0 trees
-pool             8         2         2       365         0     23574      6906         0        14         0         0      6187 towns
+pool             8         2         2       397         0     23721      6906         0        14         0         0      6222 towns
 pool             8         0         0         0         0         0         0         0     24848         0         0         0 badlands' formations
-pool             8         4         4        22         0      3009      1728         0      1622         0         0       246 coast
-pool             8        50        50        74         0     34603      2042         0     11729         0         0      1192 landmarks
+pool             8         4         4        28         0      3017      1728         0      1622         0         0       248 coast
+pool             8        50        50        78         0     34918      2042         0     11729         0         0      1192 landmarks
 pool             8         2         0         0         0         0         0         0        18         0         0         0 stations
 pool             8         0         0         0         0         0         0     16384     32787         0         0         0 water
 pool             8         2         2        26         0       192         0         0      5933         0         0       104 steadings
@@ -2504,7 +2504,7 @@ chapel           0        23        17        19         0    530839         0  
 chapel           0         0         0         0         0         0         0         0         4         0         0         0 towns
 chapel           0         0         0         0         0         0         0         0       118         0         0         0 badlands' formations
 chapel           0         0         0         0         0         0         0         0         2         0         0         0 coast
-chapel           0         1         1         1         0    249618         0         0         6         0         0    249618 landmarks
+chapel           0         1         1         2         0    357348         0         0         6         0         0    357348 landmarks
 chapel           0         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           0         2         1         0         0         0         0         0       249         0         0         0 boulders
 chapel           0         4         2         0         0         0         0         0       266         0         0         0 logs
@@ -2553,7 +2553,7 @@ chapel           1        71        65       581         0    667524         0  
 chapel           1         0         0         0         0         0         0         0         4         0         0         0 towns
 chapel           1         0         0         0         0         0         0         0       118         0         0         0 badlands' formations
 chapel           1         0         0         0         0         0         0         0         2         0         0         0 coast
-chapel           1         1         1         1         0     42569         0         0        11         0         0     42569 landmarks
+chapel           1         1         1         2         0     42725         0         0        11         0         0     42725 landmarks
 chapel           1         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           1         4         4         3         0      4468         0         0       322         0         0      2240 boulders
 chapel           1         8         5         2         0      5934         0         0       890         0         0      5934 logs
@@ -2603,7 +2603,7 @@ chapel           2       204       204      1294         0    736278         0  
 chapel           2         0         0         0         0         0         0         0         4         0         0         0 towns
 chapel           2         0         0         0         0         0         0         0       132         0         0         0 badlands' formations
 chapel           2         0         0         0         0         0         0         0         4         0         0         0 coast
-chapel           2         1         1         2         0     53175     78416         0        19         0         0     10606 landmarks
+chapel           2         1         1         3         0     53331     78416         0        19         0         0     10606 landmarks
 chapel           2         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           2        14        10         9         0      1976         0         0       629         0         0       432 boulders
 chapel           2        12         9         7         0       780         0         0      1311         0         0       345 logs
@@ -2652,7 +2652,7 @@ chapel           3       675       658      3719         0    525008         0  
 chapel           3         1         1         0         0         0         0         0         4         0         0         0 towns
 chapel           3         0         0         0         0         0         0         0       199         0         0         0 badlands' formations
 chapel           3         0         0         0         0         0         0         0         9         0         0         0 coast
-chapel           3         1         1         2         0     44220     78416         0        28         0         0      1651 landmarks
+chapel           3         1         1         3         0     44376     78416         0        28         0         0      1651 landmarks
 chapel           3         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           3        44        41        36         0      1294         0         0      1951         0         0       120 boulders
 chapel           3        24        23        18         0      1520         0         0      3483         0         0       272 logs
@@ -2698,10 +2698,10 @@ chapel           4         0         0         0         0         0         0  
 chapel           4         0         0         0         0         0         0         0         0         0         0         0 sea
 chapel           4         0         0         0         0         0         0         0         0         0         0         0 railway
 chapel           4         0         0         0         0         0         0     16384    293382         0         0         0 trees
-chapel           4         1         1        30         0     56940     83540         0         4         0         0      4525 towns
+chapel           4         1         1        38         0     56918     83540         0         4         0         0      4503 towns
 chapel           4         0         0         0         0         0         0         0       329         0         0         0 badlands' formations
 chapel           4         0         0         0         0         0         0         0        16         0         0         0 coast
-chapel           4         1         1         2         0      5828     13804         0        68         0         0       354 landmarks
+chapel           4         1         1         3         0      5992     13804         0        68         0         0       354 landmarks
 chapel           4         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           4       143       142       138         0      2778         0         0      6102         0         0       108 boulders
 chapel           4        76        75        66         0      8645         0         0     11004         0         0       246 logs
@@ -2748,10 +2748,10 @@ chapel           5         0         0         0         0         0         0  
 chapel           5         0         0         0         0         0         0         0         0         0         0         0 sea
 chapel           5         0         0         0         0         0         0         0         0         0         0         0 railway
 chapel           5         0         0         0         0         0         0     16384    259452         0         0         0 trees
-chapel           5         1         1        95         0     39915     57374         0         5         0         0      4678 towns
+chapel           5         1         1       111         0     40579     57374         0         5         0         0      4670 towns
 chapel           5         0         0         0         0         0         0         0       736         0         0         0 badlands' formations
 chapel           5         0         0         0         0         0         0         0        36         0         0         0 coast
-chapel           5         2         2         4         0      1631      2992         0       232         0         0       200 landmarks
+chapel           5         2         2         5         0      1831      2992         0       232         0         0       200 landmarks
 chapel           5         0         0         0         0         0         0         0         0         0         0         0 stations
 chapel           5         0         0         0         0         0         0         0      2304         0         0         0 water
 chapel           5       604       131         5         0        40         0         0     17532         0         0         8 haystacks
@@ -2792,10 +2792,10 @@ chapel           6         0         0         0         0         0         0  
 chapel           6         0         0         0         0         0         0         0         0         0         0         0 sea
 chapel           6         0         0         0         0         0         0         0         0         0         0         0 railway
 chapel           6         0         0         0         0         0         0     16384    247441         0         0         0 trees
-chapel           6         1         1       174         0     23794     21995         0         6         0         0      3865 towns
+chapel           6         1         1       198         0     24233     21995         0         6         0         0      3884 towns
 chapel           6         0         0         0         0         0         0         0      2112         0         0         0 badlands' formations
 chapel           6         0         0         0         0         0         0         0       121         0         0         0 coast
-chapel           6         8         8        11         0      8861      4856         0       795         0         0      1088 landmarks
+chapel           6         8         8        12         0      8949      4856         0       795         0         0      1088 landmarks
 chapel           6         1         0         0         0         0         0         0         8         0         0         0 stations
 chapel           6         0         0         0         0         0         0         0      6400         0         0         0 water
 chapel           6        70        68        68         0       544         0         0      1055         0         0         8 moor boulders
@@ -2841,7 +2841,7 @@ windmill         0         7         5         3         0         0         0  
 windmill         0         1         1         0         0         0         0         0         3         0         0         0 towns
 windmill         0         0         0         0         0         0         0         0       106         0         0         0 badlands' formations
 windmill         0         0         0         0         0         0         0         0         1         0         0         0 coast
-windmill         0         1         1         4         0    283528         0         0         8         0         0    283528 landmarks
+windmill         0         1         1         5         0    395168         0         0         8         0         0    395168 landmarks
 windmill         0         0         0         0         0         0         0         0         0         0         0         0 stations
 windmill         0         2         0         0         0         0         0         0       222         0         0         0 boulders
 windmill         0         1         0         0         0         0         0         0       161         0         0         0 logs
@@ -2891,7 +2891,7 @@ windmill         1        53        52       300         0    716524         0  
 windmill         1         1         1         0         0         0         0         0         3         0         0         0 towns
 windmill         1         0         0         0         0         0         0         0       118         0         0         0 badlands' formations
 windmill         1         0         0         0         0         0         0         0         4         0         0         0 coast
-windmill         1         1         1         4         0     51690         0         0         8         0         0     51690 landmarks
+windmill         1         1         1         5         0     51802         0         0         8         0         0     51802 landmarks
 windmill         1         0         0         0         0         0         0         0         0         0         0         0 stations
 windmill         1         5         2         2         0      4080         0         0       274         0         0      3200 boulders
 windmill         1         4         2         1         0      2198         0         0       538         0         0      2198 logs
@@ -2940,7 +2940,7 @@ windmill         2       152       152      1668         0    519966         0  
 windmill         2         1         1         0         0         0         0         0         3         0         0         0 towns
 windmill         2         0         0         0         0         0         0         0       148         0         0         0 badlands' formations
 windmill         2         0         0         0         0         0         0         0         4         0         0         0 coast
-windmill         2         1         1         6         0     61052    102784         0        14         0         0     10326 landmarks
+windmill         2         1         1         7         0     61164    102784         0        14         0         0     10326 landmarks
 windmill         2         0         0         0         0         0         0         0         0         0         0         0 stations
 windmill         2         8         4         4         0      1314         0         0       372         0         0       630 boulders
 windmill         2        10         7         3         0      1225         0         0      1208         0         0       687 logs
@@ -3191,10 +3191,10 @@ pond             4         0         0         0         0         0         0  
 pond             4         0         0         0         0         0         0         0         0         0         0         0 sea
 pond             4         0         0         0         0         0         0      8192     14454         0         0         0 railway
 pond             4         0         0         0         0         0         0     16384    285404         0         0         0 trees
-pond             4         1         1        61         0     62959     88008         0         4         0         0      5963 towns
+pond             4         1         1        69         0     62969     88008         0         4         0         0      5973 towns
 pond             4         0         0         0         0         0         0         0       328         0         0         0 badlands' formations
 pond             4         0         0         0         0         0         0         0        16         0         0         0 coast
-pond             4         2         2         4         0      6160     13804         0        69         0         0       354 landmarks
+pond             4         2         2         5         0      6324     13804         0        69         0         0       354 landmarks
 pond             4         1         0         0         0         0         0         0         6         0         0         0 stations
 pond             4       122       119       115         0      2106         0         0      5298         0         0       144 boulders
 pond             4        76        74        65         0      7881         0         0     10918         0         0       218 logs
@@ -3481,7 +3481,7 @@ maze             5         0         0         0         0         0         0  
 maze             5         0         0         0         0         0         0         0         5         0         0         0 towns
 maze             5         0         0         0         0         0         0         0       729         0         0         0 badlands' formations
 maze             5         0         0         0         0         0         0         0        36         0         0         0 coast
-maze             5         4         4         7         0     11344     10928         0       231         0         0      2168 landmarks
+maze             5         4         4         8         0     11530     10928         0       231         0         0      2168 landmarks
 maze             5         0         0         0         0         0         0         0         0         0         0         0 stations
 maze             5         0         0         0         0         0         0         0      2304         0         0         0 water
 maze             5         0         0         0         0         0         0         0       432         0         0         0 haystacks
@@ -3522,7 +3522,7 @@ maze             6         0         0         0         0         0         0  
 maze             6         0         0         0         0         0         0         0         6         0         0         0 towns
 maze             6         0         0         0         0         0         0         0      2109         0         0         0 badlands' formations
 maze             6         0         0         0         0         0         0         0       121         0         0         0 coast
-maze             6         6         6        10         0      7373      4768         0       793         0         0      1272 landmarks
+maze             6         6         6        11         0      7480      4768         0       793         0         0      1272 landmarks
 maze             6         0         0         0         0         0         0         0         6         0         0         0 stations
 maze             6         0         0         0         0         0         0         0      6400         0         0         0 water
 maze             6        60        59        58         0       460         0         0       935         0         0         8 moor boulders
@@ -3567,7 +3567,7 @@ station          0         1         0         0         0         0         0  
 station          0         0         0         0         0         0         0         0       117         0         0         0 badlands' formations
 station          0         0         0         0         0         0         0         0         2         0         0         0 coast
 station          0         0         0         0         0         0         0         0         5         0         0         0 landmarks
-station          0         1         1         1         0    292888         0         0         4         0         0    292888 stations
+station          0         1         1         2         0    544956         0         0         4         0         0    544956 stations
 station          0         0         0         0         0         0         0         0       202         0         0         0 boulders
 station          0         2         0         0         0         0         0         0       166         0         0         0 logs
 station          0         0         0         0         0         0         0         0       144         0         0         0 water
@@ -3617,7 +3617,7 @@ station          1         1         0         0         0         0         0  
 station          1         0         0         0         0         0         0         0       132         0         0         0 badlands' formations
 station          1         0         0         0         0         0         0         0         2         0         0         0 coast
 station          1         0         0         0         0         0         0         0         7         0         0         0 landmarks
-station          1         1         1         1         0     55220         0         0         4         0         0     55220 stations
+station          1         1         1         2         0     55220         0         0         4         0         0     55220 stations
 station          1         4         1         0         0         0         0         0       215         0         0         0 boulders
 station          1         4         4         2         0       570         0         0       757         0         0       405 logs
 station          1         0         0         0         0         0         0         0       144         0         0         0 water
@@ -3666,7 +3666,7 @@ station          2         1         0         0         0         0         0  
 station          2         0         0         0         0         0         0         0       146         0         0         0 badlands' formations
 station          2         0         0         0         0         0         0         0         4         0         0         0 coast
 station          2         0         0         0         0         0         0         0        14         0         0         0 landmarks
-station          2         1         1         2         0     96309     87048         0         4         0         0     24241 stations
+station          2         1         1         3         0     96370     87048         0         4         0         0     24302 stations
 station          2        14         8         8         0      1896         0         0       534         0         0       504 boulders
 station          2         9         8         8         0      2320         0         0      1287         0         0       779 logs
 station          2         0         0         0         0         0         0         0       144         0         0         0 water
@@ -3716,7 +3716,7 @@ station          3         1         1         0         0         0         0  
 station          3         0         0         0         0         0         0         0       198         0         0         0 badlands' formations
 station          3         0         0         0         0         0         0         0         6         0         0         0 coast
 station          3         1         1         2         0       338         0         0        33         0         0       338 landmarks
-station          3         1         1         2         0     76311     87048         0         4         0         0      4243 stations
+station          3         1         1         3         0     76315     87048         0         4         0         0      4247 stations
 station          3        41        36        33         0      1580         0         0      1772         0         0       160 boulders
 station          3        21        20        17         0      1511         0         0      3191         0         0       194 logs
 station          3         0         0         0         0         0         0         0       256         0         0         0 water
@@ -4080,7 +4080,7 @@ bridge           6         1         0         0         0         0         0  
 bridge           6         0         0         0         0         0         0         0      2043         0         0         0 badlands' formations
 bridge           6         0         0         0         0         0         0         0       132         0         0         0 coast
 bridge           6         3         3         5         0      6873      4212         0       818         0         0      1184 landmarks
-bridge           6         1         1         2         0      2171      1404         0         7         0         0        47 stations
+bridge           6         1         1         3         0      2170      1404         0         7         0         0        46 stations
 bridge           6         0         0         0         0         0         0         0      6400         0         0         0 water
 bridge           6       108       105       103         0       816         0         0      1571         0         0         8 moor boulders
 bridge           6         0         0         0         0         0         0         0       441         0         0         0 steadings
@@ -4123,11 +4123,11 @@ bridge           7         0         0         0         0         0         0  
 bridge           7         0         0         0         0         0         0         0         0         0         0         0 sea
 bridge           7         0         0         0         0         0         0      8192     12012         0         0         0 railway
 bridge           7         0         0         0         0         0         0     16384    254092         0         0         0 trees
-bridge           7         2         2       406         0     29563     13846         0        10         0         0      4817 towns
+bridge           7         2         2       440         0     29595     13846         0        10         0         0      4838 towns
 bridge           7         0         0         0         0         0         0         0      7142         0         0         0 badlands' formations
 bridge           7         0         0         0         0         0         0         0       441         0         0         0 coast
-bridge           7        28        28        60         0     34323     11519         0      3054         0         0      1320 landmarks
-bridge           7         2         2         4         0      2637       896         0        13         0         0        16 stations
+bridge           7        28        28        65         0     34498     11519         0      3054         0         0      1320 landmarks
+bridge           7         2         2         6         0      2640       896         0        13         0         0        18 stations
 bridge           7         0         0         0         0         0         0     16384     32831         0         0         0 water
 bridge           7         0         0         0         0         0         0         0      1600         0         0         0 steadings
 bridge           7         0         0         0         0         0         0     16384     45556         0         0         0 mist
@@ -4170,11 +4170,11 @@ bridge           8         0         0         0         0         0         0  
 bridge           8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 bridge           8         0         0         0         0         0         0      8192     10590         0         0         0 railway
 bridge           8         0         0         0         0         0         0     16384    260246         0         0         0 trees
-bridge           8         3         3       707         0     59018     16186         0        15         0         0      5769 towns
+bridge           8         3         3       771         0     59146     16186         0        15         0         0      5803 towns
 bridge           8         0         0         0         0         0         0         0     26816         0         0         0 badlands' formations
 bridge           8         0         0         0         0         0         0         0      1600         0         0         0 coast
-bridge           8        49        49       119         0     45272     10556         0     11607         0         0      1184 landmarks
-bridge           8         3         3         6         0      3411       756         0        20         0         0         9 stations
+bridge           8        49        49       130         0     45566     10556         0     11607         0         0      1184 landmarks
+bridge           8         3         3         9         0      3409       756         0        20         0         0         8 stations
 bridge           8         0         0         0         0         0         0     16384     32783         0         0         0 water
 bridge           8         0         0         0         0         0         0         0      5929         0         0         0 steadings
 bridge           8         0         0         0         0         0         0     16384     40813         0         0         0 mist
@@ -4484,7 +4484,7 @@ tunnel           5         1         0         0         0         0         0  
 tunnel           5         0         0         0         0         0         0         0       744         0         0         0 badlands' formations
 tunnel           5         0         0         0         0         0         0         0        36         0         0         0 coast
 tunnel           5         0         0         0         0         0         0         0       242         0         0         0 landmarks
-tunnel           5         1         1         2         0      7044      5280         0         6         0         0       238 stations
+tunnel           5         1         1         3         0      7046      5280         0         6         0         0       240 stations
 tunnel           5         0         0         0         0         0         0         0      2304         0         0         0 water
 tunnel           5         0         0         0         0         0         0         0       407         0         0         0 haystacks
 tunnel           5         0         0         0         0         0         0         0       121         0         0         0 moor boulders
@@ -5226,7 +5226,7 @@ lighthouse       0         0         0         0         0         0         0  
 lighthouse       0         0         0         0         0         0         0         0       155         0         0         0 trees
 lighthouse       0         0         0         0         0         0         0         0         3         0         0         0 towns
 lighthouse       0         0         0         0         0         0         0         0        94         0         0         0 badlands' formations
-lighthouse       0         1         1         2         0     93690         0         0         7         0         0     93690 coast
+lighthouse       0         1         1         3         0    108738         0         0         7         0         0    108738 coast
 lighthouse       0         0         0         0         0         0         0         0         9         0         0         0 landmarks
 lighthouse       0         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       0         0         0         0         0         0         0         0       196         0         0         0 boulders
@@ -5273,7 +5273,7 @@ lighthouse       1         0         0         0         0         0         0  
 lighthouse       1        15        15         2         0        40         0         0      2382         0         0        40 trees
 lighthouse       1         0         0         0         0         0         0         0         3         0         0         0 towns
 lighthouse       1         0         0         0         0         0         0         0       106         0         0         0 badlands' formations
-lighthouse       1         1         1         2         0     21245         0         0        10         0         0     21245 coast
+lighthouse       1         1         1         3         0     21245         0         0        10         0         0     21245 coast
 lighthouse       1         0         0         0         0         0         0         0         9         0         0         0 landmarks
 lighthouse       1         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       1         0         0         0         0         0         0         0       155         0         0         0 boulders
@@ -5319,7 +5319,7 @@ lighthouse       2         0         0         0         0         0         0  
 lighthouse       2       126       126      1140         0    247734         0         0     10403         0         0     12236 trees
 lighthouse       2         0         0         0         0         0         0         0         3         0         0         0 towns
 lighthouse       2         0         0         0         0         0         0         0       134         0         0         0 badlands' formations
-lighthouse       2         1         1         6         0    155982    184461         0        10         0         0     25998 coast
+lighthouse       2         1         1         8         0    156003    184461         0        10         0         0     26019 coast
 lighthouse       2         0         0         0         0         0         0         0        12         0         0         0 landmarks
 lighthouse       2         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       2         5         4         4         0       454         0         0       329         0         0       280 boulders
@@ -5364,7 +5364,7 @@ lighthouse       3         0         0         0         0         0         0  
 lighthouse       3       641       620      8028         0    382729         0         0     40675         0         0      2249 trees
 lighthouse       3         0         0         0         0         0         0         0         3         0         0         0 towns
 lighthouse       3         0         0         0         0         0         0         0       188         0         0         0 badlands' formations
-lighthouse       3         1         1         6         0    134572    184461         0        12         0         0      4588 coast
+lighthouse       3         1         1         8         0    134587    184461         0        12         0         0      4603 coast
 lighthouse       3         0         0         0         0         0         0         0        25         0         0         0 landmarks
 lighthouse       3         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       3        44        42        41         0      1672         0         0      1853         0         0        96 boulders
@@ -5409,7 +5409,7 @@ lighthouse       4         0         0         0         0         0         0  
 lighthouse       4         0         0         0         0         0         0     16384    321630         0         0         0 trees
 lighthouse       4         0         0         0         0         0         0         0         4         0         0         0 towns
 lighthouse       4         0         0         0         0         0         0         0       342         0         0         0 badlands' formations
-lighthouse       4         1         1         6         0     21499     32316         0        23         0         0      1132 coast
+lighthouse       4         1         1         8         0     21488     32316         0        23         0         0      1121 coast
 lighthouse       4         0         0         0         0         0         0         0        64         0         0         0 landmarks
 lighthouse       4         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       4       140       138       138         0      3180         0         0      6017         0         0       108 boulders
@@ -5454,7 +5454,7 @@ lighthouse       5         0         0         0         0         0         0  
 lighthouse       5         0         0         0         0         0         0     16384    254166         0         0         0 trees
 lighthouse       5         0         0         0         0         0         0         0         4         0         0         0 towns
 lighthouse       5         0         0         0         0         0         0         0       754         0         0         0 badlands' formations
-lighthouse       5         1         1         6         0      3955      7436         0        44         0         0       410 coast
+lighthouse       5         1         1         8         0      3960      7436         0        44         0         0       415 coast
 lighthouse       5         0         0         0         0         0         0         0       241         0         0         0 landmarks
 lighthouse       5         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       5         0         0         0         0         0         0         0      2304         0         0         0 water
@@ -5493,7 +5493,7 @@ lighthouse       6         0         0         0         0         0         0  
 lighthouse       6         0         0         0         0         0         0     16384    249628         0         0         0 trees
 lighthouse       6         1         0         0         0         0         0         0         6         0         0         0 towns
 lighthouse       6         0         0         0         0         0         0         0      2104         0         0         0 badlands' formations
-lighthouse       6         2         2        12         0      3456      4131         0       134         0         0       293 coast
+lighthouse       6         2         2        16         0      3468      4131         0       134         0         0       296 coast
 lighthouse       6         9         9        10         0      3234         0         0       823         0         0      1248 landmarks
 lighthouse       6         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       6         0         0         0         0         0         0         0      6400         0         0         0 water
@@ -5533,7 +5533,7 @@ lighthouse       7         0         0         0         0         0         0  
 lighthouse       7         0         0         0         0         0         0     16384    250217         0         0         0 trees
 lighthouse       7         1         0         0         0         0         0         0         9         0         0         0 towns
 lighthouse       7         0         0         0         0         0         0         0      6869         0         0         0 badlands' formations
-lighthouse       7         4         4        22         0      2872      3115         0       441         0         0       269 coast
+lighthouse       7         4         4        28         0      2868      3115         0       441         0         0       263 coast
 lighthouse       7        15        15        21         0      8842         0         0      3042         0         0      1228 landmarks
 lighthouse       7         0         0         0         0         0         0         0         0         0         0         0 stations
 lighthouse       7         0         0         0         0         0         0     16384     32826         0         0         0 water
@@ -5569,10 +5569,10 @@ lighthouse       8         0         0         0         0         0         0  
 lighthouse       8         0         0         0         0         0         0     16384     16384         0         0         0 sea
 lighthouse       8         0         0         0         0         0         0      3072      3435         0         0         0 railway
 lighthouse       8         0         0         0         0         0         0     16384    260294         0         0         0 trees
-lighthouse       8         2         2       365         0     23574      6906         0        14         0         0      6187 towns
+lighthouse       8         2         2       397         0     23721      6906         0        14         0         0      6222 towns
 lighthouse       8         0         0         0         0         0         0         0     24848         0         0         0 badlands' formations
-lighthouse       8         4         4        22         0      3009      1728         0      1622         0         0       246 coast
-lighthouse       8        50        50        74         0     34603      2042         0     11729         0         0      1192 landmarks
+lighthouse       8         4         4        28         0      3017      1728         0      1622         0         0       248 coast
+lighthouse       8        50        50        78         0     34918      2042         0     11729         0         0      1192 landmarks
 lighthouse       8         2         0         0         0         0         0         0        18         0         0         0 stations
 lighthouse       8         0         0         0         0         0         0     16384     32787         0         0         0 water
 lighthouse       8         2         2        26         0       192         0         0      5933         0         0       104 steadings
@@ -5961,7 +5961,7 @@ wreck            8         0         0         0         0         0         0  
 wreck            8         0         0         0         0         0         0     16384    222196         0         0         0 trees
 wreck            8         2         0         0         0         0         0         0        14         0         0         0 towns
 wreck            8         0         0         0         0         0         0         0     24846         0         0         0 badlands' formations
-wreck            8         6         6        30         0      2947      2304         0      1634         0         0       250 coast
+wreck            8         6         6        36         0      2951      2304         0      1634         0         0       248 coast
 wreck            8         8         8        13         0      4104         0         0     11567         0         0      1192 landmarks
 wreck            8         0         0         0         0         0         0         0         0         0         0         0 stations
 wreck            8         0         0         0         0         0         0     16384     32778         0         0         0 water

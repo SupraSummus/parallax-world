@@ -8,6 +8,7 @@
 //! (valley.rs): it bids for the land around its towns, levels the ground
 //! under them, and draws only the columns it wins. Its trees are the forest's.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use ground::FieldAbout;
@@ -70,7 +71,8 @@ const BLOCK_W: i64 = m(36.0);
 const BLOCK_D: i64 = m(40.0);
 const PAVEMENT: i64 = m(2.5);
 const STOREY: i64 = m(3.25);
-const WALL: i64 = 3;
+/** How thick walls of plaster, brick, boards or timber stand, round rooms (`rooms`) and under a roof (`attic`). */
+pub const WALL: i64 = 3;
 /** How far under a roof's top its gable ends stop (`gable_ends`), besides its slope: the roof's edge seen at them. */
 pub const ROOF: i64 = 4;
 /** A walled town's wall stands this far out from its blocks, a lane inside it; it is TOWN_WALL thick. */
@@ -679,9 +681,7 @@ fn block(t: &Town, b: &Block, bounds: Box3) -> Node {
                 if random.chance(fx(0.45)) {
                     let at = Frame::new([BLOCK_W / 2 + m(2.0), 0, w + gap], [W, V, U]);
                     let length = (width - 2 * gap).min(m(11.0));
-                    let mut shapes = Vec::new();
-                    barn(t.style, length, m(7.0), &mut Part::new(frame.then(at), &mut shapes), &mut random);
-                    children.push(child(name("barn"), ANY_SIZE, thing(shapes)));
+                    children.push(child(name("barn"), ANY_SIZE, barn(t.style, length, m(7.0), frame.then(at), &mut random)));
                 } else if random.chance(fx(0.5)) {
                     let oak = random.chance(fx(0.6));
                     children.push(child(
@@ -705,9 +705,8 @@ fn block(t: &Town, b: &Block, bounds: Box3) -> Node {
             let mut house = House::new(width - 2 * gap, depth, storeys, t.style);
             house.shop = t.size == Size::Market && b.c == 0 && !back_row;
             house.thatched = hamlet && matches!(t.style, Style::Northern | Style::Timbered) && random.chance(fx(0.6));
-            let mut shapes = Vec::new();
-            let door = house.build(&mut Part::new(frame.then(at), &mut shapes), &mut random);
-            children.push(child(name("house"), ANY_SIZE, thing(shapes)));
+            let (built, door) = house.build(frame.then(at), &mut random);
+            children.push(child(name("house"), ANY_SIZE, built));
             if gardens {
                 let mut shapes = Vec::new();
                 garden(t.style, &mut Part::new(frame.then(at), &mut shapes), [-gap, width - gap], setback, door, &mut random);
@@ -737,9 +736,8 @@ fn block(t: &Town, b: &Block, bounds: Box3) -> Node {
 /** The square's side of block `b` of it: the church, or trees at its corners, a market's stalls between them. */
 fn square(t: &Town, b: &Block, frame: &Frame, random: &mut Rng, children: &mut Vec<Child>) {
     if b.side == t.church {
-        let mut shapes = Vec::new();
-        church(&mut Part::new(frame.then(Frame::at([m(4.0), 0, BLOCK_D / 2 - m(6.0)])), &mut shapes), t.style);
-        children.push(child("church".into(), ANY_SIZE, thing(shapes)));
+        let church = church(frame.then(Frame::at([m(4.0), 0, BLOCK_D / 2 - m(6.0)])), t.style);
+        children.push(child("church".into(), ANY_SIZE, church));
         if t.green {
             // On a green, its churchyard: a low wall open to the main street, graves in rows, spruces at its gate.
             let mut shapes = Vec::new();
@@ -790,6 +788,63 @@ fn square(t: &Town, b: &Block, frame: &Frame, random: &mut Rng, children: &mut V
 /** A thing of `shapes`, its far form measured from them (see "Levels" in docs/generators.md). */
 pub fn thing(shapes: Vec<Shape>) -> Node {
     Node { far: Some(Far::measured(fx(2.0))), ..Node::of(shapes) }
+}
+
+/**
+ * A thing built of `shapes`, in the order it is built; `inside` (`inside`)
+ * are those that carve and floor its rooms, after what they are carved
+ * from. Level 0 draws them all; coarser, it is drawn without its inside,
+ * solid within its walls ("Levels" in docs/generators.md).
+ */
+pub fn building(shapes: Vec<Shape>, inside: Range<usize>) -> Node {
+    let outline = shapes.iter().enumerate().filter(|(i, _)| !inside.contains(i)).map(|(_, shape)| shape.clone()).collect();
+    thing(Vec::new()).with_children(vec![Child::new("built", ANY_SIZE, Node::of(shapes).with_far(Far::of(Fx::ONE, outline)))])
+}
+
+/** The shapes `draw` adds to `part`: a building's inside (`building`). */
+pub fn inside(part: &mut Part, draw: impl FnOnce(&mut Part)) -> Range<usize> {
+    let from = part.shapes.len();
+    draw(part);
+    from..part.shapes.len()
+}
+
+/** Hollows a box of walls `[length, top, depth]`, `wall` thick, from a unit over its foot to its top. */
+pub fn rooms(part: &mut Part, [length, top, depth]: [i64; 3], wall: i64) {
+    part.cut([wall, 1, wall], [length - wall, top, depth - wall]);
+}
+
+/**
+ * Hollows the space under a gable roof over walls `wall` thick, `top`
+ * high, round a box `length` along u and `depth` along w: from the walls'
+ * top to ROOF under the roof, its ends `wall` thick. The roof is `gable`'s
+ * over the box, its ridge along `ridge` (u or w, 0 or 2), `rise` over its
+ * eaves `eaves` out.
+ */
+pub fn attic(part: &mut Part, [length, depth]: [i64; 2], top: i64, wall: i64, rise: f64, eaves: i64, ridge: usize) {
+    let across = 2 - ridge;
+    let width = if across == 0 { length } else { depth };
+    let slope = rise / (width as f64 / 2.0 + eaves as f64);
+    // Its underside's foot, at the walls' inner faces; up to it, a box over the walls' top, at least its floor's top row.
+    let foot = top as f64 - ROOF as f64 + slope * (eaves + wall) as f64;
+    part.cut([wall, top, wall], [length - wall, (foot.ceil() as i64).max(top + 1), depth - wall]);
+    let (mut min, mut max) = ([wall as f64, foot, wall as f64], [(length - wall) as f64, 0.0, (depth - wall) as f64]);
+    max[1] = foot + slope * (width as f64 / 2.0 - wall as f64);
+    (min[across], max[across]) = (wall as f64, (width - wall) as f64);
+    part.gable(min, max, ridge, 0, Op::Carve);
+}
+
+/**
+ * Floors of `kind` two units thick, at each of `at` up from the foot of a
+ * box of walls `wall` thick round `[length, depth]`: laid where the rooms
+ * were carved, and painted over what they were not (the ground, the walls' top).
+ */
+pub fn floors(part: &mut Part, [length, depth]: [i64; 2], wall: i64, at: &[i64], kind: impl Into<Kind>) {
+    let kind = kind.into();
+    for v in at {
+        let (min, max) = ([wall, v - 1, wall], [length - wall, v + 1, depth - wall]);
+        part.add(min, max, kind);
+        part.paint(min, max, kind);
+    }
 }
 
 /**
@@ -861,8 +916,10 @@ impl House {
         House { length, depth, storeys, style, shop: false, thatched: false }
     }
 
-    /** Builds it; returns where along its front its door is. */
-    pub fn build(&self, part: &mut Part, random: &mut Rng) -> i64 {
+    /** It built in `frame` (`building`); and where along its front its door is. */
+    pub fn build(&self, frame: Frame, random: &mut Rng) -> (Node, i64) {
+        let mut shapes = Vec::new();
+        let part = &mut Part::new(frame, &mut shapes);
         let House { length, depth, storeys, style, .. } = *self;
         let p = style.palette();
         let plaster = k(random.pick(p.walls));
@@ -927,6 +984,17 @@ impl House {
             (min[across], max[across]) = (from, to);
             part.add(min, max, roof);
         }
+        // Inside: rooms, the attic under the roof, into each dormer; a floor of boards to each storey and under the roof.
+        let inside = inside(part, |part| {
+            rooms(part, [length, top, depth], WALL);
+            attic(part, [length, depth], top, WALL, rise, eaves, ridge);
+            for j in 0..dormers {
+                let u = dormer(j);
+                part.cut([u - 4, top + 1, at + WALL], [u + 4, top + low + 12, depth / 2]);
+            }
+            floors(part, [length, depth], WALL, &(0..=storeys).map(|s| s * STOREY).collect::<Vec<_>>(), K::planks);
+        });
+        // A chimney, its stack up through the attic.
         if !(style == Style::Southern && random.chance(Fx::HALF)) {
             let (cu, cw) = (4 + random.below((length - 9).max(1) as u32) as i64, 4 + random.below((depth - 9).max(1) as u32) as i64);
             part.add([cu, top, cw], [cu + 5, top + rise as i64 + m(0.8), cw + 5], k(K::brick));
@@ -965,16 +1033,15 @@ impl House {
             window(&mut front, dormer(j), top + low + 2, 3, 8, None);
         }
         if shop {
+            // Its room, seen from outside, shelves of goods along the back wall, a counter across it.
             let room = ([WALL, 1, WALL], [length - WALL, STOREY - 2, depth - WALL]);
             part.cut(room.0, room.1);
-            part.paint([room.0[0], 0, room.0[2]], [room.1[0], 1, room.1[2]], k(K::planks));
-            // Shelves of goods along the back wall, a counter across the room.
             let shelves = ([room.0[0] + 2, 1, room.1[2] - 4], [room.1[0] - 2, 17, room.1[2]]);
             part.add(shelves.0, shelves.1, k(K::counter));
             part.cells([shelves.0[0], 3, shelves.0[2] - 1], [shelves.1[0], 16, shelves.1[2]], k(K::goods), Fill::Const(0.5), Op::Paint);
             part.add([room.0[0] + 4, 1, depth / 2], [length / 2, 8, depth / 2 + 3], k(K::counter));
         }
-        door_at
+        (building(shapes, inside), door_at)
     }
 }
 
@@ -1027,7 +1094,9 @@ fn timbers(part: &mut Part, length: i64, depth: i64, floors: &[i64], slots: i64,
 }
 
 /** A barn in its own frame (u along its front, w back): plank or painted walls, a big roof, wide doors. */
-fn barn(style: Style, length: i64, depth: i64, part: &mut Part, random: &mut Rng) {
+fn barn(style: Style, length: i64, depth: i64, frame: Frame, random: &mut Rng) -> Node {
+    let mut shapes = Vec::new();
+    let part = &mut Part::new(frame, &mut shapes);
     let (walls_of, roof) = match style {
         Style::Southern => (K::plasterOchre, K::roofTile),
         Style::Northern => (K::faluRed, if random.chance(Fx::HALF) { K::thatch } else { K::slate }),
@@ -1044,10 +1113,17 @@ fn barn(style: Style, length: i64, depth: i64, part: &mut Part, random: &mut Rng
     for (from, to) in [(-eaves, 0), (depth, depth + eaves)] {
         part.add([0, top - 2, from], [length, top + 1, to], k(roof));
     }
+    // One room up to a loft of boards under the roof.
+    let inside = inside(part, |part| {
+        rooms(part, [length, top, depth], WALL);
+        attic(part, [length, depth], top, WALL, rise, eaves, 0);
+        floors(part, [length, depth], WALL, &[top], K::planks);
+    });
     // Wide doors in the middle of its front.
     let u = length / 2;
     part.paint([u - m(1.6) - 1, 0, 0], [u + m(1.6) + 1, m(2.8) + 1, 1], k(K::timber));
     part.paint([u - m(1.6), 0, 0], [u + m(1.6), m(2.8), 1], k(K::door));
+    building(shapes, inside)
 }
 
 /**
@@ -1086,20 +1162,25 @@ fn garden(style: Style, part: &mut Part, lot: [i64; 2], setback: i64, door: i64,
 }
 
 /** The church, in its own frame: its tower's front on u from 0 to TOWER, a nave behind it, CHURCH wide across w. */
-fn church(part: &mut Part, style: Style) {
+fn church(frame: Frame, style: Style) -> Node {
+    let mut shapes = Vec::new();
+    let part = &mut Part::new(frame, &mut shapes);
     const TOWER: i64 = m(5.0);
     const NAVE: i64 = m(12.0);
+    // Its walls, of stone, as thick as such walls stand.
+    const THICK: i64 = m(0.75);
     let (walls_of, roof, spire, spire_tall) = style.church();
     let (nave_length, nave_top, tower_top) = (BLOCK_W - m(7.0) - TOWER, m(9.0), m(22.0));
     let stone = k(walls_of);
     // The nave: u along it (from the tower), w across.
-    let mut nave = part.within(Frame::new([TOWER, 0, 0], [U, V, W]));
+    let to_nave = Frame::new([TOWER, 0, 0], [U, V, W]);
+    let mut nave = part.within(to_nave);
     nave.add([0, -3, 0], [nave_length, nave_top, NAVE], stone);
     let rise = m(5.5) as f64;
     nave.gable([0.0, nave_top as f64, -3.0], [nave_length as f64, nave_top as f64 + rise, (NAVE + 3) as f64], 0, k(roof), Op::Fill);
     let gable = (nave_top - ROOF) as f64;
     gable_ends(&mut nave, [0.0, gable, 0.0], [nave_length as f64, gable + rise * 0.9, NAVE as f64], 0, stone);
-    // Tall windows down its two long walls.
+    // Tall windows down its two long walls, through them.
     let windows = (nave_length - m(2.0)) / m(3.0);
     for (wall, length) in walls(nave_length, NAVE).into_iter().step_by(2) {
         let mut wall = nave.within(wall);
@@ -1107,10 +1188,12 @@ fn church(part: &mut Part, style: Style) {
             let u = m(1.5) + (length - m(3.0)) * (2 * i + 1) / (2 * windows);
             wall.cut([u - 3, m(2.0), 0], [u + 3, m(7.0), 2]);
             wall.paint([u - 3, m(2.0), 2], [u + 3, m(7.0), 3], k(K::glass));
+            wall.cut([u - 3, m(2.0), 3], [u + 3, m(7.0), THICK]);
         }
     }
     // The tower: square, across the nave's middle, its door onto the square, a clock above, belfry openings on every side, a spire.
-    let mut tower = part.within(Frame::at([0, 0, NAVE / 2 - TOWER / 2]));
+    let to_tower = Frame::at([0, 0, NAVE / 2 - TOWER / 2]);
+    let mut tower = part.within(to_tower);
     tower.add([0, -3, 0], [TOWER, tower_top, TOWER], stone);
     for (q, (wall, _)) in walls(TOWER, TOWER).into_iter().enumerate() {
         let mut wall = tower.within(wall);
@@ -1125,7 +1208,24 @@ fn church(part: &mut Part, style: Style) {
     if style == Style::Southern {
         tower.add([-2, tower_top, -2], [TOWER + 2, tower_top + 2, TOWER + 2], stone);
     }
-    tower.lathe([c, tower_top as f64, c], [c, (tower_top + spire_tall) as f64, c], move |t| r * (1.0 - t) + 1.0, k(spire), SOLID, Op::Fill);
+    let cone = move |t: f64| r * (1.0 - t) + 1.0;
+    tower.lathe([c, tower_top as f64, c], [c, (tower_top + spire_tall) as f64, c], cone, k(spire), SOLID, Op::Fill);
+    // Inside: the nave under its roof; the tower up to its top, an arch into the nave; the spire under its skin.
+    let inside = inside(part, |part| {
+        let mut nave = part.within(to_nave);
+        rooms(&mut nave, [nave_length, nave_top, NAVE], THICK);
+        attic(&mut nave, [nave_length, NAVE], nave_top, THICK, rise, 3, 0);
+        let mut tower = part.within(to_tower);
+        rooms(&mut tower, [TOWER, tower_top - 2, TOWER], THICK);
+        tower.cut([TOWER - THICK, 1, TOWER / 2 - 6], [TOWER + THICK, m(3.0), TOWER / 2 + 6]);
+        let framed = (spire_tall - 2 * WALL) as f64;
+        let under = move |t: f64| (cone(t * framed / spire_tall as f64) - WALL as f64).max(0.0);
+        tower.lathe([c, tower_top as f64, c], [c, tower_top as f64 + framed, c], under, 0, SOLID, Op::Carve);
+        // Boards over the nave; floors up the tower every 5 m, the bells' over the clock.
+        floors(&mut part.within(to_nave), [nave_length, NAVE], THICK, &[nave_top], K::planks);
+        floors(&mut part.within(to_tower), [TOWER, TOWER], THICK, &[m(5.0), m(10.0), m(15.0), tower_top - m(3.0) - 1], K::planks);
+    });
+    building(shapes, inside)
 }
 
 /** Street lamps down both sides of the main street in row r, by turns. */
@@ -1238,7 +1338,13 @@ fn hall(t: &Town) -> Node {
         SOLID,
         Op::Fill,
     );
-    thing(shapes)
+    // Inside: one room over the open floor, its floor the walls' own, and the attic, boards under the roof.
+    let inside = inside(&mut h, |h| {
+        rooms(&mut h.within(Frame::at([0, FLOOR + 1, 0])), [WIDE, TOP - FLOOR - 1, LONG], WALL);
+        attic(h, [WIDE, LONG], TOP, WALL, rise, eaves as i64, 2);
+        floors(h, [WIDE, LONG], WALL, &[TOP], K::planks);
+    });
+    building(shapes, inside)
 }
 
 /** A market stall in its own frame: a counter of goods, an awning on four posts. */
@@ -1331,4 +1437,51 @@ fn town_wall(t: &Town) -> Vec<(String, Node)> {
         pieces.push((format!("tower {side}"), thing(shapes)));
     }
     pieces
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use worldgen::generator::{Generator, generate};
+    use worldgen::grid::VoxelGrid;
+
+    /** The share of sites held at height `v` over u and w from `min` to `max`, in a grid of `level` (all in units). */
+    fn held(grid: &VoxelGrid, level: u32, v: i64, min: [i64; 2], max: [i64; 2]) -> f64 {
+        let (s, v) = (1 << level, v >> level);
+        let sites: Vec<bool> = (min[0] / s..max[0] / s)
+            .flat_map(|u| (min[1] / s..max[1] / s).map(move |w| [u, w]))
+            .filter(|[u, w]| (u + v + w) % 2 == 0)
+            .map(|[u, w]| grid.get(u, v, w) != 0)
+            .collect();
+        sites.iter().filter(|&&held| held).count() as f64 / sites.len() as f64
+    }
+
+    /** A house is hollow at level 0, its rooms, floors and attic, whatever its roof; solid from level 1. */
+    #[test]
+    fn a_house_is_rooms_within_walls_under_a_roof() {
+        let (length, depth) = (m(9.0), m(8.0));
+        for (seed, style) in [(1, Style::Southern), (2, Style::Northern), (3, Style::Timbered), (4, Style::Brick)] {
+            let things = Population::new("house", 1.0, 1024).reach(m(16.0)).size(ANY_SIZE).at(
+                |_| vec![([0.0; 3], ())],
+                move |_, _| Some(House::new(length, depth, 2, style).build(Frame::at([0, 0, 0]), &mut Rng::new(seed)).0),
+            );
+            let generator = Generator { kinds: [forest::KINDS, KINDS].concat(), seed: 1, layers: vec![Layer::Population(things)] };
+            let at = |level: u32| generate(&generator, &Box3 { min: [-m(2.0) >> level; 3], max: [m(14.0) >> level; 3] }, level);
+            let (fine, coarse) = (at(0), at(1));
+            // Clear of the walls and what stands against them; over the attic's floor, under a southern roof's ridge.
+            let (room, attic) = ([WALL + m(1.0); 2], [WALL + m(2.0); 2]);
+            let inside = |inset: [i64; 2]| [length - inset[0], depth - inset[1]];
+            for (v, inset) in [(m(1.5), room), (STOREY + m(1.5), room), (2 * STOREY + 2, attic)] {
+                let (fine, coarse) = (held(&fine, 0, v, inset, inside(inset)), held(&coarse, 1, v, inset, inside(inset)));
+                assert!(fine < 0.15 && coarse > 0.95, "{style:?}: at {v}, {fine} held at level 0, {coarse} at level 1");
+            }
+            for v in [STOREY - 1, STOREY, 2 * STOREY - 1, 2 * STOREY] {
+                let floor = held(&fine, 0, v, [WALL; 2], inside([WALL; 2]));
+                assert!(floor > 0.95, "{style:?}: the floor at {v} holds {floor}");
+            }
+            // The front wall, under its windows, whole but for the door.
+            let wall = held(&fine, 0, m(0.5), [0, 0], [length, WALL]);
+            assert!(wall > 0.8, "{style:?}: its front wall holds {wall}");
+        }
+    }
 }

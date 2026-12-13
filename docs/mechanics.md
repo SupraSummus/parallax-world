@@ -180,6 +180,10 @@ A cut while matter moves wakes into what is awake.
 - **Matter joined across faces.** What touches only at edges or corners is pieces.
 - **What is built stands at its material's strength.**
   Nothing is made stronger for having been generated.
+- **What is built is hollow at level 0**, the level matter is of:
+  walls round rooms, a floor to each storey, an attic under the roof,
+  towers with floors up them (`building` in `worlds/src/valley/town.rs`).
+  A solid house would weigh as much as a hill its size.
 
 ## What it gets wrong
 

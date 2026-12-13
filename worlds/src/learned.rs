@@ -27,7 +27,7 @@ use ground::column::Column;
 use ground::land::{Columns, Lie, Pull, eased, of_columns, shares};
 use ground::plan::{Claims, Plan, Sloped};
 use worldgen::Entry;
-use worldgen::frame::{Frame, Part, U, V, W, back};
+use worldgen::frame::{Frame, U, V, W, back};
 use worldgen::generator::{ANY_SIZE, Child, Children, Generator, Layer, Node, Op, Population, Shapes};
 use worldgen::grid::Box3;
 use worldgen::land::owns;
@@ -645,9 +645,7 @@ fn house(site: &Site, layout: &Layout, i: usize, crop: usize) -> Node {
     };
     let mut random = Rng::new(hash64(site.seed, i as i64, 0, 7));
     let storeys = 1 + random.below(2) as i64;
-    let mut shapes = Vec::new();
-    House::new(length, depth, storeys, Style::of(site.seed)).build(&mut Part::new(frame, &mut shapes), &mut random);
-    town::thing(shapes)
+    House::new(length, depth, storeys, Style::of(site.seed)).build(frame, &mut random).0
 }
 
 #[cfg(test)]
