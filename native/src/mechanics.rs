@@ -785,7 +785,7 @@ impl Field {
         let mut awake = !self.field.points.is_empty();
         if awake {
             self.near();
-            self.field.step(STEP);
+            self.field.advance(STEP);
             awake = !self.field.settled && self.field.time - self.woke < LONGEST;
         }
         if self.strokes > 0 && (!awake || self.field.time - self.shown >= EVERY) {

@@ -582,3 +582,20 @@ fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
         assert!(flows || flowing < 0.02, "by {name}, at {:.0}°: creeps at {flowing} m/s", angle.to_degrees());
     }
 }
+
+/** A step goes by ticks where they are few, in soil half a metre a voxel; and is solved for in wood, where they would be many. */
+#[test]
+fn a_step_goes_by_ticks_in_soil_and_is_solved_for_in_wood() {
+    for (of, ticked) in [(SOIL, true), (WOOD, false)] {
+        let mut field = Field::new(0.5);
+        for v in voxels([-4, -2, -4], [4, 0, 4]) {
+            field.stand(v, of);
+        }
+        for v in voxels([-2, 0, -2], [2, 2, 2]) {
+            field.add(v, of, 1.0, HOLDS_ALL, false);
+        }
+        let took = field.advance(1.0 / 60.0);
+        assert_eq!(field.rounds == 0, ticked, "of {} kg/m³: {} rounds", of.rho, field.rounds);
+        assert!(!ticked || (took - 1.0 / 60.0).abs() < 1e-9, "ticks go all the step: {took} s");
+    }
+}

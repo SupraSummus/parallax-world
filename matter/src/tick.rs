@@ -3,8 +3,8 @@
 //! what it meets; so a tick is no longer than sound takes across a part
 //! of the way between sites, in the stiffest matter there is. Matter soft
 //! enough (soil, leaves) is followed so; with wood in it a tick is
-//! microseconds long, so no host steps by ticks yet: only the tests, and
-//! `examples/blast.rs`.
+//! microseconds long, so a host steps by ticks only where they are few
+//! (`Field::advance`), and is solved for elsewhere.
 
 use super::*;
 
@@ -19,11 +19,32 @@ const STRAY: f64 = 0.25;
  * heap.
  */
 const PUSHES: usize = 2;
+/**
+ * A step is taken by ticks when it is no more of them than this: about as
+ * many as cost what a step solved for does (docs/physics.md, "What was
+ * measured").
+ */
+const TICKS: f64 = 24.0;
 
 impl Field {
     /** How fast sound goes in the stiffest matter that moves, m/s. */
     fn sound(&self) -> f64 {
         self.points.iter().map(|p| ((p.moduli.mu2 + p.moduli.lambda) * p.volume / p.mass).sqrt()).fold(0.0, f64::max)
+    }
+
+    /** How long a tick is at most, s: sound across `SOUND` of the way between sites, in the stiffest matter that moves. */
+    fn tick_length(&self) -> f64 {
+        SOUND * self.spacing() / self.sound().max(1e-9)
+    }
+
+    /**
+     * A step of `most` seconds at most, the cheaper way: by ticks, if it
+     * is no more of them than `TICKS`, as in matter soft enough; else
+     * solved for (`Field::step`), as with wood or stone in it. How long it
+     * was.
+     */
+    pub fn advance(&mut self, most: f64) -> f64 {
+        if most <= TICKS * self.tick_length() { self.ticks(most) } else { self.step(most) }
     }
 
     /**
@@ -33,7 +54,7 @@ impl Field {
      */
     pub fn ticks(&mut self, most: f64) -> f64 {
         let began = self.fastest();
-        let tick = SOUND * self.spacing() / self.sound().max(1e-9);
+        let tick = self.tick_length();
         // Where each point was when what is near was last found.
         let (mut was, mut near) = (Vec::new(), Vec::new());
         let mut gone = 0.0;
