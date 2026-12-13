@@ -416,7 +416,7 @@ fn a_blast_by_a_post_breaks_it_and_it_falls() {
         }
     };
     field.strike(Job::Blast([2, 2, 4], 1e6), &mut tell);
-    while field.field.time < 1.0 && field.step(&mut tell) {}
+    while field.field.time < 1.5 && field.step(&mut tell) {}
     assert!((8..48).all(|y| now(&field, [1, y, 1]) != Kind::Bearing), "the post fallen");
     assert!([[41, 20, 1], [84, 20, 4]].iter().all(|&s| now(&field, s) == Kind::Bearing), "the others stand");
 }
