@@ -23,11 +23,14 @@ the speed across a point is kept as well as its speed (`c`),
 so what turns as a whole turns, and nothing of it is lost between sites.
 
 A point is elastic within its material's strength, turned as it likes
-(corotated linear elasticity: `law`).
-Past its strength it is broken, for good.
-Then it bears no pull,
-and only as much shear as friction lets it for how hard it is pressed
-(Drucker–Prager, as sand is: `Answer::Slides`).
+(corotated linear elasticity).
+What it bears is one function of the stress it would bear were it elastic (`bears`):
+no more pull than it holds,
+and no more shear than friction lets it for how hard it is pressed
+(Drucker–Prager, as sand is);
+of what it may bear, what is nearest.
+Whole, it holds to its strength.
+Taken past it, it is broken, for good, and holds only as it is pressed.
 So a crack is wood broken, and ground torn up is soil broken,
 a heap that slides and settles as sand does.
 A material is only density, stiffness, strength and friction (`Material`).
@@ -40,7 +43,10 @@ What is broken is one piece of its own, a heap.
 Each piece has speeds of its own at the sites it reaches
 (as Bardenhagen's contact has it),
 and two pieces meet where two of their voxels touch (`Meet`):
-where the middle of either is within half a voxel of the other's cube (`apart`).
+where the middle of either is within half a voxel of the other's cube (`apart`);
+but not past an edge that the other's piece goes on beyond, or its own goes on back over:
+the voxel next to it there meets flat on,
+and what slides over a floor of voxels does not catch on their edges.
 There they push each other and rub, but never pull.
 So a cut parts what it cuts, however thin;
 a post cut through drops down its kerf and stands on its stump;
@@ -53,20 +59,38 @@ Matter holding on to it, whole, holds the sites about it still.
 
 Friction is smooth, as IPC has it:
 as much as it is pressed for any speed but the least, and sticking only as it creeps (`CREEP`).
-Which voxels press each other, how hard, and how fast they slide are guessed,
-as are how each point answers (bears, slides or parts),
-and found again till the guesses hold.
-Two voxels that met as the last step ended
-are first guessed to drag as they did then, if that held over its last guess:
-friction found anew each step took more guesses than a step has
-to grip what rests, and a tree felled crept on the ground till `LONGEST`.
 
 ## A step
 
 A step is implicit (backward Euler),
 so wood takes steps as long as matter moving lets it,
 not the microseconds sound takes across a voxel of it.
-The sites' speeds as the step ends are found by conjugate gradients (`System::solve`),
+
+What friction may bear is held, while the speeds are sought,
+as it was pressed when the step began: each point's shear, each meet's rub.
+Then the sites' speeds as the step ends are the least of one function of them,
+which curves up everywhere:
+what a point bears is the nearest of what it may, and a potential gives that;
+so it does what holds two voxels apart, and what rubs them.
+Without that hold it does not: friction has no potential
+([reading.md](reading.md), "The lattice still, matter flowing through it").
+So the least is sought downhill (`Field::step`):
+the step solved as it is about the speeds so far (Newton's step),
+and gone along as far as the function falls (`downhill`),
+till little is left unbalanced.
+Then friction bears what that presses it to,
+and the least is sought again, till both hold.
+From where nothing presses yet a solve finds the voxels that do a few at a time,
+so the first takes all that have sunk to press.
+What rubs is taken as stiff as it would be sliding as fast as it does so far:
+never softer than it is, so the step falls all the way.
+What the last solve did not slow by half slides on, as Newton's step has it:
+dragged as hard however fast, and not stiff at all along its way.
+A step whose solves run out (`SOLVES`) ends where least was left unbalanced.
+Matter breaks as a step ends, not within it:
+where it gives way the more it is strained, there is no least.
+
+Each solve is by conjugate gradients (`System::solve`),
 each round going by a cycle over the octree (`Levels`):
 groups of eight sites of a piece, each moving as a rigid thing,
 then groups of those, coarse to fine and back,
@@ -79,7 +103,8 @@ a piece broken off moves as one at once.
 A point weighs the 27 sites about it, but a step strains it only as their affine part does.
 Matter one cell thick could bend with nothing to stop it;
 so a point holds the sites it reaches to its own motion, by a little of its stiffness
-(`HOURGLASS`, hourglass control as finite elements have it).
+(`HOURGLASS`, hourglass control as finite elements have it):
+whole, or broken and pressed, as grains pressed together hold each other.
 
 A step is short enough that matter goes less than a site in it,
 and turns or strains little (`CARRY`, `TURN`);
@@ -89,16 +114,20 @@ is small beside what the step changes its momentum by, or what falling gives it
 
 ## A blast
 
-A blast is energy let go at a point (`Field::blast`):
-the matter about it thrown out of it as it swells, the faster the nearer.
-It swells smoothly over a few sites at least,
-and its energy is what the sites carry of it:
-a speed that differs across a site the sites do not carry,
-and what they do not carry, nothing feels.
-All else is the law: the soil about it breaks, is thrown, and leaves a hole;
+A blast is energy let go at a point, and it is let go in two ways.
+As gas (`Field::gas`, in `matter/src/gas.rs`),
+it presses on the matter about it for as long as that holds it in,
+loses the work it does, and leaks out where the matter opens.
+All else is the law: let go under soil, it breaks what is over it,
+throws that out and leaves a hole,
+about as hard however long the steps are (`matter/src/tests.rs`).
+As a kick (`Field::blast`), the matter about it is thrown out of it at once,
+the faster the nearer, smoothly over a few sites at least:
 what it hits is pushed, and breaks if it bears more than it may.
-`matter/examples/blast.rs` lets one go in the forest,
-too coarse yet to do much there ([todo.md](todo.md), "Mechanics").
+What a kick throws depends on how long the steps are;
+yet it is the engine's blast still, which gas is too thin for at its levels
+([todo.md](todo.md), "Mechanics").
+`matter/examples/blast.rs` lets a kick go in the forest, and tells what it throws, fells and breaks.
 
 ## In the engine
 
@@ -195,6 +224,9 @@ in soil that breaks, a sixth of it is left moving,
 and what is thrown flies slower than it would.
 What matters for a blast, momentum, it keeps exactly.
 
+A blast's gas is no part of the law of matter: a rule beside it, tried on one crater,
+with how it leaks set by hand (`matter/src/gas.rs`).
+
 The sites carry no speed that differs across one:
 a blast smaller than a few sites, or matter thinner than one, is felt as the sites have it.
 Matter one cell thick, two points across, is about three quarters as stiff as it should be.
@@ -225,8 +257,8 @@ and woken from them again.
 What lay turned was a staircase of sites meeting at edges, which hold on to nothing:
 a second fall took it apart, and each one cost it sites.
 
-In `matter/`:
-what a solve leaves unbalanced held small beside the sites' momentum:
+In `matter/`, what a solve is held to.
+What it leaves unbalanced held small beside the sites' momentum:
 a step shortens as matter speeds up, its pushes with it,
 and past a speed they were all left out:
 what fell faster than 8 m/s, at sites a quarter of a metre apart,
@@ -238,51 +270,46 @@ The error of the speeds held small by its energy, which a round of the solve fin
 a round a step for what falls,
 but what meets pressed too hard or not at all,
 and a block slid stopped at two fifths of its way.
-What slides bearing a share of its shear as the step would leave it, were it whole,
-so that nothing jumps as matter begins to slide,
-where now it lets go of the shear it bore and bears as it flows:
-the share by its pressure as each guess finds it,
-a broken beam lay still a second after it fell,
-but soil slumped eight times too slowly, its guesses never holding;
-by its pressure as the step began, a heap crept a sixth as fast,
-but a blast threw half as much.
-A step found by Newton's method on the law as one thing,
-what matter bears of the stress it would bear whole, bounded twice,
-with no answers to guess:
-each guess solved about the last, as stiff as matter is there,
-till what it leaves unbalanced is small.
-What slides as stiff as it truly is, not at all along its sliding:
-wood stood, fell and broke as it does, and most steps of a broken beam settled,
-but soil's guesses swung, nearer balanced and further by turns,
-a slope of it flowed uphill, and a heap took fourteen times as long.
-As stiff all ways as across its sliding:
-the slope flowed, and the heap stayed too steep.
-Half the way back wherever a guess left more unbalanced:
-the swing went, but each guess only halved what was left,
-and the broken beam took seven times as long.
-What is left unbalanced is nothing to go down by,
-and the law has no other while what friction bears is bounded by the pressure a guess finds.
-What meets guessed anew from the speeds a step begins with,
-not as the step before left it:
+
+How a step is found.
+By guesses, at first:
+how each point answered (bore, slid or parted) and which voxels pressed guessed,
+the speeds solved for that, and guessed again till the guesses held.
+Where much met or flowed they never did,
+and nothing said how far off the last was.
+Newton's steps with nothing to go down by,
+what friction bears bounded by the pressure each finds,
+each solved about the last till what it leaves unbalanced is small:
+wood stood, fell and broke as it does,
+but soil's steps swung, nearer balanced and further by turns, and a slope of it flowed uphill;
+stepped half the way back wherever one left more unbalanced, they crept.
+What is left unbalanced is nothing to go down by.
+What meets taken from the speeds a step begins with:
 a block that had bounced was stepped with no ground under it, and sank in.
-A step's guesses solved loosely till they held, then tightly:
-fewer rounds in a blast,
-but a tree felled lay down differently each time, and some never rested.
-A round led by the cycle and each site alone added,
-applying the whole once, not three times:
-a fifth faster for one tree felled and for a blast,
-but three times the rounds for another.
-Each meet's drag kept for the next step
-even where the guesses had not settled it:
-a block slid on the ground stuck, and tipped over its front edge.
-A step's first guess of what meets weighed as the later ones are,
-not as falling would press it:
-a block on a slope slid where friction holds it.
-A crew that handed a job over without a lock, in half the time:
-a step was no faster.
+Matter broken within the step, where a solve left it past its strength:
+a blast threw a sixth more, not worth what a solve half done may break.
+Every solve found closely: soil took five times the rounds, to end no nearer.
+A solve as loose as the step before ended:
+what came to rest took solves to be found closely again.
 The stress of what slides kept whole from the step before, pushing unopposed:
-where much broke, matter flew at hundreds of metres a second;
-it bears only its pressure now, and its shear as a viscosity found anew as it is guessed.
+where much broke, matter flew at hundreds of metres a second.
+
+What rubs.
+Friction as stiff as it is where it slides, with none along its way, as Newton's step has it,
+for all that slides:
+what slid and was to stop overshot,
+the way back was cut short where the first voxel stuck,
+and a beam lying still took a thousand rounds a step.
+Friction never so, all of it as stiff as it would be sliding as fast as it does:
+a tree of the forest landing slid on while its solves crept, a hundredth nearer each;
+left far from balanced it broke where it lay, and never came to rest.
+What friction may bear found anew once a step's first solve is done:
+where voxels land, that solve has them pressed many times too hard,
+and a block rocking back onto the ground stopped dead.
+What friction may bear found anew at every solve, not once the least is found:
+a block slid on a slope stopped short, and a heap stood too steep.
+
+What meets.
 Sites held where what touches what stands still reaches them:
 matter hung a site's width over the ground and could not turn about an edge.
 Pieces meeting at the sites they share, not at their points:
@@ -291,11 +318,29 @@ What touches what stands still met as a ball meets a cube, what touches what mov
 two laws for one.
 Voxels held apart before they touch, within a tenth of a voxel:
 what slid caught on each edge of the voxels it slid onto.
+Every edge of a voxel met, those within its piece too:
+a block sliding over a floor was kicked up off it as it came onto each voxel, and hopped.
+What has sunk let out a fifth of the way each step, however long the step:
+the shorter the steps, the faster it was thrown out,
+and soil going up went a third faster for one step a millionth of a second long.
+
+What holds matter together.
+What is broken held to its own motion as what is whole is (`HOURGLASS`), pressed or not:
+a blast threw a quarter as much, its soil stuck together.
+And never held so: a slope of soil flowing took three times the time to step.
 One piece for all that moves, as plain MPM has it:
 a post cut through, even with three layers of it broken, stood, held by the sites both reached.
 A blast a sharp edge a couple of sites across: the first gather lost half of it.
 Speeds kept by the points beyond what the sites carry (FLIP blended in):
 energy kept that moved nothing, and wood that never quite came to rest.
+
+What it costs.
+A round led by the cycle and each site alone added,
+applying the whole once, not three times:
+a fifth faster for one tree felled and for a blast,
+but three times the rounds for another.
+A crew that handed a job over without a lock, in half the time:
+a step was no faster.
 
 The crate `flow/` before it (as it was last at commit `aa489f7`):
 each site kept where the matter at its middle came from (a reference map),

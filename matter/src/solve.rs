@@ -53,19 +53,23 @@ fn near(a: f64, b: f64) -> bool {
     (a - b).abs() <= SLACK * a.abs().max(b.abs())
 }
 
+/** How hard a point holds the sites it reaches to its own motion, as stiff as `whole`, over a step: `k` its room times the step squared, the sites `d` (4/h²) apart. */
+pub(crate) fn hourglass(whole: &Stiff, k: f64, d: f64) -> f64 {
+    HOURGLASS * (whole.mu2 + whole.lambda) * k * d
+}
+
 /**
- * How a point resists the sites' motion over a step, as stiff as it is:
- * the stress its strain bears, of twice its shear modulus and Lamé's first
- * parameter, each times its room and the step squared; and its hourglass,
- * how hard it holds the sites to its motion (`HOURGLASS`); the sites `d`
- * (4/h²) apart.
+ * How a point resists the sites' motion over a step, as stiff as it is
+ * (`Stiff`, each of its moduli times its room and the step squared, its
+ * slip times their root); and its hourglass, how hard it holds the sites
+ * to its motion (`HOURGLASS`); the sites `d` (4/h²) apart.
  */
-#[derive(Clone, Copy)]
-struct Resists {
-    mu2: f64,
-    lambda: f64,
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Resists {
+    stiff: Stiff,
     held: f64,
-    d: f64,
+    /** `held` over `d`. */
+    across: f64,
 }
 
 impl Resists {
@@ -78,14 +82,20 @@ impl Resists {
      */
     #[inline(always)]
     fn push(&self, (along, g): (V3, M3)) -> (V3, M3) {
-        let stress = plus(&scaled(&sym(&g), self.mu2), &scaled(&ID, self.lambda * trace(&g)));
-        (scale(along, -self.held), plus(&stress, &scaled(&g, -self.held / self.d)))
+        (scale(along, -self.held), plus(&self.stiff.stress(&sym(&g)), &scaled(&g, -self.across)))
+    }
+
+    /** Whether it resists nearly as `other` does (`SLACK`). */
+    fn near(&self, other: &Resists) -> bool {
+        let (a, b) = (&self.stiff, &other.stiff);
+        let slip = norm(&plus(&a.slip, &scaled(&b.slip, -1.0)));
+        near(a.mu2, b.mu2) && near(a.lambda, b.lambda) && near(self.held, other.held) && slip * slip <= SLACK * a.mu2.max(b.mu2)
     }
 }
 
-/** What a meet resists of how fast its two go, the one less the other: their going into each other, held, and their sliding, dragged. */
+/** What a meet resists of how fast its two go, the one less the other: their going into each other, held, and their sliding, dragged, but for the way it slides on (`Meet::slides`). */
 fn resisting(m: &Meet) -> M3 {
-    plus(&scaled(&ID, m.drag), &scaled(&outer(m.out, m.out), m.held - m.drag))
+    plus(&plus(&scaled(&ID, m.drag), &scaled(&outer(m.out, m.out), m.held - m.drag)), &scaled(&outer(m.slides, m.slides), -m.drag))
 }
 
 /**
@@ -98,7 +108,7 @@ pub(crate) struct Kept {
     stiffest: f64,
     /** The stiffest motion at the sites, as the step before found it where they were its sites too; then as this step finds it. */
     pub way: Vec<Option<V3>>,
-    stiff: Vec<[f64; 2]>,
+    stiff: Vec<Resists>,
     met: Vec<Option<Meet>>,
     levels: Option<Levels>,
 }
@@ -122,21 +132,18 @@ pub(crate) struct System<'a> {
     crew: &'a Crew,
     cubes: &'a Cubes,
     mass: &'a [f64],
-    heft: Vec<f64>,
+    heft: &'a [f64],
     site: &'a [[i64; 3]],
     piece: &'a [u32],
     reach: &'a [Reach],
     volume: &'a [f64],
-    stiff: &'a [[f64; 2]],
+    stiff: &'a [Stiff],
+    hourglass: &'a [f64],
     still: &'a [bool],
     meeting: &'a [Meet],
     meets: &'a [Option<Meet>],
     h: f64,
     dt: f64,
-}
-
-fn sym(a: &M3) -> M3 {
-    std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (a[i][j] + a[j][i])))
 }
 
 #[inline(always)]
@@ -552,11 +559,7 @@ impl Levels {
 }
 
 impl<'a> System<'a> {
-    /**
-     * The system, as the sites' mass, and the rest as it is told; each
-     * site as hefty as its mass and as the points' hourglasses hold it to
-     * rest, as each weighs it.
-     */
+    /** The system, as it is told: the sites' mass, and each one's heft, its mass and as the points' hourglasses hold it to rest, as each weighs it. */
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         crew: &'a Crew,
@@ -564,28 +567,17 @@ impl<'a> System<'a> {
         grid: &'a Grid,
         reach: &'a [Reach],
         volume: &'a [f64],
-        stiff: &'a [[f64; 2]],
+        stiff: &'a [Stiff],
+        hourglass: &'a [f64],
+        heft: &'a [f64],
         still: &'a [bool],
         meeting: &'a [Meet],
         meets: &'a [Option<Meet>],
         h: f64,
         dt: f64,
     ) -> System<'a> {
-        let (site, piece) = (&grid.site[..], &grid.piece[..]);
-        let mass = &grid.mass[..];
-        let mut system = System { crew, cubes, mass, heft: Vec::new(), site, piece, reach, volume, stiff, still, meeting, meets, h, dt };
-        let mut heft = grid.mass.clone();
-        cubes.scatter(
-            crew,
-            &mut heft,
-            || (),
-            |_, into, p| {
-                let held = system.resists(p, stiff[p]).held;
-                reach[p].each(|i, w, _| *into.at(i) += held * w);
-            },
-        );
-        system.heft = heft;
-        system
+        let (site, piece, mass) = (&grid.site[..], &grid.piece[..], &grid.mass[..]);
+        System { crew, cubes, mass, heft, site, piece, reach, volume, stiff, hourglass, still, meeting, meets, h, dt }
     }
 
     /** The sites `d` apart: 4/h². */
@@ -593,10 +585,11 @@ impl<'a> System<'a> {
         4.0 / (self.h * self.h)
     }
 
-    /** How the point `p` resists the sites' motion, were it as stiff as `[mu2, lambda]` (Pa). */
-    fn resists(&self, p: usize, [mu2, lambda]: [f64; 2]) -> Resists {
-        let (k, d) = (self.volume[p] * self.dt * self.dt, self.d());
-        Resists { mu2: k * mu2, lambda: k * lambda, held: HOURGLASS * (mu2 + lambda) * k * d, d }
+    /** How the point `p` resists the sites' motion. */
+    fn resists(&self, p: usize) -> Resists {
+        let (k, stiff) = (self.volume[p] * self.dt * self.dt, &self.stiff[p]);
+        let stiff = Stiff { mu2: k * stiff.mu2, lambda: k * stiff.lambda, slip: scaled(&stiff.slip, k.sqrt()) };
+        Resists { stiff, held: self.hourglass[p], across: self.hourglass[p] / self.d() }
     }
 
     /** Where the site `i` is, m. */
@@ -615,7 +608,7 @@ impl<'a> System<'a> {
         // Of each point, how fast it goes, and what pushes the sites back as it is strained; then what pushes it as it meets.
         let mut pushes: Vec<(V3, (V3, M3))> = self.crew.map(self.reach.len(), |p| {
             let motion = self.reach[p].motion(u, d);
-            (motion.0, self.resists(p, self.stiff[p]).push(motion))
+            (motion.0, self.resists(p).push(motion))
         });
         for m in self.meets.iter().flatten() {
             let by = m.sides().fold([0.0; 3], |by, (p, way)| add(by, scale(pushes[p as usize].0, way)));
@@ -648,13 +641,14 @@ impl<'a> System<'a> {
             &mut diagonal,
             || (),
             |_, into, p| {
-                let Resists { mu2, lambda, held, .. } = self.resists(p, self.stiff[p]);
+                let Resists { stiff: Stiff { mu2, lambda, slip }, held, .. } = self.resists(p);
                 self.reach[p].each(|i, w, way| {
-                    let far = dot(way, way);
+                    let (far, slips) = (dot(way, way), times(&slip, way));
                     let into = into.at(i);
                     for a in 0..3 {
                         let along = way[a] * way[a];
-                        into[a] += w * w * (met[p][a] + d * d * (0.5 * mu2 * (far + along) + lambda * along) - held * (1.0 + d * far));
+                        let strained = 0.5 * mu2 * (far + along) + lambda * along - slips[a] * slips[a];
+                        into[a] += w * w * (met[p][a] + d * d * strained - held * (1.0 + d * far));
                     }
                 });
             },
@@ -761,7 +755,7 @@ impl<'a> System<'a> {
      */
     fn levels<'k>(&self, kept: &'k mut Kept) -> &'k Levels {
         let levels = kept.levels.get_or_insert_with(|| self.first());
-        kept.stiff.resize(self.reach.len(), [0.0; 2]);
+        kept.stiff.resize(self.reach.len(), Resists::default());
         kept.met.resize(self.meets.len(), None);
         // The first level's blocks, changed apart from what else of it they are read with.
         let mut blocks = std::mem::take(&mut levels.levels[0].block);
@@ -778,17 +772,19 @@ impl<'a> System<'a> {
      * what of that has strayed since: of each point whose stiffness has,
      * and each meet whose hold has, as much as it changed. Whether any had.
      */
-    fn strayed(&self, was_stiff: &mut [[f64; 2]], was_met: &mut [Option<Meet>], levels: &Levels, blocks: &mut [M6]) -> bool {
+    fn strayed(&self, was_stiff: &mut [Resists], was_met: &mut [Option<Meet>], levels: &Levels, blocks: &mut [M6]) -> bool {
         let first = &levels.levels[0];
         let (mut slots, mut other) = (Slots::default(), Slots::default());
         // A meet that changed is added with the points it holds, what it resists of each as their own (`own`); and here
         // what it resists between the two.
-        let mut again: Vec<bool> =
-            self.stiff.iter().zip(was_stiff.iter()).map(|(s, was)| !near(s[0], was[0]) || !near(s[1], was[1])).collect();
+        let mut again: Vec<bool> = (0..self.reach.len()).map(|p| !self.resists(p).near(&was_stiff[p])).collect();
         let mut own: FastMap<u32, M3> = FastMap::default();
         for (m, was) in self.meets.iter().zip(was_met.iter_mut()) {
             let alike = match (m, &was) {
-                (Some(m), Some(w)) => near(m.held, w.held) && near(m.drag, w.drag),
+                (Some(m), Some(w)) => {
+                    let turned = sub(m.slides, w.slides);
+                    near(m.held, w.held) && near(m.drag, w.drag) && dot(turned, turned) <= SLACK
+                }
                 (m, w) => m.is_none() && w.is_none(),
             };
             if alike {
@@ -808,30 +804,23 @@ impl<'a> System<'a> {
             }
             *was = *m;
         }
-        // Of each point that strayed, how much its stiffness did.
-        let changed: Vec<Option<[f64; 2]>> = (0..self.reach.len())
-            .map(|p| {
-                let (stiff, was) = (self.stiff[p], &mut was_stiff[p]);
-                let changed = [stiff[0] - was[0], stiff[1] - was[1]];
-                again[p].then(|| {
-                    *was = stiff;
-                    changed
-                })
-            })
+        // Of each point that strayed, how it resists, and how it did.
+        let changed: Vec<Option<[Resists; 2]>> = (0..self.reach.len())
+            .map(|p| again[p].then(|| [self.resists(p), std::mem::replace(&mut was_stiff[p], self.resists(p))]))
             .collect();
         // A point's groups are those of the sites it reaches, and what it adds is in their rows: as apart as the sites.
         let scratch = || (Slots::default(), [([0.0; 12], [0.0; 12]); 48]);
         self.cubes.scatter(self.crew, blocks, scratch, |(slots, columns), into, p| {
-            let Some(changed) = changed[p] else { return };
-            let resists = self.resists(p, changed);
+            let Some([resists, was]) = changed[p] else { return };
             let meets = own.get(&(p as u32)).copied().unwrap_or(ZERO);
             self.measure(levels, &self.reach[p], slots);
             for c in 0..6 * slots.n {
                 let measured = slots.measured[c / 6][c % 6];
-                let (along, g) = resists.push(measured);
-                columns[c] = (numbers((add(along, times(&meets, measured.0)), g)), numbers(measured));
+                let ((along, g), (was_along, was_g)) = (resists.push(measured), was.push(measured));
+                let along = add(sub(along, was_along), times(&meets, measured.0));
+                columns[c] = (numbers((along, plus(&g, &scaled(&was_g, -1.0)))), numbers(measured));
             }
-            slots.scatter(first, columns, resists.held, |k, m| add6(into.at(k), m, 1.0));
+            slots.scatter(first, columns, resists.held - was.held, |k, m| add6(into.at(k), m, 1.0));
         });
         again.contains(&true)
     }
@@ -858,23 +847,23 @@ impl<'a> System<'a> {
         levels.coarsest = Some(levels.levels.last().expect("a level").eliminated());
     }
 
-    /**
-     * The speeds `v` at which `apply` gives `b`, each site kept as it is
-     * held: by conjugate gradients, what the sites are held to kept out
-     * of every round (Baraff and Witkin), each round going by a cycle
-     * over the levels, from `v` as it is, till what is left unbalanced,
-     * squared, is `enough` for the speeds found. The rounds it took.
-     */
-    pub fn solve(&self, b: &[V3], v: &mut [V3], enough: impl Fn(&[V3]) -> f64, kept: &mut Kept) -> usize {
-        let n = v.len();
-        let mut av = vec![[0.0; 3]; n];
+    /** What `b` pushes the sites by that `apply` does not resist at the speeds `v`: what is left unbalanced there, each site kept as it is held. */
+    pub fn left(&self, b: &[V3], v: &[V3]) -> Vec<V3> {
+        let mut av = vec![[0.0; 3]; v.len()];
         self.apply(v, &mut av);
-        let mut r: Vec<V3> = (0..n).map(|i| self.keep(i, sub(b[i], av[i]))).collect();
+        (0..v.len()).map(|i| self.keep(i, sub(b[i], av[i]))).collect()
+    }
+
+    /**
+     * The speeds at which nothing is left unbalanced, from `v`, where `r`
+     * is (`left`): by conjugate gradients, what the sites are held to
+     * kept out of every round (Baraff and Witkin), each round going by a
+     * cycle over the levels, till what is left unbalanced, squared, is
+     * `enough` for the speeds found. The rounds it took.
+     */
+    pub fn solve(&self, mut r: Vec<V3>, v: &mut [V3], enough: impl Fn(&[V3]) -> f64, kept: &mut Kept) -> usize {
+        let n = v.len();
         let balanced = |r: &[V3], v: &[V3]| (0..n).map(|i| dot(r[i], r[i])).sum::<f64>() <= enough(v);
-        // As the last guess found them, they may do: then nothing is to be made of the levels.
-        if balanced(&r, v) {
-            return 0;
-        }
         let diagonal = self.diagonal();
         // How far a round of smoothing at the sites may go: as far as their stiffest motion lets it, found by its powers,
         // once a step: how the sites are held changes it little.
@@ -983,14 +972,31 @@ mod tests {
         assert!(meeting.iter().any(|m| m.q.is_some()) && meeting.iter().any(|m| m.q.is_none()), "two pieces and the ground meet");
         let volume: Vec<f64> = field.points.iter().map(|p| p.volume).collect();
         let moduli = WOOD.moduli();
+        let d = 4.0 / (h * h);
+        let hourglass: Vec<f64> = volume.iter().map(|v| hourglass(&moduli.whole(), v * dt * dt, d)).collect();
+        let mut heft = grid.mass.clone();
+        cubes.scatter(&crew, &mut heft, || (), |_, into, p| reach[p].each(|i, w, _| *into.at(i) += hourglass[p] * w));
         let mut kept = Kept::default();
-        // Made of one stiffness, then partly made again of another: some points stiffer, some meets let go.
+        // Made of one stiffness, then partly made again of another: some points stiffer, some sliding, some meets let go,
+        // some sliding on.
+        let way = [[0.5, 0.3, 0.0], [0.3, -0.7, 0.1], [0.0, 0.1, 0.2]];
         for again in [false, true] {
-            let stiff: Vec<[f64; 2]> =
-                (0..volume.len()).map(|p| [moduli.mu2, moduli.lambda].map(|s| if again && p % 3 == 0 { 3.0 * s } else { s })).collect();
-            let meets: Vec<Option<Meet>> =
-                (0..meeting.len()).map(|k| (!again || k % 4 != 0).then_some(Meet { drag: 0.3 * meeting[k].held, ..meeting[k] })).collect();
-            let system = System::new(&crew, &cubes, &grid, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
+            let stiff: Vec<Stiff> = (0..volume.len())
+                .map(|p| {
+                    let by = if again && p % 3 == 0 { 3.0 } else { 1.0 };
+                    let slip = if again && p % 2 == 0 { scaled(&way, (0.9 * by * moduli.mu2).sqrt() / norm(&way)) } else { ZERO };
+                    Stiff { mu2: by * moduli.mu2, lambda: by * moduli.lambda, slip }
+                })
+                .collect();
+            let meets: Vec<Option<Meet>> = (0..meeting.len())
+                .map(|k| {
+                    let m = &meeting[k];
+                    let across = cross(m.out, [0.3, 0.5, 0.8]);
+                    let slides = if again && k % 3 == 1 { scale(across, 1.0 / len(across)) } else { [0.0; 3] };
+                    (!again || k % 4 != 0).then_some(Meet { drag: 0.3 * m.held, slides, ..*m })
+                })
+                .collect();
+            let system = System::new(&crew, &cubes, &grid, &reach, &volume, &stiff, &hourglass, &heft, &still, &meeting, &meets, h, dt);
             let n = grid.site.len();
             let resisted = |u: &[V3]| {
                 let mut out = vec![[0.0; 3]; n];

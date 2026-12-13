@@ -793,13 +793,18 @@ Numbers are for the forest at 1280×800, as measured when written.
   (which pieces meet, the first level's groups, the coarsest level, a round's sums).
   Fewer, longer jobs would help: `apply`'s three in one, a round's sums in them;
   so would each site gathering what its points give, with no colours.
-  Where much meets, as in a blast, a step's guesses do not settle in `GUESSES`:
-  each is a solve, and the last is taken as it is.
-  A step's levels are kept from guess to guess,
+  Where much flows, as in a blast or a heap, a step's solves run out (`SOLVES`)
+  with some tens of times too much left unbalanced:
+  broken soil gives at every point, each a corner in the step's function,
+  and each solve finds only which side of some of them the least is on.
+  Ten solves found closely would do, at ten times the rounds.
+  Corners rounded (as IPC rounds friction), or soil stepped explicitly in many short steps,
+  might do better.
+  A step's levels are kept from solve to solve,
   made again only of the points and meets that strayed (`SLACK`);
   but each step makes them whole once, though what lies still has not moved:
   for a blast that is a third of its time.
-  Levels kept whole from a step's first guess, whatever strayed,
+  Levels kept whole from a step's first solve, whatever strayed,
   took four times the rounds in its later ones.
   The host shows what moves (`native/src/mechanics.rs`, `show`) by maps of sites:
   a fifth of a felling's time, where arrays over the part awake would do.
@@ -807,24 +812,19 @@ Numbers are for the forest at 1280×800, as measured when written.
   its solves take hundreds of rounds, and its voxels hop about.
   A tree of the forest felled onto one felled before, in the same world,
   moved till `LONGEST` and took a hundred times as long as it moved,
-  where the two before it took five;
-  the broken voxels of a beam out of a wall (`matter/src/tests.rs`) creep under it for seconds,
-  six of them keeping most of its steps from settling.
+  where the two before it took five
+  (measured when a step was found by guesses, not since).
   A heap of soil slumped (`matter/src/tests.rs`) creeps on, its top sinking,
   long after it should rest.
-  Two causes were found, neither mended
-  ([mechanics.md](mechanics.md), "Tried before, and not kept").
-  Matter that begins to slide lets go of the shear it bore, all at once:
-  guessed to bear, it slides; guessed to slide, it bears.
-  And what parts keeps nothing of how far it parted:
-  each step it is guessed to part, is pressed together with nothing to resist,
+  Its steps' solves run out before little is left unbalanced (above),
+  and what parts keeps nothing of how far it parted:
+  each step it is pressed together with nothing to resist,
   and bears again, as stiff as wood.
-  Nor do Newton's guesses on the law as one thing settle, for soil.
-  A step wants a measure to go down by, as IPC has ([reading.md](reading.md)):
-  what friction bears bounded by the pressure as the step began,
-  in matter as it is where voxels meet,
-  so that a step is the least of an energy,
-  and a guess that overshoots is stepped back along till it is less.
+- **A step is one long function** (`Field::step`),
+  seven things kept from solve to solve in it:
+  the state of a search, which could be a type of its own,
+  with the step's function, its slope along a way,
+  and what friction may bear found anew as its methods.
 - **Backward Euler damps what rings** ([mechanics.md](mechanics.md), "What it gets wrong"):
   a blast keeps its momentum, not its energy, and throws soil slower than it would;
   what sways after a blow stops at once.
@@ -833,12 +833,23 @@ Numbers are for the forest at 1280×800, as measured when written.
   (two blocks head on: a restitution of 0.38).
   A step of the trapezoidal rule, or BDF2, would keep more,
   but rings where matter meets and stops.
-- **A blast in the ground throws none of it** (`Field::strike` in `native/src/mechanics.rs`):
+- **A blast in the engine is a kick, and throws none of the ground**
+  (`Field::strike` in `native/src/mechanics.rs`, `Field::blast`):
   it pushes the ground about it into the ground that stands,
   which stops it within milliseconds: it breaks, and nothing leaves.
-  What digs a crater is not in the law:
-  gas that presses for as long as it swells,
-  or the wave off the ground's face, which backward Euler damps.
+  And what a kick throws depends on how long the steps are:
+  in soil alone, with steps a hundredth as long for its first fiftieth of a second,
+  it threw nothing over the ground's face where it had thrown some tens of voxels.
+  Gas that presses for as long as it swells (`Field::gas`) digs a hole,
+  alike however long the steps ([mechanics.md](mechanics.md), "A blast"),
+  but not in the engine yet:
+  all its matter is wood (`MATTER`),
+  and in a ball a site wide, voxels half a metre across,
+  a megajoule presses no harder than the air.
+  It wants the worlds' materials, soil that breaks,
+  and a blast stepped finer about its charge than what it wakes.
+  Gas let go at the ground's face digs under it but throws little up:
+  it leaks (`TIGHT`) before it lifts.
 - **A level coarser, a point is a cube, and knows only how full it is**:
   it bears and meets as a whole cube, sinking into another as far as `GIVE` lets it;
   and it holds on across a face where any site of it does, a branch as strongly as a trunk.
@@ -860,16 +871,15 @@ Numbers are for the forest at 1280×800, as measured when written.
   Tilted on the edge of its foot, it is held up under its foot's middles
   before its corner sinks far enough to be met (`apart`):
   pushing a meet where it touches would not widen its foot.
-  Voxels would have to meet as cubes;
-  then what slides catches its corners on the seams under it,
-  unless a way out into matter next to it is never one, as engines leave out inner edges.
+  Voxels would have to meet as cubes,
+  their inner edges left out as `from_cube` leaves them.
 - **Broken soil over the steps of voxels flows too little**:
   on rough flat ground, tilted, a layer flows once steeper than its friction, as it should
   (`matter/src/tests.rs`), along the lattice or across it;
   on a staircase of voxels at the same angle, or on ground toothed a voxel high,
   it flows a quarter as fast, and on the staircase not till some 12° steeper.
   So heaps stand steeper than their friction, as tall at μ 2 as at 0.6.
-  Not the guesses: forty a step find what six do.
+  Not the solves: forty a step found what six did.
 - **What moves for longer than `LONGEST` sleeps where it is**
   (`native/src/mechanics.rs`):
   a tree that bends a wide hinge slowly stops leaning, in the air,
@@ -878,7 +888,8 @@ Numbers are for the forest at 1280×800, as measured when written.
   a post on what was cut off its stump rocks on it for ever
   (`native/src/mechanics/tests.rs`, the post dropped onto its stump),
   each landing gaining it what `RISE` gives what has sunk to rise out.
-  A smaller `RISE` lets it rest, but friction then stops what slides too soon.
+  A longer `RISE` lets it rest, but friction then stops what slides too soon.
+  A rise that moved what has sunk and left its speed as it was might end it.
 - **Loose matter is carried, not simulated**, and weighs nothing,
   in the engine; the blast's leaves are matter.
 - **What lies turned is shown as each site's middle has it**:
@@ -890,10 +901,6 @@ Numbers are for the forest at 1280×800, as measured when written.
   A body wakes whole, however little of it a cut or what moves is near,
   and all of it is stepped then, at the level the motion began at:
   a twig that rolls against a felled tree wakes it site by site.
-- **A blast is no action in the engine**: only `matter/examples/blast.rs` lets one go.
-  At level 3, voxels a metre across, its charge is a site or two wide,
-  which the sites do not carry: it fells no tree and leaves no hole.
-  A level finer is eight times the points ("It is slow").
 - **What holds on to what stands still is held by a rule of its own** (`Field::held`):
   sites it reaches about a corner of still matter do not move.
   Still matter is a piece that meets as any other;

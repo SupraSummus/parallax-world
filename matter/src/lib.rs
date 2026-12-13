@@ -24,6 +24,7 @@
 use lattice::{FastMap, FastSet};
 
 mod crew;
+mod gas;
 mod host;
 mod solve;
 #[cfg(test)]
@@ -31,6 +32,7 @@ mod tests;
 
 pub use crew::Crew;
 use crew::Part;
+use gas::Gas;
 pub use host::{HOLDS_ALL, Holds, Lies, Voxel};
 use solve::System;
 
@@ -91,11 +93,6 @@ struct Moduli {
     holds: f64,
 }
 
-/** The drag on matter pressed `back` hard into other matter, N s, of `friction`, sliding at `v` over it: as it slides, just its friction; as it creeps, no more than that. */
-fn drag(friction: f64, back: f64, v: V3) -> f64 {
-    friction * back / len(v).max(CREEP)
-}
-
 /** What creeps slower than this, m/s, over what it is pressed into is stuck to it. */
 const CREEP: f64 = 1e-4;
 /**
@@ -105,8 +102,11 @@ const CREEP: f64 = 1e-4;
  * two would pass.
  */
 const GIVE: f64 = 0.4;
-/** What has sunk into other matter comes out of it so much of the way a step. */
-const RISE: f64 = 0.2;
+/**
+ * What has sunk into other matter comes out of it in so long, seconds: by
+ * the step, short steps would throw it out.
+ */
+const RISE: f64 = 0.05;
 /** Sites are this many voxels apart. */
 const APART: f64 = 2.0;
 /** A step carries matter at most this much of the way between sites, and turns or strains it at most so far. */
@@ -116,15 +116,23 @@ const TURN: f64 = 0.02;
  * The speeds at the sites are found till what is left unbalanced at each
  * is this much of what the step changes its momentum by, or of what
  * falling a step gives it; in so many rounds at most. Not of its
- * momentum: a step is shorter the faster matter goes, and pushes it less,
- * till all it is pushed by would be as good as balanced.
+ * momentum: beside that, all that pushes fast matter over a short step
+ * would be small enough to leave out.
  */
 const TOLERANCE: f64 = 1e-2;
 const ROUNDS: usize = 1000;
 /** What is left unbalanced at a site is found no nearer than this much of its momentum: as that is rounded. */
 const ROUNDING: f64 = 1e-9;
-/** How often a step guesses how its points answer and which voxels press each other, at most. */
-const GUESSES: usize = 6;
+/**
+ * How often a step solves for its speeds, at most (`Field::step`); and how
+ * much of what was left unbalanced a solve after the first may leave: no
+ * less than the solve before it did, and that again.
+ */
+const SOLVES: usize = 6;
+const LOOSE: f64 = 0.3;
+/** How often a place along a solve's way is tried, at most; and how level it is taken for level, of how steeply the way fell at first (`downhill`). */
+const SEEKS: usize = 8;
+const LEVEL: f64 = 0.1;
 /**
  * Matter lies still when no point of it moves, as a step begins or ends,
  * as fast as this share of what its weight gives it over the step: so
@@ -178,6 +186,9 @@ fn trace(a: &M3) -> f64 {
 }
 fn norm(a: &M3) -> f64 {
     a.iter().map(|row| dot(*row, *row)).sum::<f64>().sqrt()
+}
+fn sym(a: &M3) -> M3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (a[i][j] + a[j][i])))
 }
 fn column(a: &M3, c: usize) -> V3 {
     [a[0][c], a[1][c], a[2][c]]
@@ -244,50 +255,76 @@ fn solved(m: &M3, b: V3) -> Option<V3> {
 }
 
 /**
- * How matter answers being strained, as a step ends: it bears it,
- * elastic; broken and pressed, it slides as friction lets it; or broken
- * and pulled, it comes apart and bears nothing.
+ * How stiff matter is against straining further in a step: twice its
+ * shear modulus and Lamé's first parameter, Pa; and as it slides, the way
+ * it slides (`slip`: its shear's way, as long as the root of twice that
+ * modulus), along which sliding further is not resisted at all.
  */
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Answer {
-    #[default]
-    Bears,
-    Slides,
-    Parts,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Stiff {
+    pub mu2: f64,
+    pub lambda: f64,
+    pub slip: M3,
 }
 
-/** What the law makes of matter: how it answers; how it is turned; the stress it bears, in its own frame, Pa; whether it is broken. */
-struct Law {
-    answer: Answer,
-    turn: Q,
+impl Stiff {
+    /** The stress that straining by `strain` adds, Pa. */
+    #[inline(always)]
+    fn stress(&self, strain: &M3) -> M3 {
+        let along: f64 = (0..3).map(|r| dot(self.slip[r], strain[r])).sum();
+        plus(&plus(&scaled(strain, self.mu2), &scaled(&ID, self.lambda * trace(strain))), &scaled(&self.slip, -along))
+    }
+}
+
+impl Moduli {
+    /** As stiff as it is whole and elastic. */
+    fn whole(&self) -> Stiff {
+        Stiff { mu2: self.mu2, lambda: self.lambda, slip: ZERO }
+    }
+
+    /** How far into tension it holds, as a pressure, Pa: broken, not at all. */
+    fn holding(&self, broken: bool) -> f64 {
+        if broken { 0.0 } else { self.holds }
+    }
+}
+
+/** What matter bears (`bears`): the stress, Pa; how stiff it is there; how hard it is pressed, Pa; and whether it gave. */
+#[derive(Clone, Copy, Default)]
+struct Borne {
     sigma: M3,
-    broken: bool,
+    stiff: Stiff,
+    pressed: f64,
+    gave: bool,
 }
 
 /**
- * The law: matter of `m`, strained and turned as `f` has it, its turn
- * found from `turn`. Elastic within its strength, turned as it likes;
- * past it, broken for good, and then it bears no pull, and only as much
- * shear as friction lets it for how hard it is pressed (Drucker–Prager).
+ * The law: what matter of `m` bears of `trial`, the stress it would bear
+ * were it whole and elastic, Pa. No more pull than it `holds`, as a
+ * pressure; and no more shear than `most`, or, given none, than friction
+ * lets it for how hard it is pressed (Drucker–Prager's cone). Of what it
+ * may bear, that nearest `trial`: its shear shortened, its pull cut off.
+ *
+ * With `most` given, this is what a potential gives as `trial` changes
+ * (the nearest of a convex set that does not change): so a step, its
+ * points' `most` held, is the least of a convex function of the sites'
+ * speeds, and may be sought downhill. By its own pressure it is not:
+ * friction has no potential.
  */
-fn law(m: &Moduli, f: &M3, mut turn: Q, broken: bool) -> Law {
-    turn_of(f, &mut turn);
-    let s = product(&transposed(&matrix(turn)), f);
-    let strain: M3 = std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (s[i][j] + s[j][i]) - ID[i][j]));
-    let (mu2, lambda) = (m.mu2, m.lambda);
-    let sigma = plus(&scaled(&strain, mu2), &scaled(&ID, lambda * trace(&strain)));
-    let pressure = -trace(&sigma) / 3.0;
-    let dev = plus(&sigma, &scaled(&ID, pressure));
-    let (cone, shear) = (m.cone, norm(&dev));
-    let holds = |broken: bool| if broken { 0.0 } else { m.holds };
-    let broken = broken || pressure + holds(broken) < 0.0 || shear > cone * (pressure + holds(broken));
-    let bound = pressure + holds(broken);
-    if bound <= 0.0 {
-        Law { answer: Answer::Parts, turn, sigma: scaled(&ID, -holds(broken)), broken }
-    } else if shear > cone * bound {
-        Law { answer: Answer::Slides, turn, sigma: plus(&scaled(&dev, cone * bound / shear), &scaled(&ID, -pressure)), broken }
-    } else {
-        Law { answer: Answer::Bears, turn, sigma, broken }
+fn bears(m: &Moduli, trial: &M3, holds: f64, most: Option<f64>) -> Borne {
+    let pressure = -trace(trial) / 3.0;
+    let dev = plus(trial, &scaled(&ID, pressure));
+    let shear = norm(&dev);
+    let pressed = pressure.max(-holds);
+    let most = most.unwrap_or(m.cone * (pressed + holds));
+    let share = (most / shear.max(1e-300)).min(1.0);
+    let mu2 = share * m.mu2;
+    let bulk = if pressed > pressure { 0.0 } else { m.lambda + m.mu2 / 3.0 };
+    let slip = if share < 1.0 { scaled(&dev, mu2.sqrt() / shear.max(1e-300)) } else { ZERO };
+    Borne {
+        sigma: plus(&scaled(&dev, share), &scaled(&ID, -pressed)),
+        stiff: Stiff { mu2, lambda: bulk - mu2 / 3.0, slip },
+        pressed,
+        gave: pressed > pressure || share < 1.0,
     }
 }
 
@@ -298,10 +335,11 @@ fn law(m: &Moduli, f: &M3, mut turn: Q, broken: bool) -> Law {
  * moves (`pieces`);
  * how much of it there is, kg, and how much room it took at rest, m³;
  * where it is, m, and how fast it moves, m/s.
- * Whether it is broken: then it holds on to nothing. How it answered
- * its strain as the last step ended, and how it is turned. How fast its
- * speed changes across it, 1/s (`c`); how it is strained and turned,
- * elastically (`f`); and the stress it bears, Pa (Kirchhoff's).
+ * Whether it is broken: then it holds on to nothing. How it is turned.
+ * How fast its speed changes across it, 1/s (`c`); how it is strained
+ * and turned, elastically (`f`); and the stress it bears, Pa
+ * (Kirchhoff's). How hard what it met pressed it as the last step
+ * ended, N (`pressed`).
  */
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
@@ -314,55 +352,39 @@ pub struct Point {
     pub x: V3,
     pub v: V3,
     pub broken: bool,
-    pub answer: Answer,
     pub turn: Q,
     c: M3,
     f: M3,
     stress: M3,
+    pressed: f64,
 }
 
 impl Point {
-    /** The law, as the step ends: what it bears, strained as it is; what it bears no more is strain no more, it has flowed. Whether it broke. */
+    /**
+     * The law, as the step ends: what it bears, strained as it is; what
+     * it bears no more is strain no more, it has flowed. Whole, it holds
+     * to its strength; taken past that it is broken, for good, and holds
+     * only as it is pressed. Whether it broke.
+     */
     fn yields(&mut self, m: &Moduli) -> bool {
-        let law = law(m, &self.f, self.turn, self.broken);
-        let broke = law.broken && !self.broken;
-        (self.answer, self.turn, self.broken) = (law.answer, law.turn, law.broken);
-        let (mu2, lambda) = (m.mu2, m.lambda);
-        let mean = trace(&law.sigma) / 3.0;
-        let strain = plus(&scaled(&plus(&law.sigma, &scaled(&ID, -mean)), 1.0 / mu2), &scaled(&ID, mean / (3.0 * lambda + mu2)));
+        turn_of(&self.f, &mut self.turn);
         let r = matrix(self.turn);
+        let s = product(&transposed(&r), &self.f);
+        let strain: M3 = std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (s[i][j] + s[j][i]) - ID[i][j]));
+        let trial = m.whole().stress(&strain);
+        let mut borne = bears(m, &trial, m.holding(self.broken), None);
+        let broke = borne.gave && !self.broken;
+        if broke {
+            self.broken = true;
+            borne = bears(m, &trial, 0.0, None);
+        }
+        let (mu2, lambda) = (m.mu2, m.lambda);
+        let mean = trace(&borne.sigma) / 3.0;
+        let strain = plus(&scaled(&plus(&borne.sigma, &scaled(&ID, -mean)), 1.0 / mu2), &scaled(&ID, mean / (3.0 * lambda + mu2)));
         self.f = product(&r, &plus(&ID, &strain));
-        self.stress = product(&product(&r, &law.sigma), &transposed(&r));
+        self.stress = product(&product(&r, &borne.sigma), &transposed(&r));
         broke
     }
-}
-
-/**
- * How stiff matter of `m` that answers so is against straining further
- * in a step, as twice the shear modulus and Lamé's first parameter.
- * What slides, `pressed` so hard (Pa) and shearing `sheared` as far in
- * a step, bears as much shear as friction lets it however fast it
- * shears: as stiff as gives that, as it shears so far, no stiffer than
- * it is whole. Shear it bore as the step began would push what it
- * reaches, unopposed, at any speed (a viscosity, found anew as a step
- * is guessed at, as friction is: `Meet`).
- */
-fn stiffness(m: &Moduli, answer: Answer, pressed: f64, sheared: f64) -> [f64; 2] {
-    let (mu2, lambda) = (m.mu2, m.lambda);
-    match answer {
-        Answer::Bears => [mu2, lambda],
-        Answer::Slides => {
-            let shear = (m.cone * pressed.max(0.0) / sheared.max(1e-12)).min(mu2);
-            [shear, lambda + (mu2 - shear) / 3.0]
-        }
-        Answer::Parts => [0.0, 0.0],
-    }
-}
-
-/** How fast `c`, a gradient of speed, shears what it moves, 1/s: its deviator's norm. */
-fn shearing(c: &M3) -> f64 {
-    let rate: M3 = std::array::from_fn(|i| std::array::from_fn(|j| 0.5 * (c[i][j] + c[j][i])));
-    norm(&plus(&rate, &scaled(&ID, -trace(&rate) / 3.0)))
 }
 
 /**
@@ -371,8 +393,9 @@ fn shearing(c: &M3) -> f64 {
  * how hard they are held apart, and dragged as they slide, kg (impulse a
  * m/s): as stiff as the softer, and friction as smooth as IPC's, as much
  * as they press for any speed but the least, sticking only as they creep
- * (`CREEP`); how fast they are to part, as far as they have sunk. Which
- * two voxels at rest they are, the same from step to step (`Touch`).
+ * (`CREEP`); how fast they are to part, as far as they have sunk. The
+ * way they slide on, if a step takes them to (`slides`): dragged against
+ * that as hard however fast, so not resisting along it.
  */
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Meet {
@@ -383,21 +406,13 @@ pub(crate) struct Meet {
     pub rise: f64,
     pub friction: f64,
     pub drag: f64,
-    pub touch: Touch,
+    pub slides: V3,
 }
-
-/** Two voxels that meet, each where it was at rest, the lesser first: the same whichever is the point. */
-type Touch = [[i64; 3]; 2];
 
 impl Meet {
     /** Its two that move: the first, and less the second. */
     fn sides(&self) -> impl Iterator<Item = (u32, f64)> {
         [Some((self.p, 1.0)), self.q.map(|q| (q, -1.0))].into_iter().flatten()
-    }
-
-    /** How fast the first goes as the second sees it, of the speeds `v` at the sites. */
-    fn by(&self, reach: &[Reach], v: &[V3]) -> V3 {
-        self.sides().fold([0.0; 3], |by, (p, way)| add(by, scale(reach[p as usize].speed(v), way)))
     }
 }
 
@@ -407,15 +422,35 @@ fn next(v: [i64; 3], f: usize) -> [i64; 3] {
 }
 
 /**
- * How far `x` is from a voxel's cube about `middle`, `size` across,
- * turned as `turn` has it, m, and the way out of it to `x`: from its
- * nearest point, or from its middle, if in it.
+ * A voxel as another meets it: where its middle is, how it is turned,
+ * how full it is, and whether its piece goes on next to it along an axis
+ * of its own, on a side.
  */
-fn from_cube(x: V3, middle: V3, turn: &M3, size: f64) -> (f64, V3) {
-    let off = sub(x, middle);
-    let beyond = times(&transposed(turn), off).map(|v| v.signum() * (v.abs() - size / 2.0).max(0.0));
+type Seen<'a> = (V3, &'a M3, f64, &'a dyn Fn(usize, i64) -> bool);
+
+/**
+ * How far the middle of the voxel `a` is from the cube of `b`, `size`
+ * across, m, and the way out of that to it: from its nearest point, or
+ * from its middle, if in it. Not near at all past a face that the piece
+ * of `b` goes on across, or that the piece of `a` goes on towards: the
+ * voxel next to either there is as near, and meets flat on; or what
+ * slides over a floor would catch on each voxel's edge.
+ */
+fn from_cube(a: Seen, b: Seen, size: f64) -> (f64, V3) {
+    let off = sub(a.0, b.0);
+    let beyond = times(&transposed(b.1), off).map(|v| v.signum() * (v.abs() - size / 2.0).max(0.0));
     let far = len(beyond);
-    let way = if far > 1e-9 * size { times(turn, beyond) } else { off };
+    let on = |k: usize| {
+        let side = beyond[k].signum();
+        // The axis of `a` most along this one of `b`, and the side of it towards `b`.
+        let back = times(&transposed(a.1), scale(std::array::from_fn(|i| b.1[i][k]), -side));
+        let most = (0..3).max_by(|&i, &j| back[i].abs().total_cmp(&back[j].abs())).expect("three axes");
+        b.3(k, side as i64) || a.3(most, back[most].signum() as i64)
+    };
+    if far < size / 2.0 && (0..3).any(|k| beyond[k] != 0.0 && on(k)) {
+        return (f64::INFINITY, [0.0; 3]);
+    }
+    let way = if far > 1e-9 * size { times(b.1, beyond) } else { off };
     (far, scale(way, 1.0 / len(way).max(1e-30)))
 }
 
@@ -426,10 +461,10 @@ fn from_cube(x: V3, middle: V3, turn: &M3, size: f64) -> (f64, V3) {
  * far as they may sink into each other (`GIVE`); and the way out of the
  * second for the first. As far from the one as from the other.
  */
-fn apart(a: (V3, &M3, f64), b: (V3, &M3, f64), size: f64) -> (f64, V3) {
+fn apart(a: Seen, b: Seen, size: f64) -> (f64, V3) {
     let give = (1.0 - a.2 * b.2).min(GIVE);
-    let into = from_cube(a.0, b.0, b.1, size);
-    let out = from_cube(b.0, a.0, a.1, size);
+    let into = from_cube(a, b, size);
+    let out = from_cube(b, a, size);
     let (far, way) = if into.0 <= out.0 { into } else { (out.0, scale(out.1, -1.0)) };
     (far - (0.5 - give) * size, way)
 }
@@ -465,13 +500,6 @@ impl Reach {
     fn axes(&self) -> ([V3; 3], [V3; 3]) {
         let w = self.fx.map(|f| [0.5 * (1.5 - f) * (1.5 - f), 0.75 - (f - 1.0) * (f - 1.0), 0.5 * (f - 0.5) * (f - 0.5)]);
         (w, self.fx.map(|f| [-f * self.h, (1.0 - f) * self.h, (2.0 - f) * self.h]))
-    }
-
-    /** How fast a point moves, of the speeds `v` at the sites. */
-    fn speed(&self, v: &[V3]) -> V3 {
-        let mut speed = [0.0; 3];
-        self.each(|i, w, _| speed = add(speed, scale(v[i], w)));
-        speed
     }
 
     /**
@@ -656,6 +684,34 @@ impl Grid {
 }
 
 /**
+ * How far along a way a function that curves up falls: it falls as
+ * steeply as `-slope` where the way begins, and `rising` is how steeply it
+ * rises so far along. All the way, if it still falls there; else to where
+ * it is level, nearly, sought between where it falls and where it rises.
+ */
+fn downhill(slope: f64, rising: impl Fn(f64) -> f64) -> f64 {
+    let end = rising(1.0);
+    if slope >= 0.0 || end <= LEVEL * -slope {
+        return 1.0;
+    }
+    let (mut falls, mut rises) = ((0.0, slope), (1.0, end));
+    for _ in 0..SEEKS {
+        let wide = rises.0 - falls.0;
+        let at = (falls.0 + wide * falls.1 / (falls.1 - rises.1)).clamp(falls.0 + 0.1 * wide, rises.0 - 0.1 * wide);
+        let steep = rising(at);
+        if steep <= 0.0 {
+            falls = (at, steep)
+        } else {
+            rises = (at, steep)
+        }
+        if steep.abs() <= LEVEL * slope.abs() {
+            return at;
+        }
+    }
+    if falls.0 > 0.0 { falls.0 } else { rises.0 }
+}
+
+/**
  * Each point's piece of matter: matter whole and held on to across faces
  * at rest, each holding on to the other (`Point::holds`), is a piece, a
  * continuum, which may pull on itself; what is broken is all one piece,
@@ -746,8 +802,8 @@ pub struct Field {
     index: FastMap<[i64; 3], u32>,
     /** The sites' stiffest motion as the last step found it, each site by where it is and whose piece (`solve::Kept`). */
     stiffest: FastMap<([i64; 3], u32), V3>,
-    /** How hard each two voxels that met as the last step ended dragged as they slid, where that held (`Meet`). */
-    dragged: FastMap<Touch, f64>,
+    /** The gas blasts let go that presses still (`gas.rs`). */
+    gas: Vec<Gas>,
     pub gravity: V3,
     /** The threads a step's work is shared among. */
     pub crew: Crew,
@@ -769,7 +825,7 @@ impl Field {
             still: FastMap::default(),
             index: FastMap::default(),
             stiffest: FastMap::default(),
-            dragged: FastMap::default(),
+            gas: Vec::new(),
             gravity: [0.0, -9.81, 0.0],
             crew: Crew::alone(),
             time: 0.0,
@@ -804,11 +860,11 @@ impl Field {
             x: voxel.map(|v| (v as f64 + 0.5) * self.size),
             v: [0.0; 3],
             broken: false,
-            answer: Answer::Bears,
             turn: NONE,
             c: ZERO,
             f: ID,
             stress: ZERO,
+            pressed: 0.0,
         });
     }
 
@@ -827,7 +883,9 @@ impl Field {
      * swells, the faster the nearer, within `radius` of it, m; as much
      * more energy in it as the sites carry. Smoothly, as the sites can
      * carry it, over a few of them at least: what differs across a site
-     * the sites do not carry, and what they do not, nothing feels.
+     * the sites do not carry, and what they do not, nothing feels. A
+     * kick, all at once: what it throws depends on how long the steps
+     * after it are, as what gas throws (`Field::gas`) does not.
      */
     pub fn blast(&mut self, at: V3, radius: f64, energy: f64) {
         let h = self.spacing();
@@ -867,26 +925,25 @@ impl Field {
      * The voxels that meet, of two pieces: each two points, and each point
      * and voxel that stands still, that touch (`apart`); each held apart as
      * stiff as the softer of the two (`held`, of each point), to come no
-     * nearer, and to part as far as they have sunk into each other over a
-     * step `dt` and a few more (`RISE`).
+     * nearer, and to part as far as they have sunk into each other in a
+     * while (`RISE`), a step `dt` where that is longer.
      */
     fn meeting(&self, piece: &[u32], held: &[f64], dt: f64) -> Vec<Meet> {
         let size = self.size;
         let turns: Vec<M3> = self.points.iter().map(|p| matrix(p.turn)).collect();
         let friction = |m: u8| self.materials[m as usize].friction;
         let mut meeting = Vec::new();
-        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), material: u8, stiff: f64, other: [i64; 3]| {
+        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), material: u8, stiff: f64| {
             if gap < 0.0 {
-                let voxel = self.points[p].voxel;
                 meeting.push(Meet {
                     p: p as u32,
                     q,
                     out,
                     held: held[p].min(stiff),
-                    rise: -RISE * gap / dt,
+                    rise: -gap / RISE.max(dt),
                     friction: 0.5 * (friction(self.points[p].material) + friction(material)),
                     drag: 0.0,
-                    touch: [voxel.min(other), voxel.max(other)],
+                    slides: [0.0; 3],
                 });
             }
         };
@@ -899,7 +956,15 @@ impl Field {
         for (k, &(c, _)) in order.iter().enumerate() {
             runs.entry(c).or_insert((k, k)).1 = k + 1;
         }
-        let seen = |i: usize| (self.points[i].x, &turns[i], self.points[i].volume / size.powi(3));
+        // Whether a point's piece goes on next to it, whole: what is broken has flowed.
+        let joined = |i: usize| {
+            move |a: usize, side: i64| {
+                let mut next = self.points[i].voxel;
+                next[a] += side;
+                !self.points[i].broken && self.index.get(&next).is_some_and(|&j| piece[j as usize] == piece[i])
+            }
+        };
+        let fill = |i: usize| self.points[i].volume / size.powi(3);
         let points = |(from, to): (usize, usize)| order[from..to].iter().map(|&(_, i)| i as usize);
         let mut still = Vec::new();
         for (&c, &run) in &runs {
@@ -912,7 +977,12 @@ impl Field {
                 for i in points(run) {
                     for j in points(other).filter(|&j| (near != c || j > i) && piece[j] != piece[i]) {
                         let (p, q) = (i.min(j), i.max(j));
-                        meet(p, Some(q as u32), apart(seen(p), seen(q), size), self.points[q].material, held[q], self.points[q].voxel);
+                        let far = apart(
+                            (self.points[p].x, &turns[p], fill(p), &joined(p)),
+                            (self.points[q].x, &turns[q], fill(q), &joined(q)),
+                            size,
+                        );
+                        meet(p, Some(q as u32), far, self.points[q].material, held[q]);
                     }
                 }
             }
@@ -928,7 +998,17 @@ impl Field {
             for i in points(run) {
                 let v = self.points[i].x.map(|v| (v / size).floor() as i64);
                 for &(voxel, m) in still.iter().filter(|(s, _)| (0..3).all(|a| (s[a] - v[a]).abs() <= 1)) {
-                    meet(i, None, apart(seen(i), (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0), size), m, f64::INFINITY, voxel);
+                    let stands = |a: usize, side: i64| {
+                        let mut next = voxel;
+                        next[a] += side;
+                        self.still.contains_key(&next)
+                    };
+                    let far = apart(
+                        (self.points[i].x, &turns[i], fill(i), &joined(i)),
+                        (voxel.map(|v| (v as f64 + 0.5) * size), &ID, 1.0, &stands),
+                        size,
+                    );
+                    meet(i, None, far, m, f64::INFINITY);
                 }
             }
         }
@@ -941,10 +1021,16 @@ impl Field {
      * one, and what turns stays as long as it was. How long it was.
      *
      * Its speeds are found as matter is as the step ends (backward
-     * Euler): how each point answers then (`law`), and which voxels that
-     * meet press each other, and how hard, are guessed, the speeds found
-     * for that, and guessed again from what they found, till the guesses
-     * hold.
+     * Euler). With what friction may bear held as it was pressed when the
+     * step began (each point's shear, each meet's rub), those speeds are
+     * the least of a function that curves up everywhere (`bears`), so
+     * they are sought downhill: the step solved as it is about the speeds
+     * so far (Newton's step: `System`), gone along as far as the function
+     * falls (`downhill`), till little is left unbalanced. Then friction
+     * bears what that presses it to, and the least is sought again, till
+     * both hold. Matter whole holds to its strength all the step, and
+     * breaks as it ends (`Point::yields`): where it gives way the more it
+     * is strained, there is no least.
      */
     pub fn step(&mut self, most: f64) -> f64 {
         let began = self.fastest();
@@ -961,11 +1047,10 @@ impl Field {
             let (v, c) = r.motion(&speeds, d);
             (most.max(len(v)), quick.max(norm(&c)))
         });
-        let dt = most.min(CARRY * h / fastest.max(1e-9)).min(TURN / quickest.max(1e-9));
+        let mut dt = most.min(CARRY * h / fastest.max(1e-9)).min(TURN / quickest.max(1e-9));
+        // Gas presses on the matter about it, and shortens the step (`gas.rs`).
+        let (blown, leaking) = self.blown(&mut dt);
         let still: Vec<bool> = (0..n).map(|i| self.held(grid.site[i], grid.anchored[i])).collect();
-        // What each site would move at as the step ends, falling, pushed by nothing but its weight: not as it is pushed by the
-        // stress as the step began, as what stiff matter pushes over a whole step is far from what it does.
-        let fell: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { add(speeds[i], scale(self.gravity, dt)) }).collect();
         // How hard each point would be held out of what it meets, as stiff as it is.
         let held: Vec<f64> = self
             .points
@@ -976,29 +1061,6 @@ impl Field {
             })
             .collect();
         let meeting = self.meeting(&piece, &held, dt);
-        // Those that press each other as the speeds `v` have them: how hard, for `weight` of them, and so how much they drag.
-        let pressing = |v: &[V3], weight: &dyn Fn(&Meet) -> f64| -> Vec<Option<Meet>> {
-            meeting
-                .iter()
-                .map(|m| {
-                    let by = m.by(&reach, v);
-                    let back = weight(m) * (m.rise - dot(by, m.out));
-                    (back > 0.0).then(|| Meet { drag: drag(m.friction, back, sub(by, scale(m.out, dot(by, m.out)))), ..*m })
-                })
-                .collect()
-        };
-        // At first, as the step before left them, where they met then; else as their weight would drag them falling.
-        let mass = |p: Option<u32>| p.map_or(f64::INFINITY, |p| self.points[p as usize].mass);
-        let mut meets = pressing(&fell, &|m| mass(Some(m.p)).min(mass(m.q)));
-        for (m, meet) in meets.iter_mut().zip(&meeting) {
-            if let Some(&drag) = self.dragged.get(&meet.touch) {
-                *m = Some(Meet { drag, ..*meet });
-            }
-        }
-        let mut answers: Vec<Answer> = self.points.iter().map(|p| p.answer).collect();
-        // How each point is turned, as the last guess found it: the next is found from there.
-        let mut turns: Vec<Q> = self.points.iter().map(|p| p.turn).collect();
-        let mut rates: Vec<f64> = self.points.iter().map(|p| shearing(&p.c)).collect();
         // From the speeds gathered: what lies still is found still at once, what falls in a few rounds.
         let mut v: Vec<V3> = (0..n).map(|i| if still[i] { [0.0; 3] } else { speeds[i] }).collect();
         // Enough, were the sites' speeds `v`: what is left unbalanced at each site small beside what they change its momentum
@@ -1017,67 +1079,198 @@ impl Field {
         let mut kept = solve::Kept::default();
         // The stiffest motion of the sites as the step before found it, where they are sites still.
         kept.way = grid.site.iter().zip(&grid.piece).map(|(s, piece)| self.stiffest.get(&(*s, *piece)).copied()).collect();
+        let count = self.points.len();
         let volume: Vec<f64> = self.points.iter().map(|p| p.volume).collect();
-        // Whether each meet's drag held over the last guess: what the next step is first guessed to drag.
-        let mut steady = Vec::new();
-        let alike = |a: Option<Meet>, b: Option<Meet>| match (a, b) {
-            (Some(a), Some(b)) => (a.drag - b.drag).abs() <= 0.1 * a.drag.max(b.drag),
-            (a, b) => a.is_none() && b.is_none(),
+        let matter = |i: usize| &self.materials[self.points[i].material as usize];
+        // How hard each point holds the sites it reaches to its own motion: whole, or broken and pressed, as grains
+        // pressed together hold each other; and each site's heft with that.
+        let hourglass: Vec<f64> = (0..count)
+            .map(|i| {
+                let p = &self.points[i];
+                if p.broken && trace(&p.stress) >= 0.0 { 0.0 } else { solve::hourglass(&matter(i).whole(), volume[i] * dt * dt, d) }
+            })
+            .collect();
+        let mut heft = grid.mass.clone();
+        cubes.scatter(crew, &mut heft, || (), |_, into, p| reach[p].each(|i, w, _| *into.at(i) += hourglass[p] * w));
+        // What pushes the sites over the step whatever their speeds: their momentum, as it carries them, and their weight.
+        let mut carried: Vec<V3> = (0..n).map(|i| add(grid.momentum[i], scale(self.gravity, grid.mass[i] * dt))).collect();
+        if !blown.is_empty() {
+            cubes.scatter(crew, &mut carried, || (), |_, into, i| reach[i].spread((scale(blown[i], dt), ZERO), d, adding(into)));
+        }
+        // What friction may bear, held while the speeds are sought (so that there is a least to seek: `bears`): each
+        // point's shear, for how hard it was pressed as the step began; each meet's rub, below.
+        let holds: Vec<f64> = (0..count).map(|i| matter(i).holding(self.points[i].broken)).collect();
+        let mut most: Vec<f64> = (0..count).map(|i| matter(i).cone * (holds[i] - trace(&self.points[i].stress) / 3.0).max(0.0)).collect();
+        // What a point bears as the step ends, the sites' speeds changing across it as `g` has them.
+        let borne = |i: usize, g: &M3, most: &[f64]| -> Borne {
+            let (p, m) = (&self.points[i], matter(i));
+            bears(m, &plus(&p.stress, &m.whole().stress(&scaled(&sym(g), dt))), holds[i], Some(most[i]))
         };
-        for _ in 0..GUESSES {
-            let stiff: Vec<[f64; 2]> = (0..self.points.len())
-                .map(|i| {
-                    let p = &self.points[i];
-                    stiffness(&self.materials[p.material as usize], answers[i], -trace(&p.stress) / 3.0, rates[i] * dt)
+        // How fast a meet's first goes as its second sees it, each point going as `motion` has it.
+        let by = |m: &Meet, motion: &[(V3, M3)]| m.sides().fold([0.0; 3], |by, (p, way)| add(by, scale(motion[p as usize].0, way)));
+        let aside = |m: &Meet, by: V3| sub(by, scale(m.out, dot(by, m.out)));
+        // Each point's motion, as the sites' speeds `v` have it.
+        let mut motion: Vec<(V3, M3)> = crew.map(count, |i| reach[i].motion(&v, d));
+        // Each meet's rub, N s, as hard as its points were pressed as the step began, the harder of the two, shared
+        // evenly among what each meets now: a point that slides on to another voxel is pressed as hard on that.
+        let mut met = vec![0.0f64; count];
+        for m in &meeting {
+            m.sides().for_each(|(p, _)| met[p as usize] += 1.0);
+        }
+        let mut rubs: Vec<f64> = meeting
+            .iter()
+            .map(|m| m.friction * dt * m.sides().map(|(p, _)| self.points[p as usize].pressed / met[p as usize]).fold(0.0, f64::max))
+            .collect();
+        // Whether what friction may bear is as `v` has it.
+        let mut fresh = false;
+        let mut solves = 0;
+        // The meets taken to press, if not those that do at `v`: at first all of them, as what has sunk mostly does, and
+        // from where none press yet a solve finds few of them.
+        let mut taken = Some(vec![true; meeting.len()]);
+        // What was left unbalanced where the last solve began, if `v` is where it led; and how much of that is left at
+        // `v`, squared.
+        let mut before = None;
+        let mut fell = 0.0f64;
+        // Where least was left unbalanced, of what would be enough there, for what friction might bear then, and how
+        // much: where the step ends, should its solves run out.
+        let mut least: Option<(f64, Vec<(V3, M3)>)> = None;
+        // How each meet slid where the last solve began.
+        let mut slid: Option<Vec<V3>> = None;
+        loop {
+            // The step about `v`: what each point bears there and how stiff it is, which meets press, and how they drag.
+            let about: Vec<Borne> = crew.map(count, |i| borne(i, &motion[i].1, &most));
+            let stiff: Vec<Stiff> = about.iter().map(|b| b.stiff).collect();
+            let passing: Vec<V3> = meeting.iter().map(|m| by(m, &motion)).collect();
+            let presses: Vec<bool> = meeting.iter().zip(&passing).map(|(m, by)| m.rise > dot(*by, m.out)).collect();
+            let taken = taken.take().unwrap_or_else(|| presses.clone());
+            // What pushes each point as it meets: to part as far as it has sunk, and against its sliding, as hard as it
+            // rubs. And what a meet taken to press that does not would pull it by: not left unbalanced, in truth.
+            let (mut rises, mut pulls) = (vec![[0.0; 3]; count], vec![[0.0; 3]; count]);
+            let sliding: Vec<V3> = meeting.iter().zip(&passing).map(|(m, by)| aside(m, *by)).collect();
+            let meets: Vec<Option<Meet>> = (0..meeting.len())
+                .map(|k| {
+                    let (m, by) = (&meeting[k], passing[k]);
+                    // Dragged as hard as it rubs, were it to slide as fast as it does at `v`: no less than it is, at any
+                    // speed, so that the step falls all the way, as Newton's step, which has it dragged as hard however
+                    // fast, does not for what is to stop. But what slides fast that way comes to its speed slowly: what
+                    // the last solve did not slow by half slides on, as Newton's step has it.
+                    let fast = len(sliding[k]);
+                    let drag = rubs[k] / fast.max(CREEP);
+                    let on = fast > CREEP && slid.as_ref().is_some_and(|slid| 2.0 * dot(sliding[k], slid[k]) > dot(slid[k], slid[k]));
+                    let slides = if on { scale(sliding[k], 1.0 / fast) } else { [0.0; 3] };
+                    for (p, way) in m.sides() {
+                        let p = p as usize;
+                        rises[p] = add(rises[p], scale(slides, -way * rubs[k]));
+                        if taken[k] {
+                            rises[p] = add(rises[p], scale(m.out, way * m.held * m.rise));
+                        }
+                        if taken[k] && !presses[k] {
+                            pulls[p] = add(pulls[p], scale(m.out, way * m.held * (m.rise - dot(by, m.out))));
+                        }
+                    }
+                    (taken[k] || drag > 0.0).then(|| Meet { held: if taken[k] { m.held } else { 0.0 }, drag, slides, ..*m })
                 })
                 .collect();
-            // What pushes the sites over the step, as their momentum carries them: their weight; and of each point, the
-            // stress it bore as the step began, and what it meets, to part as far as it has sunk.
-            let mut rises = vec![[0.0; 3]; self.points.len()];
-            for m in meets.iter().flatten() {
-                for (p, way) in m.sides() {
-                    rises[p as usize] = add(rises[p as usize], scale(m.out, way * m.held * m.rise));
-                }
-            }
-            let mut b: Vec<V3> = (0..n).map(|i| add(grid.momentum[i], scale(self.gravity, grid.mass[i] * dt))).collect();
+            // What pushes the sites: of each point, what it bears about `v`, less what its stiffness there makes of its
+            // straining so far, which `apply` has; and what it meets.
+            let mut b = carried.clone();
             cubes.scatter(
                 crew,
                 &mut b,
                 || (),
                 |_, into, i| {
-                    let p = &self.points[i];
-                    // What slides bears its shear as it flows (`stiffness`): of what it bore, only its pressure is kept.
-                    let stress = match answers[i] {
-                        Answer::Bears => p.stress,
-                        Answer::Slides => scaled(&ID, trace(&p.stress) / 3.0),
-                        Answer::Parts => ZERO,
-                    };
-                    reach[i].spread((rises[i], scaled(&stress, -p.volume * dt)), d, adding(into));
+                    let strained = about[i].stiff.stress(&scaled(&sym(&motion[i].1), dt));
+                    let stress = plus(&about[i].sigma, &scaled(&strained, -1.0));
+                    reach[i].spread((rises[i], scaled(&stress, -volume[i] * dt)), d, adding(into));
                 },
             );
-            let system = System::new(crew, &cubes, &grid, &reach, &volume, &stiff, &still, &meeting, &meets, h, dt);
-            self.rounds += system.solve(&b, &mut v, enough, &mut kept);
-            // How each point would answer, and how hard what meets presses.
-            let found: Vec<(Answer, Q, f64)> = crew.map(self.points.len(), |i| {
-                let p = &self.points[i];
-                let c = reach[i].motion(&v, d).1;
-                let f = product(&plus(&ID, &scaled(&c, dt)), &p.f);
-                let law = law(&self.materials[p.material as usize], &f, turns[i], p.broken);
-                (law.answer, law.turn, shearing(&c))
-            });
-            let next: Vec<Answer> = found.iter().map(|f| f.0).collect();
-            (turns, rates) = found.iter().map(|f| (f.1, f.2)).unzip();
-            let pressing = pressing(&v, &|m| m.held);
-            steady = pressing.iter().zip(&meets).map(|(a, b)| alike(*a, *b)).collect();
-            let same = next == answers && !steady.contains(&false);
-            (answers, meets) = (next, pressing);
-            if same {
+            let system = System::new(crew, &cubes, &grid, &reach, &volume, &stiff, &hourglass, &heft, &still, &meeting, &meets, h, dt);
+            // What is left unbalanced at `v`, as the meets are taken; and in truth, which is how the step's function falls
+            // there: balanced, `v` is its least.
+            let model = system.left(&b, &v);
+            let mut left = model.clone();
+            if taken != presses {
+                let mut pulled = vec![[0.0; 3]; n];
+                cubes.scatter(crew, &mut pulled, || (), |_, into, i| reach[i].spread((pulls[i], ZERO), d, adding(into)));
+                for i in (0..n).filter(|&i| !still[i]) {
+                    left[i] = sub(left[i], pulled[i]);
+                }
+            }
+            let unbalanced = left.iter().map(|r| dot(*r, *r)).sum::<f64>();
+            if let Some(was) = before.take() {
+                fell = unbalanced / was;
+            }
+            let small = enough(&v);
+            if least.as_ref().is_none_or(|least| unbalanced < least.0 * small) {
+                least = Some((unbalanced / small, motion.clone()));
+            }
+            if unbalanced <= small {
+                if fresh {
+                    break;
+                }
+                // The least for what friction might bear: what it may, pressed as hard as that has it. What was found
+                // for less or more is no nearer it.
+                for i in 0..count {
+                    most[i] = matter(i).cone * (about[i].pressed + holds[i]).max(0.0);
+                }
+                for (rub, m) in rubs.iter_mut().zip(&meeting) {
+                    *rub = m.friction * m.held * (m.rise - dot(by(m, &motion), m.out)).max(0.0);
+                }
+                (fresh, least) = (true, None);
+                continue;
+            }
+            if solves == SOLVES {
+                motion = least.expect("found above").1;
                 break;
             }
+            // Newton's step from `v`, then as far that way as the function falls. The first found closely, as most steps
+            // need no other; the next no nearer than the last one's came, and that again: where much gives, a step about
+            // `v` is far from the step, and not worth finding closely.
+            let mut to = v.clone();
+            let near = (fell * fell).min(LOOSE * LOOSE) * model.iter().map(|r| dot(*r, *r)).sum::<f64>();
+            self.rounds += system.solve(model, &mut to, |v| enough(v).max(near), &mut kept);
+            solves += 1;
+            let way: Vec<V3> = (0..n).map(|i| sub(to[i], v[i])).collect();
+            let turn: Vec<(V3, M3)> = crew.map(count, |i| reach[i].motion(&way, d));
+            let inner = |a: &M3, b: &M3| (0..3).map(|r| dot(a[r], b[r])).sum::<f64>();
+            let (steep, curve) = (0..n).fold((0.0, 0.0), |(slope, curve), i| {
+                (slope + dot(way[i], sub(scale(v[i], heft[i]), carried[i])), curve + heft[i] * dot(way[i], way[i]))
+            });
+            // How steeply the step's function rises along `way`, `a` of it gone.
+            let rising = |a: f64| -> f64 {
+                let points = crew.map(count, |i| {
+                    let (along, g) = (add(motion[i].0, scale(turn[i].0, a)), plus(&motion[i].1, &scaled(&turn[i].1, a)));
+                    volume[i] * dt * inner(&borne(i, &g, &most).sigma, &turn[i].1)
+                        - hourglass[i] * (dot(along, turn[i].0) + inner(&g, &turn[i].1) / d)
+                });
+                let meets = meeting.iter().zip(&rubs).map(|(m, &rub)| {
+                    let (was, turns) = (by(m, &motion), by(m, &turn));
+                    let by = add(was, scale(turns, a));
+                    let slides = aside(m, by);
+                    rub * dot(slides, turns) / len(slides).max(CREEP) - m.held * (m.rise - dot(by, m.out)).max(0.0) * dot(turns, m.out)
+                });
+                steep + a * curve + points.iter().sum::<f64>() + meets.sum::<f64>()
+            };
+            let slope = -(0..n).map(|i| dot(left[i], way[i])).sum::<f64>();
+            if slope >= 0.0 && taken != presses {
+                // Not downhill: the meets were taken wrongly. From `v` again, with those that press there.
+                continue;
+            }
+            let a = downhill(slope, rising);
+            for i in 0..n {
+                v[i] = add(v[i], scale(way[i], a));
+            }
+            for i in 0..count {
+                motion[i] = (add(motion[i].0, scale(turn[i].0, a)), plus(&motion[i].1, &scaled(&turn[i].1, a)));
+            }
+            fresh = false;
+            before = Some(unbalanced);
+            slid = Some(sliding);
         }
+        self.spent(&leaking, &motion, dt);
         let (materials, broke) = (&self.materials, std::sync::atomic::AtomicUsize::new(0));
         crew.fill(&mut self.points, |i, p| {
-            ((p.v, p.c), p.turn) = (reach[i].motion(&v, d), turns[i]);
+            (p.v, p.c) = motion[i];
             p.x = add(p.x, scale(p.v, dt));
             p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
             if p.yields(&materials[p.material as usize]) {
@@ -1085,8 +1278,12 @@ impl Field {
             }
         });
         self.broke += broke.into_inner();
-        self.settled = began.max(self.fastest()) < SETTLED * fall;
-        self.dragged = meets.iter().zip(steady).filter_map(|(m, steady)| m.filter(|_| steady).map(|m| (m.touch, m.drag))).collect();
+        self.settled = self.gas.is_empty() && began.max(self.fastest()) < SETTLED * fall;
+        self.points.iter_mut().for_each(|p| p.pressed = 0.0);
+        for m in &meeting {
+            let back = m.held * (m.rise - dot(by(m, &motion), m.out)).max(0.0) / dt;
+            m.sides().for_each(|(p, _)| self.points[p as usize].pressed += back);
+        }
         self.stiffest = (0..n).filter_map(|i| Some(((grid.site[i], grid.piece[i]), kept.way[i]?))).collect();
         self.time += dt;
         dt
