@@ -149,6 +149,8 @@ fn made(contents: &Contents, b: &Box3, floors: Option<&Floors>) -> VoxelGrid {
  * host's voxels, a camera colliding), stops and glows as its most.
  * What stops a walking body adds its share to the site's `solid`,
  * wherever in it, in front or behind; a carve takes out of it too.
+ * What stops a body there is of the mean of what is in it, each by
+ * how much of that is its (`Material::mixed`).
  * Few sites are in `glow` or `views` (grid's Few): most are added to at
  * a glance.
  */
@@ -162,9 +164,17 @@ fn see(grid: &mut VoxelGrid, added: &Added, x: i64, y: i64, z: i64) {
     let share64 = share.min(SHARE) as u64;
     grid.solid[i] = match added.op {
         Op::Carve => added.rounded(solid * (one - share64)),
-        _ if added.solid => added.rounded(solid * one + (all - solid) * share64),
+        _ if added.solid.is_some() => added.rounded(solid * one + (all - solid) * share64),
         _ => solid as u8,
     };
+    // Of what stops a body there now, its own: painted, in front of what was there, as much of the site as its share; filled, behind it, what it adds.
+    let now = grid.solid[i] as u64;
+    let (own, of) = match (added.op, added.solid) {
+        (Op::Paint, Some(of)) => ((all * share64 / one).min(now), of),
+        (Op::Fill, Some(of)) => (now.saturating_sub(solid), of),
+        _ => (0, Material::default()),
+    };
+    grid.material[i] = Material::mixed(&[(grid.material[i], (now - own) as f64), (of, own as f64)]);
     // A carve takes out pieces and medium alike: the medium here, the pieces as any.
     if added.op == Op::Carve {
         let kept = (SHARE - share.min(SHARE)) as u64;
@@ -261,7 +271,6 @@ fn most<T: Ord + Copy + Default>(of: impl Iterator<Item = [T; 3]>) -> [T; 3] {
  * Set outright, without `see`'s sums, nor its colour (`own`) for a carve.
  * False, and nothing done, if not so.
  */
-#[allow(clippy::too_many_arguments)]
 fn see_whole(
     grid: &mut VoxelGrid,
     look: &Look,
@@ -283,7 +292,7 @@ fn see_whole(
         Op::Carve => {
             grid.pieces.set(i, 0, [0; 3]);
             grid.medium.set(i, [0; 3], [0; 3]);
-            grid.solid[i] = 0;
+            (grid.solid[i], grid.material[i]) = (0, Material::default());
             return true;
         }
         Op::Paint => [0; 3],
@@ -295,7 +304,7 @@ fn see_whole(
     let own = own();
     grid.pieces.set(i, ALPHA, std::array::from_fn(|c| (behind[c] as u32 + own[c]).min(COLOUR_ONE as u32) as u16));
     if !kind.walk_through {
-        grid.solid[i] = ALPHA;
+        (grid.solid[i], grid.material[i]) = (ALPHA, kind.material);
     }
     true
 }
@@ -306,7 +315,7 @@ type Sight = ([u16; 3], [u16; 3]);
 /** What a thing shows and glows through a face, and how much of the face's rays it covers (of SHARE). */
 type Face = (Sight, u32);
 
-/** What `see` adds to a site: its share of it, what it is through each face, whether a medium, whether it stops a walking body. */
+/** What `see` adds to a site: its share of it, what it is through each face, whether a medium, and, if it stops a walking body, its material. */
 #[derive(Clone, Copy)]
 struct Added {
     op: Op,
@@ -318,7 +327,7 @@ struct Added {
     faces: Faces<Face>,
     /** If a medium, how many times as fast as its share it stops each channel (`stops_faster`). */
     medium: Option<[f64; 3]>,
-    solid: bool,
+    solid: Option<Material>,
 }
 
 impl Added {
@@ -347,7 +356,7 @@ impl Added {
             sight: own,
             faces,
             medium: kind.medium.then(|| stops_faster(own.0.map(u32::from))),
-            solid: !kind.walk_through,
+            solid: (!kind.walk_through).then_some(kind.material),
         }
     }
 
@@ -719,7 +728,7 @@ pub fn generate_edited(generator: &Generator, b: &Box3, level: u32, up: usize, e
     if let Some(kind) = floors.kind {
         let s = 1i64 << level;
         let colour = Palette::new(&generator.kinds, generator.seed).colour(kind, s, b.min.map(|v| v * s));
-        grid.on_rock(up, |site| floors.floor(site), colour.map(|c| c as u16));
+        grid.on_rock(up, |site| floors.floor(site), colour.map(|c| c as u16), generator.kinds[kind as usize].material);
     }
     edit(&mut grid);
     grid.bury();
@@ -829,8 +838,15 @@ mod tests {
 
     #[test]
     fn a_site_put_whole_outright_is_as_its_sums_make_it() {
-        let kind = |walk_through, glows, medium| KindDef { name: "", kind_type: 0, colors: &[], walk_through, glows, medium };
-        let kinds = [kind(false, false, false), kind(true, false, false), kind(false, true, false), kind(true, false, true)];
+        let kind =
+            |walk_through, glows, medium, material| KindDef { name: "", kind_type: 0, colors: &[], walk_through, glows, medium, material };
+        // Those that stop a body each of a material of its own.
+        let kinds = [
+            kind(false, false, false, WOOD),
+            kind(true, false, false, WOOD),
+            kind(false, true, false, SOIL),
+            kind(true, false, true, WOOD),
+        ];
         let (plain, sheet) = (Look::from(0), Look { kind: 0, faces: Some(Faces::all((0, SHARE / 3))) });
         let colour = |_: Kind| [40_000, 20_000, 10_000];
         // Each look is of kind 0: of the one kind `of` is given.
@@ -868,7 +884,7 @@ mod tests {
                 }
                 let held = |g: VoxelGrid| {
                     let few = (few(&g.glow), g.views.iter().collect::<Vec<_>>(), few(&g.glows));
-                    (g.pieces.alpha, g.pieces.colour, g.medium.alpha, g.medium.colour, g.solid, few)
+                    (g.pieces.alpha, g.pieces.colour, g.medium.alpha, g.medium.colour, g.solid, g.material, few)
                 };
                 assert_eq!(held(whole), held(summed), "after {} puts, pick {pick}, share {share}", puts.len());
                 outright += 1;
@@ -879,7 +895,7 @@ mod tests {
 
     #[test]
     fn a_site_glows_through_each_face_as_the_kind_it_shows_there() {
-        let kind = |glows| KindDef { name: "", kind_type: 0, colors: &[], walk_through: false, glows, medium: false };
+        let kind = |glows| KindDef { name: "", kind_type: 0, colors: &[], walk_through: false, glows, medium: false, material: WOOD };
         let kinds = [kind(false), kind(true)];
         // A lamp through the even faces, what does not glow through the others: whichever of the two the site is of.
         let faces: [Kind; FACE_KINDS] = std::array::from_fn(|k| (k % 2 == 0) as Kind);

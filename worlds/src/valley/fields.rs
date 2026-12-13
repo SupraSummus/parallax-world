@@ -10,7 +10,7 @@ use ground::column::Column;
 use ground::land::{Columns, of_columns};
 use ground::plan::{Plan, Sloped};
 use ground::{FieldAbout, PopulationOn, standing};
-use worldgen::generator::{Layer, Node, Op, Population, Shape, stripe};
+use worldgen::generator::{Layer, Node, Op, Population, SOIL, Shape, stripe};
 use worldgen::kinds;
 use worldgen::land::owns;
 use worldgen::noise::{Fbm, Fx, Scope, ValueNoise, fx, hash, smoothstep};
@@ -25,11 +25,11 @@ use crate::path::Path;
 kinds! {
     base: town::BASE + town::KINDS.len() as u8;
     wheat: 1, ["#d9b44a", "#e3c25a", "#cfa83e"], walk_through;
-    stubble: 1, ["#c8b070", "#bba363", "#d2bb7c"];
-    furrow: 2, ["#5e4430", "#6a4d36"];
-    tilth: 2, ["#7a5a3e", "#86644a"];
+    stubble: 1, ["#c8b070", "#bba363", "#d2bb7c"] of SOIL;
+    furrow: 2, ["#5e4430", "#6a4d36"] of SOIL;
+    tilth: 2, ["#7a5a3e", "#86644a"] of SOIL;
     crop: 5, ["#4f8a34", "#5a9a3c", "#467c2e"], walk_through;
-    meadow: 1, ["#7aae48", "#86b850", "#6fa040"];
+    meadow: 1, ["#7aae48", "#86b850", "#6fa040"] of SOIL;
     // The meadow's grass, in its colours: walked through, the meadow not.
     meadowGrass: 1, ["#7aae48", "#86b850", "#6fa040"], walk_through;
 }

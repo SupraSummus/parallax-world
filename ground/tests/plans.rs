@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ground::columns;
 use ground::plan::Plan;
 use lattice::FACE_KINDS;
-use worldgen::generator::{Generator, KindDef, Layer, Op, Span, generate};
+use worldgen::generator::{Generator, KindDef, Layer, Op, SOIL, STONE, Span, generate};
 use worldgen::grid::{ALPHA, Box3, COLOUR_ONE};
 
 const ROCK: u8 = 0;
@@ -13,8 +13,8 @@ const GRASS: u8 = 1;
 
 fn world(layer: Layer) -> Generator {
     let kinds = vec![
-        KindDef { name: "rock", kind_type: 3, colors: &["#777777"], walk_through: false, glows: false, medium: false },
-        KindDef { name: "grass", kind_type: 1, colors: &["#44aa44"], walk_through: false, glows: false, medium: false },
+        KindDef { name: "rock", kind_type: 3, colors: &["#777777"], walk_through: false, glows: false, medium: false, material: STONE },
+        KindDef { name: "grass", kind_type: 1, colors: &["#44aa44"], walk_through: false, glows: false, medium: false, material: SOIL },
     ];
     Generator { kinds, seed: 1, layers: vec![layer] }
 }

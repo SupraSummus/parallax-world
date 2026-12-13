@@ -6,26 +6,22 @@ fn voxels(lo: [i64; 3], hi: [i64; 3]) -> Vec<[i64; 3]> {
     (lo[0]..hi[0]).flat_map(|x| (lo[1]..hi[1]).flat_map(move |y| (lo[2]..hi[2]).map(move |z| [x, y, z]))).collect()
 }
 
-/** A field of `materials`: voxels `still` stand still, of the first; `moving`, of each its own, whole, `anchored` to what stands still next to them. */
-fn world(materials: &[Material], still: &[[i64; 3]], moving: &[([i64; 3], u8)], anchored: bool) -> Field {
-    let mut field = Field::new(SIZE, materials);
+/** A field of matter `of` one material: voxels `still` stand still; `moving` move, whole, `anchored` to what stands still next to them. */
+fn world(of: Material, still: &[[i64; 3]], moving: &[[i64; 3]], anchored: bool) -> Field {
+    let mut field = Field::new(SIZE);
     for &v in still {
-        field.stand(v, 0);
+        field.stand(v, of);
     }
     let set: lattice::FastSet<[i64; 3]> = still.iter().copied().collect();
-    for &(v, m) in moving {
+    for &v in moving {
         let next = (0..6).any(|f| set.contains(&add3(v, lattice::VOXEL_FACES[f].map(i64::from))));
-        field.add(v, m, 1.0, HOLDS_ALL, anchored && next);
+        field.add(v, of, 1.0, HOLDS_ALL, anchored && next);
     }
     field
 }
 
 fn add3(a: [i64; 3], b: [i64; 3]) -> [i64; 3] {
     [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
-}
-
-fn of(voxels: &[[i64; 3]], m: u8) -> Vec<([i64; 3], u8)> {
-    voxels.iter().map(|&v| (v, m)).collect()
 }
 
 /** Where the middle of `points` is, m. */
@@ -60,7 +56,7 @@ fn strained(field: &Field) -> f64 {
 #[test]
 fn what_falls_falls_as_it_would() {
     let block = voxels([0, 0, 0], [4, 4, 4]);
-    let mut field = world(&[WOOD], &[], &of(&block, 0), false);
+    let mut field = world(WOOD, &[], &block, false);
     let was = middle(&field.points);
     let t = 2.0;
     run(&mut field, t, 0.01);
@@ -78,7 +74,7 @@ fn what_falls_falls_as_it_would() {
 #[test]
 fn what_tumbles_in_the_air_turns_as_one_thing() {
     let post = voxels([0, 0, 0], [2, 8, 2]);
-    let mut field = world(&[WOOD], &[], &of(&post, 0), false);
+    let mut field = world(WOOD, &[], &post, false);
     field.gravity = [0.0; 3];
     let (spin, speed) = ([0.0, 0.0, 9.0], [0.5, 0.2, -0.3]);
     let at = middle(&field.points);
@@ -109,7 +105,7 @@ fn what_tumbles_in_the_air_turns_as_one_thing() {
 fn sag(long: i64, thick: i64) -> f64 {
     let wall = voxels([-4, -4, -4], [0, thick + 4, thick + 4]);
     let beam = voxels([0, 0, 0], [long, thick, thick]);
-    let mut field = world(&[WOOD], &wall, &of(&beam, 0), true);
+    let mut field = world(WOOD, &wall, &beam, true);
     run(&mut field, 1.0, 0.01);
     let end: Vec<&Point> = field.points.iter().filter(|p| p.voxel[0] == long - 1).collect();
     let sagged = end.iter().map(|p| (p.voxel[1] as f64 + 0.5) * SIZE - p.x[1]).sum::<f64>() / end.len() as f64;
@@ -158,7 +154,7 @@ fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall() {
     for (strong, holds) in [(1.0, true), (0.0125, false)] {
         let (wall, ground) = (voxels([-4, 0, -4], [0, 12, 6]), voxels([-6, -4, -8], [40, 0, 10]));
         let beam = voxels([0, 6, 0], [24, 8, 2]);
-        let mut field = world(&[weak(strong)], &[wall, ground].concat(), &of(&beam, 0), true);
+        let mut field = world(weak(strong), &[wall, ground].concat(), &beam, true);
         while field.broke == 0 && field.time < 1.0 {
             field.step(0.01);
         }
@@ -179,7 +175,7 @@ fn a_beam_out_of_a_wall_holds_or_breaks_at_the_wall() {
 fn a_post_topples_and_lies_whole() {
     let ground = voxels([-12, -2, -12], [40, 0, 14]);
     let post = voxels([0, 0, 0], [2, 16, 2]);
-    let mut field = world(&[WOOD], &ground, &of(&post, 0), false);
+    let mut field = world(WOOD, &ground, &post, false);
     for p in &mut field.points {
         p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 0.0, 0.0]));
     }
@@ -195,7 +191,7 @@ fn a_post_topples_and_lies_whole() {
 fn a_post_cut_through_topples_off_its_stump() {
     let ground = voxels([-12, -2, -12], [40, 0, 14]);
     let post: Vec<[i64; 3]> = voxels([0, 0, 0], [2, 20, 2]).into_iter().filter(|v| v[1] != 4).collect();
-    let mut field = world(&[WOOD], &ground, &of(&post, 0), true);
+    let mut field = world(WOOD, &ground, &post, true);
     for p in field.points.iter_mut().filter(|p| p.voxel[1] > 4) {
         p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 5.0 * SIZE, 0.0]));
     }
@@ -211,7 +207,7 @@ fn a_post_cut_through_topples_off_its_stump() {
 fn a_post_cut_through_drops_down_its_kerf_and_stands() {
     let ground = voxels([-12, -2, -12], [12, 0, 14]);
     let post: Vec<[i64; 3]> = voxels([0, 0, 0], [2, 20, 2]).into_iter().filter(|v| v[1] != 4).collect();
-    let mut field = world(&[WOOD], &ground, &of(&post, 0), true);
+    let mut field = world(WOOD, &ground, &post, true);
     let rests = settled(&mut field, 2.0);
     let cut: Vec<Point> = field.points.iter().filter(|p| p.voxel[1] > 4).copied().collect();
     let dropped = middle(&cut)[1] - 12.5 * SIZE;
@@ -227,7 +223,7 @@ fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
     for (angle, slides) in [(friction.atan() - 0.1, false), (friction.atan() + 0.1, true)] {
         let ground = voxels([-40, -2, -8], [40, 0, 8]);
         let block = voxels([0, 0, 0], [4, 4, 4]);
-        let mut field = world(&[WOOD], &ground, &of(&block, 0), false);
+        let mut field = world(WOOD, &ground, &block, false);
         field.gravity = [9.81 * angle.sin(), -9.81 * angle.cos(), 0.0];
         run(&mut field, 0.5, 0.01);
         let moved = middle(&field.points)[0] - 2.0 * SIZE;
@@ -248,7 +244,7 @@ fn a_block_on_a_slope_stays_or_slides_as_friction_has_it() {
 fn soil_broken_slumps_into_a_heap() {
     let ground = voxels([-30, -2, -30], [30, 0, 30]);
     let column = voxels([-3, 0, -3], [3, 24, 3]);
-    let mut field = world(&[SOIL], &ground, &of(&column, 0), false);
+    let mut field = world(SOIL, &ground, &column, false);
     for p in &mut field.points {
         p.broken = true;
     }
@@ -270,7 +266,7 @@ fn soil_blasted_leaves_a_crater() {
     let soil = voxels([-12, -8, -12], [12, 0, 12]);
     let at = [0.0, -0.5, 0.0];
     let blasted = |most: f64| {
-        let mut field = world(&[SOIL], &ground, &of(&soil, 0), true);
+        let mut field = world(SOIL, &ground, &soil, true);
         field.gas(at, 0.0, 3e5);
         run(&mut field, 0.05, most);
         let up: f64 = field.points.iter().map(|p| p.mass * p.v[1]).sum();
@@ -290,7 +286,7 @@ fn threads_find_what_one_does() {
     let ground = voxels([-6, -2, -6], [12, 0, 8]);
     let post: Vec<[i64; 3]> = voxels([0, 0, 0], [4, 16, 4]).into_iter().filter(|v| v[1] != 4).collect();
     let stepped = |crew: Crew| {
-        let mut field = world(&[WOOD], &ground, &of(&post, 0), true);
+        let mut field = world(WOOD, &ground, &post, true);
         field.crew = crew;
         for p in field.points.iter_mut().filter(|p| p.voxel[1] > 4) {
             p.v = cross([0.0, 0.0, -0.6], sub(p.x, [2.0 * SIZE, 5.0 * SIZE, 0.0]));
@@ -344,7 +340,7 @@ fn a_brick_spun_about_its_middle_axis_turns_over() {
     // 2 x 4 x 8: about x it is hardest to turn, about z easiest, about y between.
     let sides = [2, 4, 8];
     for axis in 0..3 {
-        let mut field = world(&[WOOD], &[], &of(&voxels([0, 0, 0], sides), 0), false);
+        let mut field = world(WOOD, &[], &voxels([0, 0, 0], sides), false);
         field.gravity = [0.0; 3];
         let mut spin = [0.06; 3];
         spin[axis] = 6.0;
@@ -391,7 +387,7 @@ fn friction_stops_what_slides_alike_whatever_its_weight_size_or_way() {
     ] {
         let ground = voxels([-10, -2, -10], [30, 0, 30]);
         let block = voxels([by, 0, by], [by + size[0], size[1], by + size[2]]);
-        let mut field = world(&[material], &ground, &of(&block, 0), false);
+        let mut field = world(material, &ground, &block, false);
         for p in &mut field.points {
             p.v = scale(way, 2.0);
         }
@@ -438,7 +434,7 @@ fn a_soft_column_shortens_and_bulges_as_hooke_and_poisson_have_it() {
     for nu in [0.0, 0.3] {
         let soft = Material { rho: 600.0, e: 2.5e5, nu, strength: 1e9, friction: 0.6 };
         let ground = voxels([-6, -2, -6], [10, 0, 10]);
-        let mut field = world(&[soft], &ground, &of(&voxels([0, 0, 0], [4, 16, 4]), 0), true);
+        let mut field = world(soft, &ground, &voxels([0, 0, 0], [4, 16, 4]), true);
         // Settled, its last half second, longer than it rings, averaged.
         let mut shortened = Vec::new();
         while field.time < 2.5 {
@@ -467,7 +463,7 @@ fn a_soft_column_shortens_and_bulges_as_hooke_and_poisson_have_it() {
 fn a_beam_out_of_a_wall_rings_as_fast_as_it_sags() {
     let (soft, long, thick) = (Material { e: 1e8, ..WOOD }, 32, 4);
     let wall = voxels([-4, -4, -4], [0, thick + 4, thick + 4]);
-    let mut field = world(&[soft], &wall, &of(&voxels([0, 0, 0], [long, thick, thick]), 0), true);
+    let mut field = world(soft, &wall, &voxels([0, 0, 0], [long, thick, thick]), true);
     let mut ends = Vec::new();
     while field.time < 3.0 {
         field.step(0.005);
@@ -501,7 +497,7 @@ fn a_slender_column_buckles_under_its_weight_past_greenhills_length() {
     // How far its top leans, of its length, so pushed, averaged over a second, longer than it rings.
     let leaning = |long: i64, down: f64| {
         let ground = voxels([-6, -2, -6], [10, 0, 10]);
-        let mut field = world(&[soft], &ground, &of(&voxels([0, 0, 0], [4, long, 4]), 0), true);
+        let mut field = world(soft, &ground, &voxels([0, 0, 0], [4, long, 4]), true);
         ramped(&mut field, [0.098, -down, 0.0], 2.0, 2.5, 0.01);
         let mut leans = 0.0;
         for _ in 0..100 {
@@ -530,7 +526,7 @@ fn a_hanging_rod_breaks_at_its_strength_and_struck_at_half_of_it() {
         let strength = strong * 600.0 * 9.81 * long as f64 * SIZE;
         let m = Material { rho: 600.0, e: 250.0 * strength, nu: 0.3, strength, friction: 0.6 };
         let ceiling = voxels([-4, 0, -4], [8, 2, 8]);
-        let mut field = world(&[m], &ceiling, &of(&voxels([0, -long, 0], [4, 0, 4]), 0), true);
+        let mut field = world(m, &ceiling, &voxels([0, -long, 0], [4, 0, 4]), true);
         ramped(&mut field, [0.0, -9.81, 0.0], ramp, ramp + 0.5, 0.005);
         let lowest = field.points.iter().filter(|p| p.broken).map(|p| p.voxel[1]).min();
         assert_eq!(field.broke > 0, breaks, "{strong} of ρgL strong, loaded over {ramp} s: broke {}", field.broke);
@@ -546,15 +542,15 @@ fn broken_soil_flows_down_a_slope_steeper_than_its_friction() {
     let (rough, smooth) = (Material { friction: 20.0, ..SOIL }, Material { friction: -soil.friction, ..SOIL });
     for (off, flows) in [(-0.1, false), (0.15, true)] {
         let angle = soil.friction.atan() + off;
-        let mut field = Field::new(SIZE, &[soil, rough, smooth]);
+        let mut field = Field::new(SIZE);
         for v in voxels([-30, -2, -2], [30, 0, 8]) {
-            field.stand(v, 1);
+            field.stand(v, rough);
         }
         for v in voxels([-30, 0, -2], [30, 8, 0]).into_iter().chain(voxels([-30, 0, 6], [30, 8, 8])) {
-            field.stand(v, 2);
+            field.stand(v, smooth);
         }
         for v in voxels([-24, 0, 0], [24, 6, 6]) {
-            field.add(v, 0, 1.0, HOLDS_ALL, false);
+            field.add(v, soil, 1.0, HOLDS_ALL, false);
         }
         for p in &mut field.points {
             p.broken = true;

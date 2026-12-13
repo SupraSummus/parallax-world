@@ -49,6 +49,7 @@ scripts/flow/                # Mechanics as first tried, in Python, in 2D (docs/
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
 ├── lib.rs                   # Faces, levels, Grid, tiles
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over
+├── material.rs              # What voxels are made of, as worlds say it and mechanics takes it
 ├── ray.rs                   # Rays across the voxels, exactly, face to face
 └── walk.rs                  # A body that falls, collides, steps and jumps
 bake/src/                    # Chunks baked for native's flat engine (docs/architecture.md, section 3)
@@ -129,7 +130,7 @@ sway/                        # Sway, an experiment (docs/sway.md): small motion 
 └── examples/sway.rs         # The experiment: a tree of the forest in gusts, level by level
 matter/                      # Mechanics: one law of matter, by the material point method, driven by native/src/mechanics.rs
 │                            # (docs/mechanics.md): points carried through the lattice's sites, which never move
-├── src/lib.rs               # The law: points, materials, what bears, slides and parts; pieces, contacts, meets; a step; a blast
+├── src/lib.rs               # The law: points, each of what its host says; what bears, slides and parts; pieces, contacts, meets; a step; a blast
 ├── src/gas.rs               # A blast's gas, a rule beside the law: what presses on matter while it is shut in
 ├── src/solve.rs             # A step's speeds at the sites: conjugate gradients, a cycle over the octree's groups each round
 ├── src/crew.rs              # Threads a host lends it, a step's work shared among them, found the same however many

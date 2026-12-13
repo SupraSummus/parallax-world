@@ -10,22 +10,34 @@ use worldgen::checks::contract::{
 };
 use worldgen::checks::survey::{HELD, survey};
 use worldgen::generator::{
-    ANY_SIZE, Child, Children, Far, Field, FieldValues, Generator, KindDef, Layer, Node, Op, Population, SOLID, Shapes, Span, ball, cuboid,
-    generate, kind_of,
+    ANY_SIZE, Child, Children, Far, Field, FieldValues, Generator, KindDef, Layer, Material, Node, Op, Population, SOIL, SOLID, STONE,
+    Shapes, Span, ball, cuboid, generate, kind_of,
 };
 use worldgen::generator::{Anchor, Fill, Point, lattice};
 use worldgen::grid::{ALPHA, Box3};
 use worldgen::noise::fx;
 use worldgen::sites::spacing;
 
+/** A kind no body walks through: of `colour`; whether it glows, and is a medium; and what it is made of. */
+const fn kind(
+    name: &'static str,
+    kind_type: u8,
+    colour: &'static [&'static str],
+    glows: bool,
+    medium: bool,
+    material: Material,
+) -> KindDef {
+    KindDef { name, kind_type, colors: colour, walk_through: false, glows, medium, material }
+}
+
 static KINDS: &[KindDef] = &[
-    KindDef { name: "fog", kind_type: 8, colors: &["#cccccc"], walk_through: false, glows: false, medium: true },
-    KindDef { name: "rock", kind_type: 3, colors: &["#777777"], walk_through: false, glows: false, medium: false },
-    KindDef { name: "wall", kind_type: 10, colors: &["#eeeeee"], walk_through: false, glows: false, medium: false },
-    KindDef { name: "wood", kind_type: 4, colors: &["#664422"], walk_through: false, glows: false, medium: false },
-    KindDef { name: "grass", kind_type: 1, colors: &["#44aa44"], walk_through: false, glows: false, medium: false },
-    KindDef { name: "smoke", kind_type: 8, colors: &["#333333"], walk_through: false, glows: false, medium: true },
-    KindDef { name: "glowing fog", kind_type: 8, colors: &["#cccccc"], walk_through: false, glows: true, medium: true },
+    kind("fog", 8, &["#cccccc"], false, true, worldgen::generator::WOOD),
+    kind("rock", 3, &["#777777"], false, false, STONE),
+    kind("wall", 10, &["#eeeeee"], false, false, STONE),
+    kind("wood", 4, &["#664422"], false, false, worldgen::generator::WOOD),
+    kind("grass", 1, &["#44aa44"], false, false, SOIL),
+    kind("smoke", 8, &["#333333"], false, true, worldgen::generator::WOOD),
+    kind("glowing fog", 8, &["#cccccc"], true, true, worldgen::generator::WOOD),
 ];
 const FOG: u8 = 0;
 const ROCK: u8 = 1;

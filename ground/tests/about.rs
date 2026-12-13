@@ -6,13 +6,23 @@ use std::sync::Arc;
 use ground::column::Column;
 use ground::plan::{Plan, Sloped};
 use ground::{FieldAbout, PopulationOn, columns};
-use worldgen::generator::{Generator, KindDef, Layer, Node, Op, Population, SOLID, Span, Whole, ball, checking_skipped, generate, whole};
+use worldgen::generator::{
+    Generator, KindDef, Layer, Node, Op, Population, SOLID, STONE, Span, Whole, ball, checking_skipped, generate, whole,
+};
 use worldgen::grid::{ALPHA, Box3};
 
 /** A generator of `layers`, of one kind. */
 fn layers(layers: Vec<Layer>) -> Generator {
     Generator {
-        kinds: vec![KindDef { name: "stone", kind_type: 0, colors: &["#808080"], walk_through: false, glows: false, medium: false }],
+        kinds: vec![KindDef {
+            name: "stone",
+            kind_type: 0,
+            colors: &["#808080"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: STONE,
+        }],
         seed: 1,
         layers,
     }

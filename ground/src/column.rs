@@ -272,6 +272,7 @@ mod tests {
             walk_through: false,
             glows: false,
             medium,
+            material: worldgen::generator::WOOD,
         }
     }
 

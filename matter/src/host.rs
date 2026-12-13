@@ -1,7 +1,8 @@
 //! What a host tells matter of the world, and is told back to show:
-//! voxels of the world at rest, still or to move, as full as they are and
-//! holding on across which faces, lying as they were left; cut; and where
-//! what they were is now.
+//! voxels of the world at rest, still or to move, each of what it is of,
+//! as full as it is and holding on across which faces, lying as it was
+//! left; cut; and where what they were is now. Matter knows no materials:
+//! a voxel's is what the law asks of it, a host's to mix as it likes.
 
 use super::*;
 
@@ -17,13 +18,14 @@ pub const HOLDS_ALL: Holds = (1 << lattice::FACE_KINDS) - 1;
 
 /**
  * A voxel of the world at rest that holds matter, as a host tells of it:
- * whether it stands still; across which faces (of `VOXEL_FACES`) it
- * holds on; how full it is, of 1, not where in it; and how it lies, if
- * not at rest where it is.
+ * whether it stands still; what it is of; across which faces (of
+ * `VOXEL_FACES`) it holds on; how full it is, of 1, not where in it; and
+ * how it lies, if not at rest where it is.
  */
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Voxel {
     pub still: bool,
+    pub of: Material,
     pub holds: Holds,
     pub fill: f64,
     pub lies: Option<Lies>,
@@ -57,27 +59,27 @@ impl Field {
     }
 
     /**
-     * Voxels of the world, of `material`, as a host tells of them: each
-     * standing still, or to move, at rest where it is or lying as it was
-     * left (`Lies`), holding on to what stands still across the faces it
-     * holds on across. What was told to move before is as it is: it is
-     * where it was no longer.
+     * Voxels of the world, as a host tells of them: each standing still,
+     * or to move, at rest where it is or lying as it was left (`Lies`),
+     * holding on to what stands still across the faces it holds on
+     * across. What was told to move before is as it is: it is where it
+     * was no longer.
      */
-    pub fn tell(&mut self, material: u8, voxels: &[([i64; 3], Voxel)]) {
+    pub fn tell(&mut self, voxels: &[([i64; 3], Voxel)]) {
         for &(v, told) in voxels {
             if self.moving(v).is_some() {
                 continue;
             }
             if told.still {
-                self.stand(v, material);
+                self.stand(v, told.of);
             } else {
                 self.still.remove(&v);
                 let anchored = self.anchors(v, told.holds);
-                self.add(v, material, told.fill, told.holds, anchored);
+                self.add(v, told.of, told.fill, told.holds, anchored);
                 if let Some(lies) = told.lies {
                     let p = self.points.last_mut().expect("the point added");
                     (p.x, p.f, p.turn, p.broken) = (lies.x, lies.f, lies.turn, lies.broken);
-                    p.yields(&self.materials[material as usize]);
+                    p.yields();
                 }
             }
         }
@@ -85,8 +87,8 @@ impl Field {
 
     /**
      * Voxels cut, each as what is left of it at rest, as a host tells of
-     * it: as full, holding on across no more faces than it did; or none
-     * of it, its matter gone.
+     * it: as full, holding on across no more faces than it did, of what
+     * it was; or none of it, its matter gone.
      */
     pub fn cut(&mut self, voxels: &[([i64; 3], Option<Voxel>)]) {
         let mut gone = FastSet::default();
@@ -119,9 +121,10 @@ impl Field {
             Some(i) => {
                 let p = &self.points[i];
                 let lies = Some(Lies { x: p.x, f: p.f, turn: p.turn, broken: p.broken });
-                Some(Voxel { still: false, holds: if p.broken { 0 } else { p.holds }, fill: p.volume / self.size.powi(3), lies })
+                let (holds, fill) = (if p.broken { 0 } else { p.holds }, p.volume / self.size.powi(3));
+                Some(Voxel { still: false, of: p.of, holds, fill, lies })
             }
-            None => self.still.contains_key(&v).then_some(Voxel { still: true, holds: HOLDS_ALL, fill: 1.0, lies: None }),
+            None => self.still.get(&v).map(|&of| Voxel { still: true, of, holds: HOLDS_ALL, fill: 1.0, lies: None }),
         }
     }
 

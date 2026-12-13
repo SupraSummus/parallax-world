@@ -17,7 +17,7 @@ use ground::land::{Columns, Pull, eased, of_columns};
 use ground::plan::{Claims, Plan, Sloped};
 use worldgen::frame::{Frame, Part, U, V, W, back, walls};
 use worldgen::generator::{
-    ANY_SIZE, Child, Children, Far, Fill, Kind, Layer, Node, Op, Population, SOLID, Shape, Shapes, Span, bounds_of_shapes,
+    ANY_SIZE, Child, Children, Far, Fill, Kind, Layer, Node, Op, Population, SOLID, STONE, Shape, Shapes, Span, bounds_of_shapes,
 };
 use worldgen::grid::Box3;
 use worldgen::kinds;
@@ -31,35 +31,35 @@ use crate::path::Spine;
 
 kinds! {
     base: forest::KINDS.len() as u8;
-    plasterOchre: 10, ["#d8b878", "#cfae6c"];
-    plasterWhite: 10, ["#ece6d6", "#e2dccb"];
-    plasterPink: 10, ["#d9a79a", "#cf9b8d"];
-    plasterBlue: 10, ["#a9bccb", "#9fb3c3"];
-    plasterSage: 10, ["#b5bf9a", "#aab58e"];
-    plasterGrey: 10, ["#c2c0b8", "#b6b4ac"];
+    plasterOchre: 10, ["#d8b878", "#cfae6c"] of STONE;
+    plasterWhite: 10, ["#ece6d6", "#e2dccb"] of STONE;
+    plasterPink: 10, ["#d9a79a", "#cf9b8d"] of STONE;
+    plasterBlue: 10, ["#a9bccb", "#9fb3c3"] of STONE;
+    plasterSage: 10, ["#b5bf9a", "#aab58e"] of STONE;
+    plasterGrey: 10, ["#c2c0b8", "#b6b4ac"] of STONE;
     faluRed: 10, ["#8e3526", "#80301f"];
-    brick: 10, ["#9a4a32", "#8a412c", "#a85538"];
+    brick: 10, ["#9a4a32", "#8a412c", "#a85538"] of STONE;
     timber: 4, ["#3e2c1f", "#4a3525"];
-    trim: 10, ["#f4f1e8"];
+    trim: 10, ["#f4f1e8"] of STONE;
     shutterGreen: 4, ["#2f5a3a", "#356542"];
     shutterBlue: 4, ["#2f4a6a", "#36547a"];
-    glass: 11, ["#5b7f97", "#668aa2"];
+    glass: 11, ["#5b7f97", "#668aa2"] of STONE;
     door: 4, ["#5a3a24", "#6b4528", "#2f4f3a"];
-    roofRed: 9, ["#a8432c", "#b44d32", "#9a3b27"];
-    roofTile: 9, ["#c8693c", "#ba5f35"];
+    roofRed: 9, ["#a8432c", "#b44d32", "#9a3b27"] of STONE;
+    roofTile: 9, ["#c8693c", "#ba5f35"] of STONE;
     roofBrown: 9, ["#6e4a34", "#7a5238", "#64422e"];
-    slate: 9, ["#4a4f57", "#52575f", "#43484f"];
+    slate: 9, ["#4a4f57", "#52575f", "#43484f"] of STONE;
     thatch: 9, ["#a08a56", "#91794a"];
-    copper: 9, ["#5f9a86", "#6aa892"];
-    churchStone: 3, ["#b8b0a0", "#aca492", "#c2baa9"];
-    cobble: 12, ["#7a7670", "#6e6a65", "#85817a", "#66625d"];
-    paving: 12, ["#b4ab98", "#a89f8c"];
-    pavingDark: 12, ["#8f8676", "#857c6c"];
-    slab: 12, ["#a6a39c", "#9c9992"];
+    copper: 9, ["#5f9a86", "#6aa892"] of STONE;
+    churchStone: 3, ["#b8b0a0", "#aca492", "#c2baa9"] of STONE;
+    cobble: 12, ["#7a7670", "#6e6a65", "#85817a", "#66625d"] of STONE;
+    paving: 12, ["#b4ab98", "#a89f8c"] of STONE;
+    pavingDark: 12, ["#8f8676", "#857c6c"] of STONE;
+    slab: 12, ["#a6a39c", "#9c9992"] of STONE;
     planks: 4, ["#9a6a3c", "#a8764a", "#8c5e34"];
     counter: 4, ["#5c3e26"];
     goods: 6, ["#c8483a", "#e0b040", "#4a7ab0", "#5a9a4a", "#e8e0d0"];
-    iron: 3, ["#2b2d30"];
+    iron: 3, ["#2b2d30"] of STONE;
     lamp: 6, ["#fff3c4"], glows;
     water: 13, ["#3f7fa8", "#4a8ab2"], walk_through;
 }

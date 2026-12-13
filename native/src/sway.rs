@@ -10,11 +10,12 @@
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
+use matter::WOOD;
 use sway::{Field, Matter, gusts};
 use worldgen::tiles::Reader;
 use worldgen::units::UNIT_SIZE;
 
-use crate::mechanics::{Kind, MATTER, faces, kind};
+use crate::mechanics::{Kind, faces, kind};
 use crate::threads::Post;
 use crate::view::Vec3;
 
@@ -97,7 +98,8 @@ impl Region {
             let density = match kind(s) {
                 Kind::Empty => continue,
                 Kind::Loose => LIGHT,
-                Kind::Bearing => MATTER.rho,
+                // All that sways is a tree's.
+                Kind::Bearing => WOOD.rho,
             };
             let rim = (0..3).any(|k| s[k] == corner[k] || s[k] == corner[k] + side - 1);
             let deep = cube(s.map(|v| v - 1), 3).all(|o| kind(o) == Kind::Bearing);

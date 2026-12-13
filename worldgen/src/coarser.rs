@@ -8,9 +8,11 @@
 //! pieces and their glow through each face, as light sees them, where they
 //! differ (as the generator holds them, `pieces` in generate.rs), as a whole
 //! the most of any face; its medium, alike through every face, what the
-//! media alone stop and show on average, its pieces the rest; and what
-//! stops a body, as pieces through the face it stops the most through.
+//! media alone stop and show on average, its pieces the rest; what
+//! stops a body, as pieces through the face it stops the most through;
+//! and its material, the mean of what stops a body in the eight.
 
+use lattice::material::Material;
 use lattice::{FACE_KINDS, VOXEL_FACES};
 
 use crate::grid::{ALPHA, COLOUR_ONE, Faces, GLOW_ONE, Held, lit_through};
@@ -127,6 +129,7 @@ pub fn coarser(mut finer: impl FnMut([i64; 3]) -> Held, p: [i64; 3]) -> Held {
         glow,
         unlike.then_some(views),
         (unlike && glow != [0; 3]).then(|| std::array::from_fn(|f| glows.get(f))),
+        Material::mixed(&children.each_ref().map(|&(_, _, solid, .., material)| (material, f64::from(solid)))),
     )
 }
 
@@ -141,7 +144,7 @@ mod tests {
         let premultiplied = colour.map(|c| (u32::from(c) * u32::from(COLOUR_ONE) / 255 * u32::from(alpha) / u32::from(ALPHA)) as u16);
         let tint = medium.map(|m| (u32::from(m) * u32::from(COLOUR_ONE) / 255 / 2) as u16);
         let solid = if alpha > ALPHA / 2 { ALPHA } else { 0 };
-        ((alpha, premultiplied), (medium, tint), solid, glow.map(|g| u32::from(g) * (GLOW_ONE / 255)), None, None)
+        ((alpha, premultiplied), (medium, tint), solid, glow.map(|g| u32::from(g) * (GLOW_ONE / 255)), None, None, Material::default())
     }
 
     /** Sites 8 a side, each of `kinds` as a hash of where it is says. */

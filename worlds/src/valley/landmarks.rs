@@ -18,7 +18,7 @@ use ground::column::Column;
 use ground::land::{Columns, Pull, eased, of_columns};
 use ground::plan::{Claims, Plan, Sloped};
 use worldgen::frame::{Frame, Part, facing, walls};
-use worldgen::generator::{ANY_SIZE, Child, Fill, Kind, Layer, Node, Op, Population, SOLID};
+use worldgen::generator::{ANY_SIZE, Child, Fill, Kind, Layer, Node, Op, Population, SOIL, SOLID, STONE};
 use worldgen::grid::Box3;
 use worldgen::js;
 use worldgen::kinds;
@@ -38,11 +38,11 @@ use crate::forest::K as F;
 
 kinds! {
     base: mountains::BASE + mountains::KINDS.len() as u8;
-    sand: 2, ["#cdb98a", "#c1ac7c"];
+    sand: 2, ["#cdb98a", "#c1ac7c"] of SOIL;
     reed: 5, ["#7f8a3a", "#9b9446"], walk_through;
     lily: 5, ["#4f8a3a"], walk_through;
     sail: 10, ["#e0d2b0", "#d4c5a2"];
-    bronze: 3, ["#a87a3a"];
+    bronze: 3, ["#a87a3a"] of STONE;
     // Clipped hedges, dense enough to stand against: not walked through.
     hedge: 5, ["#2f5a26", "#36652b", "#2a5122"];
 }

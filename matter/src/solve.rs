@@ -948,15 +948,15 @@ mod tests {
     #[test]
     fn the_levels_and_the_diagonal_are_what_apply_resists() {
         let size = 0.125;
-        let mut field = Field::new(size, &[WOOD]);
+        let mut field = Field::new(size);
         for x in -3..5 {
             for z in -3..5 {
-                field.stand([x, -1, z], 0);
+                field.stand([x, -1, z], WOOD);
             }
         }
         for y in 0..8 {
             for (x, z) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                field.add([x, y, z], 0, 1.0, HOLDS_ALL, y == 0);
+                field.add([x, y, z], WOOD, 1.0, HOLDS_ALL, y == 0);
             }
         }
         for p in &mut field.points {
@@ -971,7 +971,7 @@ mod tests {
         let meeting = field.meeting(&piece, &vec![1e3; field.points.len()], dt);
         assert!(meeting.iter().any(|m| m.q.is_some()) && meeting.iter().any(|m| m.q.is_none()), "two pieces and the ground meet");
         let volume: Vec<f64> = field.points.iter().map(|p| p.volume).collect();
-        let moduli = WOOD.moduli();
+        let moduli = Moduli::of(&WOOD);
         let d = 4.0 / (h * h);
         let hourglass: Vec<f64> = volume.iter().map(|v| hourglass(&moduli.whole(), v * dt * dt, d)).collect();
         let mut heft = grid.mass.clone();

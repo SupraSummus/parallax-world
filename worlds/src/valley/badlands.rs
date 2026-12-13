@@ -16,7 +16,7 @@ use ground::column::{Column, lowest_around};
 use ground::land::{Columns, of_columns};
 use ground::plan::{Claims, Plan, Sloped};
 use ground::{FieldAbout, PopulationOn, standing};
-use worldgen::generator::{ANY_SIZE, Child, Kind, Layer, Node, Op, Point, Population, Shape};
+use worldgen::generator::{ANY_SIZE, Child, Kind, Layer, Node, Op, Point, Population, SOIL, STONE, Shape};
 use worldgen::js;
 use worldgen::kinds;
 use worldgen::land::owns;
@@ -34,11 +34,11 @@ use crate::SURFACE;
 
 kinds! {
     base: caves::BASE + caves::KINDS.len() as u8;
-    redRock: 3, ["#b5532e", "#a84a28", "#bf5c35"];
-    ochreRock: 3, ["#d08a45", "#c47e3c", "#d99550"];
-    paleRock: 3, ["#e0c69c", "#d6ba8f", "#e8d2ad"];
-    capRock: 3, ["#6e5546", "#7a6151", "#634c3f"];
-    redSand: 2, ["#c8784b", "#bd6d42", "#d08454"];
+    redRock: 3, ["#b5532e", "#a84a28", "#bf5c35"] of STONE;
+    ochreRock: 3, ["#d08a45", "#c47e3c", "#d99550"] of STONE;
+    paleRock: 3, ["#e0c69c", "#d6ba8f", "#e8d2ad"] of STONE;
+    capRock: 3, ["#6e5546", "#7a6151", "#634c3f"] of STONE;
+    redSand: 2, ["#c8784b", "#bd6d42", "#d08454"] of SOIL;
     scrub: 5, ["#7d7a45", "#8a8650", "#6f6c3c"], walk_through;
     bleached: 4, ["#d9d2c3", "#cfc6b5", "#e2dccf"];
 }

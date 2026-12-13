@@ -65,6 +65,15 @@ impl Gas {
     }
 }
 
+/**
+ * How far out the gas of a blast of `energy`, J, could swell, m, before
+ * it presses no harder than the air: the ball it fills then, were it to
+ * lose none on the way. Farther, it presses on nothing.
+ */
+pub fn swells_to(energy: f64) -> f64 {
+    Gas { at: [0.0; 3], energy, room: (GAMMA - 1.0) * energy / AIR }.radius()
+}
+
 impl Field {
     /**
      * Gas let go at `at`, with `energy`, J, in a ball of `radius` m, a

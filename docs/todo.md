@@ -843,11 +843,12 @@ Numbers are for the forest at 1280×800, as measured when written.
   Gas that presses for as long as it swells (`Field::gas`) digs a hole,
   alike however long the steps ([mechanics.md](mechanics.md), "A blast"),
   but not in the engine yet:
-  all its matter is wood (`MATTER`),
-  and in a ball a site wide, voxels half a metre across,
+  in a ball a site wide, voxels half a metre across,
   a megajoule presses no harder than the air.
-  It wants the worlds' materials, soil that breaks,
-  and a blast stepped finer about its charge than what it wakes.
+  It wants a blast stepped finer about its charge than what it wakes.
+  What it does not wake stands, whatever it bears:
+  a megajoule's ball did not span the forest trunk it was let go by, which stood,
+  so E lets two go.
   Gas let go at the ground's face digs under it but throws little up:
   it leaks (`TIGHT`) before it lifts.
 - **A level coarser, a point is a cube, and knows only how full it is**:
@@ -919,7 +920,13 @@ Numbers are for the forest at 1280×800, as measured when written.
   Sway would hand mechanics what it strains past the same share ("Sway").
   Adaptive schemes elsewhere go finer at 0.5 to 1.0 of it
   ([reading.md](reading.md), "Lattices that break, at many levels").
-- **All that bears is wood** in the engine. Worlds give no materials.
+- **Materials are few and rough**:
+  wood, soil and stone (`lattice/src/material.rs`), and the cheese's own;
+  a kind that names none is wood, so are scenes,
+  and walls, roofs, glass and iron are all stone.
+  Sway takes all that bears for wood (`native/src/sway.rs`).
+  Trees have no roots:
+  a trunk's foot holds to the ground only as soil holds.
 - **Rooms are level 0's alone** (`building` in `worlds/src/valley/town.rs`):
   coarser, a house is solid, so the walking body, which meets level 1, never gets in.
   The contract sees it too: about a building, levels 1 and 2 stop more than level 0,

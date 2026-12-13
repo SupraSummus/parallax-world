@@ -1089,8 +1089,16 @@ mod tests {
 
     /** Red ground under y = 0. */
     fn ground() -> worldgen::World {
-        use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
-        let kinds = vec![KindDef { name: "ground", kind_type: 10, colors: &["#ff0000"], walk_through: false, glows: false, medium: false }];
+        use worldgen::generator::{Field, Generator, KindDef, Layer, Op, SOIL};
+        let kinds = vec![KindDef {
+            name: "ground",
+            kind_type: 10,
+            colors: &["#ff0000"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: SOIL,
+        }];
         let ground = Field::at("ground", 0.0, Op::Fill, |_, y, _| (y < 0).then_some((0, None)));
         let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(ground)] };
         worldgen::World { generator, spawn: [0; 3], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() }
@@ -1122,10 +1130,17 @@ mod tests {
     #[test]
     fn a_coarser_tile_shows_what_the_tiles_made_under_it_do() {
         use light::Brightness;
-        use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
+        use worldgen::generator::{Field, Generator, KindDef, Layer, Op, WOOD};
         let posts = || {
-            let kinds =
-                vec![KindDef { name: "posts", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false }];
+            let kinds = vec![KindDef {
+                name: "posts",
+                kind_type: 10,
+                colors: &["#806040"],
+                walk_through: false,
+                glows: false,
+                medium: false,
+                material: WOOD,
+            }];
             let posts =
                 Field::at("posts", 0.0, Op::Fill, |x, y, z| (y < 0 && x.rem_euclid(2) == 0 && z.rem_euclid(2) == 0).then_some((0, None)));
             let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(posts)] };

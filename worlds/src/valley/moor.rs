@@ -19,7 +19,7 @@ use ground::plan::{Claims, Plan, Sloped};
 use ground::{FieldAbout, PopulationOn, standing};
 use worldgen::build::thick;
 use worldgen::frame::{Frame, Part, facing, walls};
-use worldgen::generator::{ANY_SIZE, Child, Far, Field, Generator, Kind, Layer, Meets, Node, Op, Population, Shape, Span};
+use worldgen::generator::{ANY_SIZE, Child, Far, Field, Generator, Kind, Layer, Meets, Node, Op, Population, SOIL, STONE, Shape, Span};
 use worldgen::js;
 use worldgen::kinds;
 use worldgen::land::owns;
@@ -41,10 +41,10 @@ use crate::valley::{self, Terrain};
 // the town's thatch, timber and water, the mountains' grass.
 kinds! {
     base: landmarks::BASE + landmarks::KINDS.len() as u8;
-    heather: 5, ["#6b3a5e", "#7a4569", "#84506f"];
-    bog: 1, ["#5a7a3a", "#4f6e33"];
-    lichen: 3, ["#9a9a7a", "#a6a682"];
-    drystone: 3, ["#6f6a62", "#7a756c"];
+    heather: 5, ["#6b3a5e", "#7a4569", "#84506f"] of SOIL;
+    bog: 1, ["#5a7a3a", "#4f6e33"] of SOIL;
+    lichen: 3, ["#9a9a7a", "#a6a682"] of STONE;
+    drystone: 3, ["#6f6a62", "#7a756c"] of STONE;
     // What stands on the heath and the grass, in their colours: walked through, the ground not.
     heatherSprigs: 5, ["#6b3a5e", "#7a4569", "#84506f"], walk_through;
     grassBlades: 1, ["#8fa052", "#9aab5c"], walk_through;

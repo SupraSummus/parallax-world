@@ -30,7 +30,7 @@ use ground::plan::{Large, Plan, Sloped};
 use worldgen::build::thick;
 use worldgen::curve::{self, Curve, Near};
 use worldgen::frame::{Frame, facing};
-use worldgen::generator::{Kind, Layer, Node, Op, Population, Span};
+use worldgen::generator::{Kind, Layer, Node, Op, Population, SOIL, Span};
 use worldgen::js;
 use worldgen::kinds;
 use worldgen::land::owns;
@@ -49,7 +49,7 @@ use crate::forest::K as F;
 
 kinds! {
     base: moor::BASE + moor::KINDS.len() as u8;
-    ballast: 3, ["#8a847b", "#7b766e"];
+    ballast: 3, ["#8a847b", "#7b766e"] of SOIL;
 }
 
 /** The line's pieces along z, each refined LEVELS times, to points FINEST apart. */

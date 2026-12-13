@@ -9,15 +9,15 @@ use worldgen::World;
 use worldgen::checks::contract::{Accuracy, Break, Margin, Region, Report, hold_to_baseline, in_regions};
 use worldgen::curve::Curve;
 use worldgen::generator::{
-    ANY_SIZE, Field, Generator, KindDef, Layer, Node, Op, Point, Population, SOLID, Shape, Span, ball, capsule, cuboid, ellipsoid, gable,
-    lathe, lattice, tube,
+    ANY_SIZE, Field, Generator, KindDef, Layer, Node, Op, Point, Population, SOIL, SOLID, Shape, Span, WOOD, ball, capsule, cuboid,
+    ellipsoid, gable, lathe, lattice, tube,
 };
 use worldgen::grid::Box3;
 use worldgen::noise::{Rng, fx, hash64};
 
 static KINDS: &[KindDef] = &[
-    KindDef { name: "ground", kind_type: 1, colors: &["#222222"], walk_through: false, glows: false, medium: false },
-    KindDef { name: "solid", kind_type: 3, colors: &["#eeeeee"], walk_through: false, glows: false, medium: false },
+    KindDef { name: "ground", kind_type: 1, colors: &["#222222"], walk_through: false, glows: false, medium: false, material: SOIL },
+    KindDef { name: "solid", kind_type: 3, colors: &["#eeeeee"], walk_through: false, glows: false, medium: false, material: WOOD },
 ];
 const GROUND: u8 = 0;
 const BRIGHT: u8 = 1;
