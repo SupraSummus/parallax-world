@@ -22,7 +22,7 @@ use ground::FieldAbout;
 use ground::column::{Column, lowest_around};
 use ground::land::of_columns;
 use ground::plan::Sloped;
-use worldgen::generator::{Field, Layer, Op};
+use worldgen::generator::{Field, Layer, Op, SOIL, STONE};
 use worldgen::kinds;
 use worldgen::noise::{Fbm, Fx, Scope, ValueNoise, fx, smoothstep};
 use worldgen::scalar::Scalar;
@@ -35,10 +35,10 @@ use crate::SURFACE;
 
 kinds! {
     base: fields::BASE + fields::KINDS.len() as u8;
-    alpine: 1, ["#8fa052", "#9aab5c"];
-    scree: 3, ["#a39d92", "#968f84"];
-    rock: 3, ["#7e776e", "#6f6961"];
-    snow: 14, ["#f1f4f7", "#e3e9ef"];
+    alpine: 1, ["#8fa052", "#9aab5c"] of SOIL;
+    scree: 3, ["#a39d92", "#968f84"] of SOIL;
+    rock: 3, ["#7e776e", "#6f6961"] of STONE;
+    snow: 14, ["#f1f4f7", "#e3e9ef"] of SOIL;
     sea: 13, ["#2478a0"], walk_through, medium;
     seaTop: 13, ["#9cc4d6"], walk_through, medium;
 }

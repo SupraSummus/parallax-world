@@ -3,11 +3,13 @@
 //! (a voxel of level ℓ + 1 is eight of level ℓ), the grids of sites
 //! generators make and hosts read, tiles of grids, the light from voxels'
 //! faces (light.rs), rays across them (ray.rs), a body walking on them
-//! (walk.rs); and maps keyed by sites and tiles.
+//! (walk.rs), what they are made of (material.rs); and maps keyed by
+//! sites and tiles.
 //! The crate keeps its name from the face-centred cubic lattice the worlds
 //! were on (docs/cubes.md). See docs/architecture.md.
 
 pub mod light;
+pub mod material;
 pub mod ray;
 pub mod walk;
 

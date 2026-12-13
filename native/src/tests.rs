@@ -30,10 +30,10 @@ const FAR: i64 = 160;
  * medium of `MILLI` thousandths of extinction per lattice unit, around the origin.
  */
 fn wall<const MILLI: u32>(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, STONE, WOOD};
     let kinds = vec![
-        KindDef { name: "medium", kind_type: 8, colors: &["#000000"], walk_through: true, glows: false, medium: true },
-        KindDef { name: "wall", kind_type: 10, colors: &["#ffffff"], walk_through: false, glows: false, medium: false },
+        KindDef { name: "medium", kind_type: 8, colors: &["#000000"], walk_through: true, glows: false, medium: true, material: WOOD },
+        KindDef { name: "wall", kind_type: 10, colors: &["#ffffff"], walk_through: false, glows: false, medium: false, material: STONE },
     ];
     let slab = Field::at("slab", 0.0, Op::Fill, |x, y, z| match x + z {
         _ if y.abs() >= 48 => None,
@@ -62,8 +62,16 @@ fn drawn(engine: &mut dyn Engine, world: &mut World, look: &Look) -> Vec<u8> {
 
 /** Red ground under y = 0, endless. */
 fn ground(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
-    let kinds = vec![KindDef { name: "ground", kind_type: 10, colors: &["#ff0000"], walk_through: false, glows: false, medium: false }];
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, SOIL};
+    let kinds = vec![KindDef {
+        name: "ground",
+        kind_type: 10,
+        colors: &["#ff0000"],
+        walk_through: false,
+        glows: false,
+        medium: false,
+        material: SOIL,
+    }];
     let ground = Field::at("ground", 0.0, Op::Fill, |_, y, _| (y < 0).then_some((0, None)));
     let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(ground)] };
     worldgen::World { generator, spawn: [0, 16, 0], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() }
@@ -106,7 +114,7 @@ fn ground_along_a_face_shows_no_gaps() {
 
 /** `ground`, under 2 units of blue medium that lets next to nothing through. */
 fn flooded(seed: u64) -> worldgen::World {
-    use worldgen::generator::{Field, KindDef, Layer, Op};
+    use worldgen::generator::{Field, KindDef, Layer, Op, WOOD};
     let mut world = ground(seed);
     world.generator.kinds.push(KindDef {
         name: "water",
@@ -115,6 +123,7 @@ fn flooded(seed: u64) -> worldgen::World {
         walk_through: true,
         glows: false,
         medium: true,
+        material: WOOD,
     });
     world.generator.layers.push(Layer::Field(Field::at("water", 0.0, Op::Fill, |_, y, _| (0..2).contains(&y).then_some((1, Some(1.0))))));
     world
@@ -178,9 +187,9 @@ fn medium_lets_through_as_much_as_its_extinction_says(kind: Kind) {
 
 /** A wall, white if `WHITE`, else black, behind a slab of pink medium if `VEILED`, as `wall`'s. No channel of the pink at 255: thin, its look would clip it. */
 fn pink<const WHITE: bool, const VEILED: bool>(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, WOOD};
     let kinds = vec![
-        KindDef { name: "medium", kind_type: 8, colors: &["#bc8989"], walk_through: true, glows: false, medium: true },
+        KindDef { name: "medium", kind_type: 8, colors: &["#bc8989"], walk_through: true, glows: false, medium: true, material: WOOD },
         KindDef {
             name: "wall",
             kind_type: 10,
@@ -188,6 +197,7 @@ fn pink<const WHITE: bool, const VEILED: bool>(_: u64) -> worldgen::World {
             walk_through: false,
             glows: false,
             medium: false,
+            material: WOOD,
         },
     ];
     let slab = Field::at("slab", 0.0, Op::Fill, |x, y, z| match x + z {
@@ -236,12 +246,13 @@ fn a_medium_stops_more_of_the_channels_its_colour_is_darker_in() {
 
 /** A white wall behind two slabs of medium, a red one and a green one, the red nearer if `RED_NEAR`. */
 fn red_and_green<const RED_NEAR: bool>(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
-    let medium = |name, colour| KindDef { name, kind_type: 8, colors: colour, walk_through: true, glows: false, medium: true };
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, STONE, WOOD};
+    let medium =
+        |name, colour| KindDef { name, kind_type: 8, colors: colour, walk_through: true, glows: false, medium: true, material: WOOD };
     let kinds = vec![
         medium("red", &["#ff0000"]),
         medium("green", &["#00ff00"]),
-        KindDef { name: "wall", kind_type: 10, colors: &["#ffffff"], walk_through: false, glows: false, medium: false },
+        KindDef { name: "wall", kind_type: 10, colors: &["#ffffff"], walk_through: false, glows: false, medium: false, material: STONE },
     ];
     let middle = (NEAR + FAR) / 2;
     let slab = Field::at("slabs", 0.0, Op::Fill, move |x, y, z| match x + z {
@@ -277,8 +288,8 @@ fn a_nearer_medium_shows_over_one_behind() {
  * lit from below, where no light comes, they show.
  */
 fn sheeted_block(_: u64) -> worldgen::World {
-    use worldgen::generator::{Far, Generator, KindDef, Layer, Node, Population, Shape};
-    let kind = |colors| KindDef { name: "block", kind_type: 10, colors, walk_through: false, glows: true, medium: false };
+    use worldgen::generator::{Far, Generator, KindDef, Layer, Node, Population, Shape, WOOD};
+    let kind = |colors| KindDef { name: "block", kind_type: 10, colors, walk_through: false, glows: true, medium: false, material: WOOD };
     let block = Population::new("block", 1.0, 4096).reach(4096).at(
         |_| vec![([0.0; 3], ())],
         |_, _| {
@@ -323,8 +334,8 @@ const SHIFT: [i64; 3] = [3, 2, 1];
  * if `MOVED`.
  */
 fn specks<const MOVED: bool>(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
-    let kind = |colors| KindDef { name: "speck", kind_type: 10, colors, walk_through: false, glows: false, medium: false };
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, WOOD};
+    let kind = |colors| KindDef { name: "speck", kind_type: 10, colors, walk_through: false, glows: false, medium: false, material: WOOD };
     let kinds = vec![kind(&["#ff0000"]), kind(&["#00ff00"]), kind(&["#0000ff"]), kind(&["#ffff00"])];
     let by = if MOVED { SHIFT } else { [0; 3] };
     let field = Field::at("specks", 0.0, Op::Fill, move |x, y, z| {
@@ -405,8 +416,16 @@ fn frames_come_till_a_world_lit_anew_shows() {
 
 /** Red ground under y = 0, endless, a pit 2 m square and 1 m deep at the origin if `pit`. */
 fn ground_with_pit<const PIT: bool>(_: u64) -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
-    let kinds = vec![KindDef { name: "ground", kind_type: 10, colors: &["#ff0000"], walk_through: false, glows: false, medium: false }];
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, SOIL};
+    let kinds = vec![KindDef {
+        name: "ground",
+        kind_type: 10,
+        colors: &["#ff0000"],
+        walk_through: false,
+        glows: false,
+        medium: false,
+        material: SOIL,
+    }];
     let ground = Field::at("ground", 0.0, Op::Fill, |x, y, z| (y < 0 && !(PIT && in_pit([x, y, z]))).then_some((0, None)));
     let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(ground)] };
     worldgen::World { generator, spawn: [0, 16, 0], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() }

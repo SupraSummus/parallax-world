@@ -1,11 +1,19 @@
 use super::*;
-use crate::generator::{ANY_SIZE, KindDef, Layer, Node, Op, Population, SOLID, ball};
+use crate::generator::{ANY_SIZE, KindDef, Layer, Node, Op, Population, SOLID, WOOD, ball};
 use lattice::light::linear_to_srgb;
 
 /** A ball of radius 40 at the origin, on the corner of four tiles. */
 fn a_ball() -> Generator {
     Generator {
-        kinds: vec![KindDef { name: "red", kind_type: 1, colors: &["#c04030"], walk_through: false, glows: false, medium: false }],
+        kinds: vec![KindDef {
+            name: "red",
+            kind_type: 1,
+            colors: &["#c04030"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: WOOD,
+        }],
         seed: 1,
         layers: vec![Layer::Population(
             Population::new("ball", 1.0, 1024)

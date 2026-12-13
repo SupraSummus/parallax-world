@@ -6,6 +6,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+// What kinds are made of, as worlds name it.
+pub use lattice::material::{Material, SOIL, STONE, WOOD};
 use lattice::{FACE_KINDS, VOXEL_FACES};
 
 use crate::cost::{self, Work};
@@ -510,6 +512,11 @@ pub struct KindDef {
      * (VoxelGrid).
      */
     pub medium: bool,
+    /**
+     * What it is made of, where it stops a walking body: what mechanics
+     * moves a site of it as (docs/mechanics.md).
+     */
+    pub material: Material,
 }
 
 /**
@@ -518,7 +525,8 @@ pub struct KindDef {
  * generator's, and `k` for a name's Kind. A kind followed by `walk_through`
  * is one a body walks through (KindDef::walk_through), by `glows` one that
  * gives light (KindDef::glows), by `medium` one drawn see-through
- * (KindDef::medium).
+ * (KindDef::medium). A kind is `of` the material it names
+ * (KindDef::material), of wood if it names none.
  */
 #[macro_export]
 macro_rules! kinds {
@@ -528,12 +536,15 @@ macro_rules! kinds {
     (@flag glows glows $($rest:ident)*) => { true };
     (@flag medium medium $($rest:ident)*) => { true };
     (@flag $flag:ident $other:ident $($rest:ident)*) => { $crate::kinds!(@flag $flag $($rest)*) };
-    (base: $base:expr; $($name:ident: $type:expr, [$($color:expr),*] $(, $flags:ident)*;)*) => {
+    // What it is of: what it names, or wood.
+    (@of) => { $crate::generator::WOOD };
+    (@of $material:ident) => { $material };
+    (base: $base:expr; $($name:ident: $type:expr, [$($color:expr),*] $(of $material:ident)? $(, $flags:ident)*;)*) => {
         #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
         #[derive(Clone, Copy, PartialEq, Eq, Default)]
         #[repr(u8)]
         pub enum K { #[default] $($name),* }
-        pub const KINDS: &[$crate::generator::KindDef] = &[$($crate::generator::KindDef { name: stringify!($name), kind_type: $type, colors: &[$($color),*], walk_through: $crate::kinds!(@flag walk_through $($flags)*), glows: $crate::kinds!(@flag glows $($flags)*), medium: $crate::kinds!(@flag medium $($flags)*) }),*];
+        pub const KINDS: &[$crate::generator::KindDef] = &[$($crate::generator::KindDef { name: stringify!($name), kind_type: $type, colors: &[$($color),*], walk_through: $crate::kinds!(@flag walk_through $($flags)*), glows: $crate::kinds!(@flag glows $($flags)*), medium: $crate::kinds!(@flag medium $($flags)*), material: $crate::kinds!(@of $($material)?) }),*];
         /** Kinds of the generator's before these. */
         pub const BASE: $crate::generator::Kind = $base;
         pub fn k(kind: K) -> $crate::generator::Kind {

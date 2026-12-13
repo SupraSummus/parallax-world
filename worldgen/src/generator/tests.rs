@@ -162,7 +162,15 @@ fn a_gable_narrows_to_its_ridge() {
 /** A generator of `layers`, of one kind. */
 fn layers(layers: Vec<Layer>) -> Generator {
     Generator {
-        kinds: vec![KindDef { name: "stone", kind_type: 0, colors: &["#808080"], walk_through: false, glows: false, medium: false }],
+        kinds: vec![KindDef {
+            name: "stone",
+            kind_type: 0,
+            colors: &["#808080"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: STONE,
+        }],
         seed: 1,
         layers,
     }
@@ -370,7 +378,15 @@ fn a_thing_is_known_by_its_anchor_and_number_there_whichever_box_asks() {
 fn a_spans_face_is_where_it_is_at_every_level() {
     // Ground up to y = h, on a plane of sites or off it. Along the plane, a line's sites stop as much of their rays as
     // ground up to h holds of their voxels, a site standing for a spacing of its line: on average over the lines.
-    let kinds = vec![KindDef { name: "stone", kind_type: 1, colors: &["#808080"], walk_through: false, glows: false, medium: false }];
+    let kinds = vec![KindDef {
+        name: "stone",
+        kind_type: 1,
+        colors: &["#808080"],
+        walk_through: false,
+        glows: false,
+        medium: false,
+        material: STONE,
+    }];
     let along = (0..FACE_KINDS).find(|&k| VOXEL_FACES[k][1] == 0).expect("a face along the plane");
     for h in [0, 3, -7] {
         let ground = Layer::Field(Field {
@@ -426,4 +442,61 @@ fn slabs_that_share_a_voxel_out_share_out_its_chord() {
     for (share, length) in [crossed(-0.05, 0.05), crossed(0.9, 1.0)] {
         assert!(share == 1.0 && (length - 0.05).abs() < 1e-9, "{share} {length}");
     }
+}
+
+/**
+ * A site is of what the kind that stops a body in it is made of: stone
+ * under soil, a post of wood on it, leaves by its top of none; so too as
+ * hosts make it, its rock under it not generated; and a level coarser,
+ * of the mean of what the eight are of.
+ */
+#[test]
+fn a_site_is_of_what_its_kind_is_made_of() {
+    let kind = |name, walk_through, material| KindDef {
+        name,
+        kind_type: 0,
+        colors: &["#808080"],
+        walk_through,
+        glows: false,
+        medium: false,
+        material,
+    };
+    let kinds = vec![kind("soil", false, SOIL), kind("stone", false, STONE), kind("wood", false, WOOD), kind("leaves", true, WOOD)];
+    let field = Field::at("ground", 0.0, Op::Fill, |x, y, z| match () {
+        _ if y < -15 => Some((1, None)),
+        _ if y < 1 => Some((0, None)),
+        _ if (x, z) == (0, 0) && y < 9 => Some((2, None)),
+        _ if (x, z) == (1, 0) && y == 8 => Some((3, None)),
+        _ => None,
+    })
+    .meets(|b, _| if b.max[1] <= -15 { Meets::All(1) } else { Meets::Any });
+    let world = Generator { kinds, seed: 1, layers: vec![Layer::Field(field)] };
+    let b = Box3 { min: [-16, -128, -16], max: [16, 32, 16] };
+    let whole = generate(&world, &b, 0);
+    for grid in [&whole, &generate_shown(&world, &b, 0, 1)] {
+        // How much of the site (x, y, 0) stops a body, and its material.
+        let of = |x: i64, y: i64| {
+            let (_, _, solid, .., material) = grid.held(x, y, 0);
+            (solid, material)
+        };
+        assert_eq!(
+            [of(0, -100), of(0, -16), of(0, -15), of(0, 0)],
+            [(ALPHA, STONE), (ALPHA, STONE), (ALPHA, SOIL), (ALPHA, SOIL)],
+            "its ground"
+        );
+        assert_eq!(
+            [of(0, 1), of(1, 8), of(2, 8)],
+            [(ALPHA, WOOD), (0, Material::default()), (0, Material::default())],
+            "the post, leaves, nothing"
+        );
+    }
+    let coarse = |p: [i64; 3]| {
+        let (.., material) = crate::coarser::coarser(|[x, y, z]| whole.held(x, y, z), p);
+        material
+    };
+    assert_eq!(
+        [coarse([0, 0, 0]), coarse([0, 1, 0])],
+        [Material::mixed(&[(SOIL, 4.0), (WOOD, 1.0)]), WOOD],
+        "soil under the post's foot, the post alone"
+    );
 }

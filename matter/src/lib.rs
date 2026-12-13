@@ -21,6 +21,7 @@
 // Small matrices and vectors by index read as the algebra does.
 #![allow(clippy::needless_range_loop)]
 
+pub use lattice::material::{Material, SOIL, STONE, WOOD};
 use lattice::{FastMap, FastSet};
 
 mod crew;
@@ -33,6 +34,7 @@ mod tests;
 pub use crew::Crew;
 use crew::Part;
 use gas::Gas;
+pub use gas::swells_to;
 pub use host::{HOLDS_ALL, Holds, Lies, Voxel};
 use solve::System;
 
@@ -41,52 +43,15 @@ pub type M3 = [V3; 3];
 pub type Q = [f64; 4];
 
 /**
- * A material: density, kg/m³; stiffness, Pa, and Poisson's ratio; its
- * strength in tension while whole, Pa; and its friction, as the tangent
- * of the angle it slides past, whole or broken.
- */
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Material {
-    pub rho: f64,
-    pub e: f64,
-    pub nu: f64,
-    pub strength: f64,
-    pub friction: f64,
-}
-
-pub const WOOD: Material = Material { rho: 600.0, e: 10e9, nu: 0.3, strength: 40e6, friction: 0.6 };
-/** Soil: earth bound a little by roots and water, which broken is a heap of sand. */
-pub const SOIL: Material = Material { rho: 1600.0, e: 50e6, nu: 0.3, strength: 10e3, friction: 0.7 };
-
-impl Material {
-    /** What the law asks of it, found once. */
-    fn moduli(&self) -> Moduli {
-        let s = self.friction.atan().sin();
-        let cone = (2.0f64 / 3.0).sqrt() * 6.0 * s / (3.0 - s);
-        Moduli {
-            rho: self.rho,
-            friction: self.friction,
-            mu2: self.e / (1.0 + self.nu),
-            lambda: self.e * self.nu / ((1.0 + self.nu) * (1.0 - 2.0 * self.nu)),
-            cone,
-            holds: self.strength / 3.0 + (2.0f64 / 3.0).sqrt() * self.strength / cone,
-        }
-    }
-}
-
-/**
- * A material as the law asks of it: its density and friction; twice its
- * shear modulus, and Lamé's first parameter, Pa; how far it may be
- * sheared for how hard it is pressed, the cone of Drucker–Prager that
- * Mohr–Coulomb's friction meets in compression, as the deviatoric
- * stress's norm over the pressure; and how far into tension it holds
- * whole, as a pressure, Pa, so that pulled along a line it breaks at its
- * strength.
+ * What a point is of, as the law asks of it: twice its shear modulus, and
+ * Lamé's first parameter, Pa; how far it may be sheared for how hard it
+ * is pressed, the cone of Drucker–Prager that Mohr–Coulomb's friction
+ * meets in compression, as the deviatoric stress's norm over the
+ * pressure; and how far into tension it holds whole, as a pressure, Pa,
+ * so that pulled along a line it breaks at its strength.
  */
 #[derive(Clone, Copy, Debug)]
 struct Moduli {
-    rho: f64,
-    friction: f64,
     mu2: f64,
     lambda: f64,
     cone: f64,
@@ -277,6 +242,18 @@ impl Stiff {
 }
 
 impl Moduli {
+    /** What the law asks of what a point is of, found once. */
+    fn of(m: &Material) -> Moduli {
+        let s = m.friction.atan().sin();
+        let cone = (2.0f64 / 3.0).sqrt() * 6.0 * s / (3.0 - s);
+        Moduli {
+            mu2: m.e / (1.0 + m.nu),
+            lambda: m.e * m.nu / ((1.0 + m.nu) * (1.0 - 2.0 * m.nu)),
+            cone,
+            holds: m.strength / 3.0 + (2.0f64 / 3.0).sqrt() * m.strength / cone,
+        }
+    }
+
     /** As stiff as it is whole and elastic. */
     fn whole(&self) -> Stiff {
         Stiff { mu2: self.mu2, lambda: self.lambda, slip: ZERO }
@@ -329,7 +306,8 @@ fn bears(m: &Moduli, trial: &M3, holds: f64, most: Option<f64>) -> Borne {
 }
 
 /**
- * A point of matter: the voxel at rest it is; its material, by number;
+ * A point of matter: the voxel at rest it is; what it is of, as its
+ * host said, and as the law asks of that (`moduli`);
  * whether at rest it holds on to matter that stands still next to it,
  * and across which of its faces (in the order of `VOXEL_FACES`) to what
  * moves (`pieces`);
@@ -344,7 +322,8 @@ fn bears(m: &Moduli, trial: &M3, holds: f64, most: Option<f64>) -> Borne {
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
     pub voxel: [i64; 3],
-    pub material: u8,
+    pub of: Material,
+    moduli: Moduli,
     pub anchored: bool,
     pub holds: Holds,
     pub mass: f64,
@@ -366,7 +345,8 @@ impl Point {
      * to its strength; taken past that it is broken, for good, and holds
      * only as it is pressed. Whether it broke.
      */
-    fn yields(&mut self, m: &Moduli) -> bool {
+    fn yields(&mut self) -> bool {
+        let m = &self.moduli;
         turn_of(&self.f, &mut self.turn);
         let r = matrix(self.turn);
         let s = product(&transposed(&r), &self.f);
@@ -795,9 +775,9 @@ fn gather(crew: &Crew, points: &[Point], pieces: &[u32], h: f64, motion: impl Fn
 /** Matter, some of it moving, the rest standing still about it, on sites `APART` voxels of `size` m apart. */
 pub struct Field {
     size: f64,
-    materials: Vec<Moduli>,
     pub points: Vec<Point>,
-    still: FastMap<[i64; 3], u8>,
+    /** The voxels that stand still, each with what it is of. */
+    still: FastMap<[i64; 3], Material>,
     /** Of each point, by the voxel it is at rest, its number. */
     index: FastMap<[i64; 3], u32>,
     /** The sites' stiffest motion as the last step found it, each site by where it is and whose piece (`solve::Kept`). */
@@ -816,11 +796,10 @@ pub struct Field {
 }
 
 impl Field {
-    /** A field of voxels `size` m across, of these materials, holding nothing yet. */
-    pub fn new(size: f64, materials: &[Material]) -> Field {
+    /** A field of voxels `size` m across, holding nothing yet. */
+    pub fn new(size: f64) -> Field {
         Field {
             size,
-            materials: materials.iter().map(Material::moduli).collect(),
             points: Vec::new(),
             still: FastMap::default(),
             index: FastMap::default(),
@@ -842,20 +821,20 @@ impl Field {
 
     /**
      * Matter that moves: a point of the voxel `voxel`, at rest at its
-     * middle, of `material`, `fill` of it full; holding on across the
+     * middle, of `of`, `fill` of it full; holding on across the
      * faces `holds` to what moves, if that holds on to it; `anchored` if
      * it holds on to matter that stands still next to it.
      */
-    pub fn add(&mut self, voxel: [i64; 3], material: u8, fill: f64, holds: Holds, anchored: bool) {
-        let m = self.materials[material as usize];
+    pub fn add(&mut self, voxel: [i64; 3], of: Material, fill: f64, holds: Holds, anchored: bool) {
         let volume = self.size.powi(3) * fill;
         self.index.insert(voxel, self.points.len() as u32);
         self.points.push(Point {
             voxel,
-            material,
+            of,
+            moduli: Moduli::of(&of),
             anchored,
             holds,
-            mass: m.rho * volume,
+            mass: of.rho * volume,
             volume,
             x: voxel.map(|v| (v as f64 + 0.5) * self.size),
             v: [0.0; 3],
@@ -868,9 +847,9 @@ impl Field {
         });
     }
 
-    /** Matter that stands still, at the voxel `voxel`, of `material`: it holds the sites about it. */
-    pub fn stand(&mut self, voxel: [i64; 3], material: u8) {
-        self.still.insert(voxel, material);
+    /** Matter that stands still, at the voxel `voxel`, of `of`: it holds the sites about it. */
+    pub fn stand(&mut self, voxel: [i64; 3], of: Material) {
+        self.still.insert(voxel, of);
     }
 
     /** The voxels that stand still. */
@@ -931,9 +910,8 @@ impl Field {
     fn meeting(&self, piece: &[u32], held: &[f64], dt: f64) -> Vec<Meet> {
         let size = self.size;
         let turns: Vec<M3> = self.points.iter().map(|p| matrix(p.turn)).collect();
-        let friction = |m: u8| self.materials[m as usize].friction;
         let mut meeting = Vec::new();
-        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), material: u8, stiff: f64| {
+        let mut meet = |p: usize, q: Option<u32>, (gap, out): (f64, V3), friction: f64, stiff: f64| {
             if gap < 0.0 {
                 meeting.push(Meet {
                     p: p as u32,
@@ -941,7 +919,7 @@ impl Field {
                     out,
                     held: held[p].min(stiff),
                     rise: -gap / RISE.max(dt),
-                    friction: 0.5 * (friction(self.points[p].material) + friction(material)),
+                    friction: 0.5 * (self.points[p].of.friction + friction),
                     drag: 0.0,
                     slides: [0.0; 3],
                 });
@@ -982,7 +960,7 @@ impl Field {
                             (self.points[q].x, &turns[q], fill(q), &joined(q)),
                             size,
                         );
-                        meet(p, Some(q as u32), far, self.points[q].material, held[q]);
+                        meet(p, Some(q as u32), far, self.points[q].of.friction, held[q]);
                     }
                 }
             }
@@ -991,8 +969,8 @@ impl Field {
             still.clear();
             for o in 0..64 {
                 let voxel = [2 * c[0] - 1 + o % 4, 2 * c[1] - 1 + o / 4 % 4, 2 * c[2] - 1 + o / 16];
-                if let Some(&m) = self.still.get(&voxel) {
-                    still.push((voxel, m));
+                if let Some(of) = self.still.get(&voxel) {
+                    still.push((voxel, of.friction));
                 }
             }
             for i in points(run) {
@@ -1056,7 +1034,7 @@ impl Field {
             .points
             .iter()
             .map(|p| {
-                let m = &self.materials[p.material as usize];
+                let m = &p.moduli;
                 p.mass + (m.mu2 + m.lambda) * p.volume * d * dt * dt
             })
             .collect();
@@ -1081,7 +1059,7 @@ impl Field {
         kept.way = grid.site.iter().zip(&grid.piece).map(|(s, piece)| self.stiffest.get(&(*s, *piece)).copied()).collect();
         let count = self.points.len();
         let volume: Vec<f64> = self.points.iter().map(|p| p.volume).collect();
-        let matter = |i: usize| &self.materials[self.points[i].material as usize];
+        let matter = |i: usize| &self.points[i].moduli;
         // How hard each point holds the sites it reaches to its own motion: whole, or broken and pressed, as grains
         // pressed together hold each other; and each site's heft with that.
         let hourglass: Vec<f64> = (0..count)
@@ -1268,12 +1246,12 @@ impl Field {
             slid = Some(sliding);
         }
         self.spent(&leaking, &motion, dt);
-        let (materials, broke) = (&self.materials, std::sync::atomic::AtomicUsize::new(0));
+        let broke = std::sync::atomic::AtomicUsize::new(0);
         crew.fill(&mut self.points, |i, p| {
             (p.v, p.c) = motion[i];
             p.x = add(p.x, scale(p.v, dt));
             p.f = product(&plus(&ID, &scaled(&p.c, dt)), &p.f);
-            if p.yields(&materials[p.material as usize]) {
+            if p.yields() {
                 broke.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
         });

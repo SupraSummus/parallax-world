@@ -4,6 +4,7 @@
 
 use std::sync::OnceLock;
 
+use lattice::material::Material;
 use lattice::{FACE_KINDS, Look};
 
 use crate::js;
@@ -57,13 +58,14 @@ impl Box3 {
 
 /**
  * The sites of a box. A site holds what
- * it looks like, not what it is made of, in two ways: pieces smaller
+ * it looks like, not which kinds are in it, in two ways: pieces smaller
  * than itself, which stop some of its rays whole, and a medium
  * (KindDef::medium), which stops some of each ray the pieces let
  * through, of each channel its own share. Hosts and light see every
  * site as it is: pieces that stop every ray as a whole voxel (`whole`),
  * else what it stops, held in part (`to_grid`, `light`). Apart from how
- * it looks, how much of it stops a walking body.
+ * it looks, how much of it stops a walking body, and what that is made
+ * of.
  */
 #[derive(Clone)]
 pub struct VoxelGrid {
@@ -79,6 +81,8 @@ pub struct VoxelGrid {
     pub medium: Part<[u8; 3]>,
     /** Of ALPHA, how much of each site's rays what stops a walking body stops (KindDef::walk_through, not). */
     pub solid: Vec<u8>,
+    /** What stops a walking body in each site is made of (KindDef::material): the mean of what is in it, as its colour is. */
+    pub material: Vec<Material>,
     /** Of the sites that glow: how much, per channel, of GLOW_ONE. */
     pub glow: Few<[u32; 3]>,
     /** Of the sites whose pieces look unlike along each direction: what they stop and show along each. */
@@ -87,8 +91,8 @@ pub struct VoxelGrid {
     pub glows: Few<Glows>,
 }
 
-/** All a site holds (`VoxelGrid::held`). */
-pub type Held = ((u8, [u16; 3]), ([u8; 3], [u16; 3]), u8, [u32; 3], Option<Faces<Sight>>, Option<Glows>);
+/** All a site holds (`VoxelGrid::held`): its pieces, its medium, `solid`, its glow, its views and their glows, and its material. */
+pub type Held = ((u8, [u16; 3]), ([u8; 3], [u16; 3]), u8, [u32; 3], Option<Faces<Sight>>, Option<Glows>, Material);
 
 /** What a site's pieces glow along each direction, as its views are. */
 pub type Glows = [[u32; 3]; FACE_KINDS];
@@ -453,6 +457,7 @@ impl VoxelGrid {
             pieces: Part::default(),
             medium: Part::default(),
             solid: Vec::new(),
+            material: Vec::new(),
             glow: Few::default(),
             views: Sights::default(),
             glows: Few::default(),
@@ -463,11 +468,11 @@ impl VoxelGrid {
      * Keeps its bricks under `floor` along `axis`, by line along it the
      * first site of the line through a site not buried under, the same
      * over a brick's lines, as one of rock of `colour` (a whole site's,
-     * premultiplied): each a whole voxel, as `bury` keeps them. Nothing was
-     * put in them. Not emptied: a host shows it as rock, which rays from a
-     * finer level's hollows meet and light doesn't pass.
+     * premultiplied) and of `material`: each a whole voxel, as `bury` keeps
+     * them. Nothing was put in them. Not emptied: a host shows it as rock,
+     * which rays from a finer level's hollows meet and light doesn't pass.
      */
-    pub fn on_rock(&mut self, axis: usize, floor: impl Fn([i64; 3]) -> i64, colour: [u16; 3]) {
+    pub fn on_rock(&mut self, axis: usize, floor: impl Fn([i64; 3]) -> i64, colour: [u16; 3], material: Material) {
         let (at, top) = ((self.sites() / BRICK_SITES) as i32, self.min[axis] + self.n[axis]);
         let mut any = false;
         for i in 0..self.bricks.len() {
@@ -480,7 +485,7 @@ impl VoxelGrid {
         }
         if any {
             for i in self.grown() {
-                self.solid[i] = ALPHA;
+                (self.solid[i], self.material[i]) = (ALPHA, material);
                 self.pieces.set(i, ALPHA, colour);
             }
         }
@@ -500,6 +505,7 @@ impl VoxelGrid {
     fn grown(&mut self) -> std::ops::Range<usize> {
         let (first, len) = (self.sites(), self.sites() + BRICK_SITES);
         self.solid.resize(len, 0);
+        self.material.resize(len, Material::default());
         self.pieces.at.push(-1);
         self.medium.at.push(-1);
         self.glow.at.push(-1);
@@ -619,6 +625,7 @@ impl VoxelGrid {
                 self.glow.get(i).copied().unwrap_or_default(),
                 self.views.get(i),
                 self.glows.get(i).copied(),
+                self.material[i],
             ),
             _ => Held::default(),
         }
@@ -692,10 +699,10 @@ impl VoxelGrid {
             Some(Err(_)) if *held != Held::default() => self.index(x, y, z).expect("in the box"),
             _ => return,
         };
-        let ((alpha, colour), (medium, tint), solid, glow, views, glows) = held;
+        let ((alpha, colour), (medium, tint), solid, glow, views, glows, material) = held;
         self.pieces.set(i, *alpha, *colour);
         self.medium.set(i, *medium, *tint);
-        self.solid[i] = *solid;
+        (self.solid[i], self.material[i]) = (*solid, *material);
         self.glow.set(i, (*glow != [0; 3]).then_some(*glow));
         self.views.set(i, views.as_ref());
         self.glows.set(i, *glows);
@@ -715,8 +722,9 @@ impl VoxelGrid {
     /**
      * Keeps its buried bricks as one: those whose every site's pieces stop
      * every ray, with the 26 around them so too. None of their voxels shows,
-     * nor lets light by, so they all hold one's sites (`bricks` shares it),
-     * its views and glow dropped: rock is kept once, not by its volume.
+     * nor lets light by, so those all of one material hold one's sites
+     * (`bricks` shares it), its views and glow dropped: rock is kept once,
+     * not by its volume.
      * Not emptied, as a hollow's walls would be a surface to bake and
      * light. Bricks on its sides are kept, whatever is past them unknown.
      * Its bricks sharing sites, it is to be read or handed over, not changed.
@@ -739,13 +747,24 @@ impl VoxelGrid {
                     whole[(b + (k * self.by + j) * self.bx + i) as usize]
                 })
         };
-        let buried: Vec<usize> = (0..self.bricks.len()).filter(|&b| buried(b)).collect();
-        // The last of their sites: on_rock's, if they are of it, so it is kept once.
-        if let Some(one) = buried.iter().map(|&b| self.bricks[b]).max() {
-            (self.glow.at[one as usize], self.views.seen.at[one as usize], self.glows.at[one as usize]) = (-1, -1, -1);
-            for brick in buried {
-                self.bricks[brick] = one;
+        // Each with its material, if all of one.
+        let of_one = |brick: &usize| {
+            let material = &self.material[self.bricks[*brick] as usize * BRICK_SITES..][..BRICK_SITES];
+            material.iter().all(|m| *m == material[0]).then_some((*brick, material[0]))
+        };
+        let buried: Vec<(usize, Material)> = (0..self.bricks.len()).filter(|&b| buried(b)).filter_map(|b| of_one(&b)).collect();
+        // Of each material, the last of their sites: on_rock's, if they are of it, so it is kept once.
+        let mut ones: Vec<(Material, i32)> = Vec::new();
+        for &(brick, material) in &buried {
+            match ones.iter_mut().find(|one| one.0 == material) {
+                Some(one) => one.1 = one.1.max(self.bricks[brick]),
+                None => ones.push((material, self.bricks[brick])),
             }
+        }
+        for (brick, material) in buried {
+            let one = ones.iter().find(|one| one.0 == material).expect("its material's").1;
+            (self.glow.at[one as usize], self.views.seen.at[one as usize], self.glows.at[one as usize]) = (-1, -1, -1);
+            self.bricks[brick] = one;
         }
         // With none buried too: its sites, grown brick by brick, are held with no room to spare.
         self.hold(|_| true);
@@ -781,6 +800,7 @@ impl VoxelGrid {
             *v = kept;
         }
         hold(&mut self.solid, &held);
+        hold(&mut self.material, &held);
         self.pieces.hold(&held);
         self.medium.hold(&held);
         self.glow.hold(&held);

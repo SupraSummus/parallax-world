@@ -11,7 +11,7 @@
 use std::sync::Arc;
 
 use worldgen::World;
-use worldgen::generator::{Field, Generator, KindDef, Layer, Meets, Op};
+use worldgen::generator::{Field, Generator, KindDef, Layer, Meets, Op, WOOD};
 use worldgen::grid::Box3;
 use worldgen::sites;
 use worldgen::units::m;
@@ -172,6 +172,7 @@ impl Scene {
                     walk_through: false,
                     glows: false,
                     medium: false,
+                    material: WOOD,
                 }
             })
             .collect();

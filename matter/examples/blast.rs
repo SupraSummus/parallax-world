@@ -1,12 +1,13 @@
 //! A blast in the forest (docs/mechanics.md): a patch of it about its
-//! spawn, its ground and trees as matter, and energy let go at a point
-//! on the ground, as the speed of the soil about it, outwards. Nothing in
+//! spawn, its ground and trees as matter, each site of what the forest
+//! makes it of, and energy let go at a point on the ground, as the speed
+//! of the ground about it, outwards. Nothing in
 //! it knows of craters or trees: what is thrown, what falls and what
 //! breaks is the one law's. At a level of the world's: each of its sites
 //! a voxel of matter.
 //!
 //! What it tells, as it goes and at the end: how long a step takes; the
-//! hole left, and the soil thrown; and of the wood, by how far it stood
+//! hole left, and the ground thrown; and of the wood, by how far it stood
 //! from the blast, how much moved and how much broke.
 //!
 //! cargo run --release -p matter --example blast [level] [megajoules] [seconds]
@@ -15,11 +16,11 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use lattice::{ALPHA, FastMap};
-use matter::{Crew, Field, Material, SOIL, V3, WOOD};
+use matter::{Crew, Field, Material, V3};
 use worldgen::tiles::Reader;
 use worldgen::units::UNIT_SIZE;
 
-/** Leaves: light, soft and weak; carried by the wood they hang on. */
+/** Leaves, which the forest names no material for: light, soft and weak; carried by the wood they hang on. */
 const LEAVES: Material = Material { rho: 60.0, e: 1e6, nu: 0.3, strength: 1e4, friction: 0.5 };
 /** The patch: how far about the blast, m, and how deep its ground is matter; below that, and beyond, the world stands still. */
 const ACROSS: f64 = 12.0;
@@ -44,6 +45,14 @@ fn is_at(made: &mut Reader, s: [i64; 3]) -> Is {
         _ if solid > ALPHA / 2 => Is::Bears,
         _ => Is::Loose,
     }
+}
+
+/** What a voxel of the patch is: of its ground, wood over it, or leaves. */
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Ground,
+    Wood,
+    Leaves,
 }
 
 fn arg(n: usize, or: f64) -> f64 {
@@ -84,10 +93,10 @@ fn main() {
     };
 
     // The patch: within ACROSS, its ground DEEP down moving and wood and leaves above it; about it and below, ground standing.
-    let mut field = Field::new(size, &[SOIL, WOOD, LEAVES]);
+    let mut field = Field::new(size);
     field.crew = Crew::new(std::thread::available_parallelism().map_or(1, |n| n.get()), |work| _ = std::thread::spawn(work));
-    let mut standing = lattice::FastSet::default();
-    let mut moving: Vec<([i64; 3], u8)> = Vec::new();
+    let mut standing = lattice::FastMap::default();
+    let mut moving: Vec<([i64; 3], Part, Material)> = Vec::new();
     for x in -(r + 2)..=r + 2 {
         for z in -(r + 2)..=r + 2 {
             let (cx, cz) = (spawn[0] + x, spawn[2] + z);
@@ -99,38 +108,39 @@ fn main() {
                 if is == Is::Empty {
                     continue;
                 }
-                let soil = y < g;
+                let (ground, (.., of)) = (y < g, made.held(s));
                 match () {
-                    _ if soil && (!inside || y < g - deep) => {
-                        standing.insert(s);
+                    _ if ground && (!inside || y < g - deep) => {
+                        standing.insert(s, of);
                     }
                     _ if !inside => {}
-                    _ if soil => moving.push((s, 0)),
-                    _ if is == Is::Bears => moving.push((s, 1)),
-                    _ => moving.push((s, 2)),
+                    _ if ground => moving.push((s, Part::Ground, of)),
+                    _ if is == Is::Bears => moving.push((s, Part::Wood, of)),
+                    _ => moving.push((s, Part::Leaves, LEAVES)),
                 }
             }
         }
     }
-    for &s in &standing {
-        field.stand(s, 0);
+    for (&s, &of) in &standing {
+        field.stand(s, of);
     }
-    for &(s, m) in &moving {
+    for &(s, part, of) in &moving {
         let next = lattice::VOXEL_FACES
             .iter()
-            .any(|f| standing.contains(&[s[0] + i64::from(f[0]), s[1] + i64::from(f[1]), s[2] + i64::from(f[2])]));
-        field.add(s, m, 1.0, matter::HOLDS_ALL, m != 2 && next);
+            .any(|f| standing.contains_key(&[s[0] + i64::from(f[0]), s[1] + i64::from(f[1]), s[2] + i64::from(f[2])]));
+        field.add(s, of, 1.0, matter::HOLDS_ALL, part != Part::Leaves && next);
     }
 
     // The blast: energy let go at the ground in the middle, the matter within CHARGE of it thrown out.
     let at: V3 = [spawn[0] as f64 + 0.5, ground(spawn[0], spawn[2]) as f64, spawn[2] as f64 + 0.5].map(|v| v * size);
     field.blast(at, CHARGE, energy);
-    let count = |m: u8| field.points.iter().filter(|p| p.material == m).count();
+    // Each point is the voxel of `moving` of its number.
+    let count = |part: Part| moving.iter().filter(|m| m.1 == part).count();
     println!(
-        "level {level}, voxels {size} m: {} of soil, {} of wood, {} of leaves moving; {} standing",
-        count(0),
-        count(1),
-        count(2),
+        "level {level}, voxels {size} m: {} of ground, {} of wood, {} of leaves moving; {} standing",
+        count(Part::Ground),
+        count(Part::Wood),
+        count(Part::Leaves),
         standing.len()
     );
     println!("{:.1} MJ let go, within {CHARGE} m", energy / 1e6);
@@ -155,20 +165,20 @@ fn main() {
         }
     }
 
-    // The hole: how far down the soil about the blast's middle now is; the soil thrown farther than a metre.
+    // The hole: how far down the ground about the blast's middle now is; the ground thrown farther than a metre.
     let top_near = |points: &mut dyn Iterator<Item = V3>| {
         points.filter(|x| (x[0] - at[0]).hypot(x[2] - at[2]) < 1.0).map(|x| x[1]).fold(f64::MIN, f64::max)
     };
-    let soil = |i: &usize| field.points[*i].material == 0;
-    let before = top_near(&mut (0..was.len()).filter(soil).map(|i| was[i]));
-    let after = top_near(&mut (0..was.len()).filter(soil).map(|i| field.points[i].x));
-    let thrown = (0..was.len()).filter(soil).filter(|&i| distance(was[i], field.points[i].x) > 1.0).count();
-    println!("a hole {:.2} m deep; {thrown} voxels of soil thrown more than 1 m", before - after);
+    let ground = |i: &usize| moving[*i].1 == Part::Ground;
+    let before = top_near(&mut (0..was.len()).filter(ground).map(|i| was[i]));
+    let after = top_near(&mut (0..was.len()).filter(ground).map(|i| field.points[i].x));
+    let thrown = (0..was.len()).filter(ground).filter(|&i| distance(was[i], field.points[i].x) > 1.0).count();
+    println!("a hole {:.2} m deep; {thrown} voxels of ground thrown more than 1 m", before - after);
     println!("wood, by how far it stood from the blast: voxels, moved more than 0.5 m, broken");
     for ring in 0..4 {
         let (from, to) = (ring as f64 * ACROSS / 4.0, (ring + 1) as f64 * ACROSS / 4.0);
         let wood: Vec<usize> = (0..was.len())
-            .filter(|&i| field.points[i].material == 1)
+            .filter(|&i| moving[i].1 == Part::Wood)
             .filter(|&i| (from..to).contains(&(was[i][0] - at[0]).hypot(was[i][2] - at[2])))
             .collect();
         let moved = wood.iter().filter(|&&i| distance(was[i], field.points[i].x) > 0.5).count();

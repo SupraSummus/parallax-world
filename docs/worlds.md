@@ -33,7 +33,7 @@ The voxels engine shows it; the chunks engine does not.
 
 **Blasting** – E lets a blast go where the camera looks, within 30 m
 (`Stroke` in `native/src/main.rs`):
-a megajoule at the voxel it meets, and nothing taken.
+two megajoules at the voxel it meets, and nothing taken.
 What it breaks, throws and fells is the law's, as after a cut:
 a post by it breaks and falls;
 the ground cracks, but none of it is thrown yet ([todo.md](todo.md), "Mechanics").

@@ -19,7 +19,7 @@ use ground::land::{clear_of, of_columns};
 use ground::plan::Claims;
 use worldgen::build::{dot, lerp, minus, plus, scale, unit};
 use worldgen::curve::Curve;
-use worldgen::generator::{ANY_SIZE, Child, Field, Kind, Layer, Node, Op, Point, Population, SOLID, Shape, ellipsoid, tube};
+use worldgen::generator::{ANY_SIZE, Child, Field, Kind, Layer, Node, Op, Point, Population, SOIL, SOLID, STONE, Shape, ellipsoid, tube};
 use worldgen::grid::Box3;
 use worldgen::js;
 use worldgen::kinds;
@@ -38,13 +38,13 @@ use crate::forest::K as F;
 
 kinds! {
     base: railway::BASE + railway::KINDS.len() as u8;
-    dripstone: 3, ["#e4d8bf", "#d8caac", "#ece2cc"];
-    flowstone: 3, ["#c9a77c", "#bb9a70", "#d4b48a"];
-    rubble: 3, ["#8c8476", "#7d7568", "#958d7f"];
+    dripstone: 3, ["#e4d8bf", "#d8caac", "#ece2cc"] of STONE;
+    flowstone: 3, ["#c9a77c", "#bb9a70", "#d4b48a"] of STONE;
+    rubble: 3, ["#8c8476", "#7d7568", "#958d7f"] of SOIL;
     glowworm: 6, ["#b4fff2", "#96f5ea"], glows;
-    crystal: 6, ["#d9a8ff", "#c48cff", "#e6c2ff"], glows;
+    crystal: 6, ["#d9a8ff", "#c48cff", "#e6c2ff"] of STONE, glows;
     lantern: 7, ["#ffd98a", "#ffcf6e"], glows;
-    ember: 3, ["#2b2622", "#3a332d"];
+    ember: 3, ["#2b2622", "#3a332d"] of STONE;
 }
 
 /**

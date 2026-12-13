@@ -14,7 +14,7 @@ use std::sync::Arc;
 use ground::land::clear_of;
 use ground::plan::{Claims, Sloped};
 use worldgen::frame::{Frame, Part, facing};
-use worldgen::generator::{ANY_SIZE, Child, Layer, Node, Op, Point, Population, SOLID, Shape};
+use worldgen::generator::{ANY_SIZE, Child, Layer, Node, Op, Point, Population, SOLID, STONE, Shape};
 use worldgen::js;
 use worldgen::kinds;
 use worldgen::noise::{Fx, Rng, Scope, fx};
@@ -30,7 +30,7 @@ use crate::forest::K as F;
 
 kinds! {
     base: badlands::BASE + badlands::KINDS.len() as u8;
-    lighthouseRed: 10, ["#b8352b", "#a92f26"];
+    lighthouseRed: 10, ["#b8352b", "#a92f26"] of STONE;
     beacon: 7, ["#fff6d8", "#fff0c0"], glows;
     hull: 4, ["#4e3b2a", "#5a4431", "#453425"];
     rope: 4, ["#a89466", "#9a875c"];

@@ -288,7 +288,7 @@ pub fn directions(make: impl Fn(u64) -> World + Sync, seeds: &[u64]) -> Vec<Leak
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generator::{Field, Generator, KindDef, Layer, Op, Span};
+    use crate::generator::{Field, Generator, KindDef, Layer, Op, Span, WOOD};
 
     const SEEDS: &[u64] = &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
     const GROUND: u8 = 0;
@@ -312,6 +312,7 @@ mod tests {
             walk_through: false,
             glows: false,
             medium: false,
+            material: WOOD,
         });
         let field = Field::spans("land", 0.0, Op::Fill, 1, move |x, z| {
             let (x, z) = (x as f64, z as f64);

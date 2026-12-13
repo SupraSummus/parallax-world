@@ -18,7 +18,9 @@
 //!
 //! Matter keeps nothing of what it looks like: each site's look is kept
 //! here, and the loose matter that goes with it (`Kind`, `goes_with`),
-//! which bears nothing.
+//! which bears nothing. Nor does it know materials: each site is of what
+//! the world made it of (`Held`'s), and a voxel of matter's of what its
+//! sites are, mixed as the world mixes a site's (`Material::mixed`).
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -26,7 +28,7 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
 
 use lattice::{ALPHA, FastMap, FastSet, VOXEL_FACES};
-use matter::{HOLDS_ALL, Holds, Lies, M3, Material, Q, V3, Voxel, WOOD};
+use matter::{HOLDS_ALL, Holds, Lies, M3, Material, Q, V3, Voxel};
 use web_time::Instant;
 use worldgen::edits::Sites;
 use worldgen::grid::Held;
@@ -36,8 +38,6 @@ use worldgen::units::{UNIT_SIZE, m};
 use crate::threads::Post;
 use crate::world::World;
 
-/** What bears is all of one material: the worlds give none. */
-pub const MATTER: Material = WOOD;
 /** What is joined to fewer sites than this is free, and may wake; to more, the world's. */
 const BUDGET: usize = 1 << 14;
 /** How far about a cut what bears wakes, in sites, with what hangs on it: what a cut leaves no wider is asked to bear it. */
@@ -278,7 +278,7 @@ impl Field {
         let edits = world.edits.sites();
         Field {
             view: View::new(&world, &edits),
-            field: matter::Field::new(UNIT_SIZE, &[MATTER]),
+            field: matter::Field::new(UNIT_SIZE),
             crew: matter::Crew::new(crate::threads::cores(), |work| {
                 crate::threads::spawn(move || {
                     crate::world::behind_drawing();
@@ -417,24 +417,30 @@ impl Field {
 
     /**
      * A cube as matter's voxel, of its sites awake, if it `moves`, or else
-     * of the world's that stand still: across which of its faces it holds
-     * on, out of it, where any of them does; how full it is of them; and
-     * how it lies, as they do (`lies`). None if it has no such site.
+     * of the world's that stand still: what they are of, mixed; across
+     * which of its faces it holds on, out of it, where any of them does;
+     * how full it is of them; and how it lies, as they do (`lies`). None
+     * if it has no such site.
      */
     fn voxel(&mut self, c: [i64; 3], moves: bool) -> Option<Voxel> {
         let level = self.level;
         let (least, space) = unlabel(c.map(|v| v << level));
-        let mut its = Vec::new();
+        let (mut its, mut of) = (Vec::new(), Vec::new());
         for s in sites(cube(least, level), level) {
-            let is = if moves { self.awake.contains(&s) && self.sites[&s].space == space } else { self.view.bears(s) };
-            if is {
+            let held = if moves {
+                self.sites.get(&s).filter(|site| self.awake.contains(&s) && site.space == space).map(|site| site.held)
+            } else {
+                Some(self.view.held(s)).filter(|held| kind(held) == Kind::Bearing)
+            };
+            if let Some((.., material)) = held {
                 its.push(s);
+                of.push((material, 1.0));
             }
         }
         let holds = its.iter().fold(0, |holds, &s| holds | out(s, self.joined(s), level));
         let fill = its.len() as f64 / f64::from(1u32 << (3 * level));
         let lies = if moves { self.lies(&its, middle(least, level)) } else { None };
-        (!its.is_empty()).then_some(Voxel { still: !moves, holds, fill, lies })
+        (!its.is_empty()).then_some(Voxel { still: !moves, of: Material::mixed(&of), holds, fill, lies })
     }
 
     /**
@@ -472,7 +478,7 @@ impl Field {
             }
         }
         if !told.is_empty() {
-            self.field.tell(0, &told);
+            self.field.tell(&told);
         }
     }
 
@@ -562,7 +568,7 @@ impl Field {
         if self.awake.is_empty() && !region.is_empty() {
             let cubes = |level: u32| region.iter().map(|&s| self.voxel_of(s, level)).collect::<FastSet<_>>().len();
             self.level = (0..).find(|&level| cubes(level) <= SITES).expect("a level");
-            self.field = matter::Field::new(UNIT_SIZE * f64::from(1u32 << self.level), &[MATTER]);
+            self.field = matter::Field::new(UNIT_SIZE * f64::from(1u32 << self.level));
             self.field.crew = self.crew.clone();
             self.asked.clear();
         }
@@ -587,7 +593,7 @@ impl Field {
         let by: FastSet<[i64; 3]> = worlds.iter().flat_map(|&c| around(c, 1)).filter(|c| !voxels.contains(c)).collect();
         self.stand(by);
         let told: Vec<([i64; 3], Voxel)> = voxels.iter().map(|&c| (c, self.voxel(c, true).expect("a site woken"))).collect();
-        self.field.tell(0, &told);
+        self.field.tell(&told);
         let index: FastMap<[i64; 3], u32> = fresh.iter().enumerate().map(|(i, &s)| (s, i as u32)).collect();
         for (site, c) in self.loose_with(&index) {
             let (of, held) = (fresh[c as usize], self.view.held(site));
@@ -697,7 +703,7 @@ impl Field {
             self.bodies.get_mut(&body).expect("the body of a site that slept").drawn.push(at);
         }
         self.awake.clear();
-        self.field = matter::Field::new(UNIT_SIZE, &[MATTER]);
+        self.field = matter::Field::new(UNIT_SIZE);
         self.view.stands.clear();
         self.asked.clear();
         (self.woken, self.changed, self.woke, self.shown, self.level) = (0, 0, 0.0, 0.0, 0);
@@ -718,9 +724,9 @@ impl Field {
      * with it; or loose matter alone. A blast takes nothing, and lets its
      * energy go at its site: matter about it is thrown out of it
      * (`matter::Field::blast`). What that loosens wakes: about a cut,
-     * within WIDE of it; about a blast, about as far as it could break
-     * anything (`breaks_within`). What it takes of matter is taken awake, and what
-     * happens then is the law's. The world is told at once.
+     * within WIDE of it; about a blast, as far as its gas could press on
+     * anything (`matter::swells_to`). What it takes of matter is taken
+     * awake, and what happens then is the law's. The world is told at once.
      */
     pub fn strike(&mut self, job: Job, tell: &mut dyn FnMut(Told)) {
         if self.strokes == 0 {
@@ -731,7 +737,7 @@ impl Field {
         let (cut, about): (FastSet<[i64; 3]>, FastSet<[i64; 3]>) = match &job {
             Job::Cut(sites) => (sites.iter().copied().collect(), sites.iter().flat_map(|&s| around(s, WIDE)).collect()),
             Job::Blast(at, energy) => {
-                let r = breaks_within(*energy);
+                let r = (matter::swells_to(*energy) / UNIT_SIZE).ceil() as i64;
                 (FastSet::default(), around(*at, r).filter(|s| (0..3).map(|a| (s[a] - at[a]).pow(2)).sum::<i64>() <= r * r).collect())
             }
         };
@@ -802,17 +808,6 @@ impl Field {
         }
         awake
     }
-}
-
-/**
- * How far from a blast of `energy`, in sites, it could break MATTER: the
- * ball of as much matter as would take all of it, strained till it breaks
- * (σ²/2E a cubic metre). Farther, only what is free wakes, as what moves
- * comes near it (`near`).
- */
-fn breaks_within(energy: f64) -> i64 {
-    let breaks = MATTER.strength * MATTER.strength / (2.0 * MATTER.e);
-    ((3.0 * energy / (4.0 * std::f64::consts::PI * breaks)).cbrt() / UNIT_SIZE).ceil() as i64
 }
 
 /** A site near loose matter: one to wake, by its place among them; or the world's, of a kind. */

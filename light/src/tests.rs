@@ -1,6 +1,6 @@
 use super::*;
 use lattice::light::colour;
-use worldgen::generator::{Field, Generator, KindDef, Layer, Node, Op, Population, SOLID, Shape, cuboid};
+use worldgen::generator::{Field, Generator, KindDef, Layer, Node, Op, Population, SOLID, Shape, WOOD, cuboid};
 use worldgen::grid::{Box3, Held};
 
 const STONE: u8 = 0;
@@ -34,8 +34,16 @@ fn world_with(
     stone: impl Fn(i64, i64, i64, i64) -> bool + Send + Sync + 'static,
 ) -> World {
     let kinds = vec![
-        KindDef { name: "stone", kind_type: 1, colors: colour, walk_through: false, glows: false, medium: false },
-        KindDef { name: "lamp", kind_type: 6, colors: &["#ffffff"], walk_through: false, glows: true, medium: false },
+        KindDef {
+            name: "stone",
+            kind_type: 1,
+            colors: colour,
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: worldgen::generator::STONE,
+        },
+        KindDef { name: "lamp", kind_type: 6, colors: &["#ffffff"], walk_through: false, glows: true, medium: false, material: WOOD },
     ];
     let shapes: Vec<_> = lamps.iter().map(|&p| cube(p, LAMP_KIND)).chain(shapes).collect();
     let lamps = Population::new("lamps", 1.0, 1024).reach(2048).at(|_| vec![([0.0; 3], ())], move |_, _| Some(Node::of(shapes.clone())));
@@ -89,8 +97,16 @@ fn a_medium_stops_more_of_the_channels_its_colour_is_darker_in() {
     // Ground under a thin slab of blue medium: lit in blue nearly as in the open, in red hardly.
     let under = |veiled: bool| {
         let kinds = vec![
-            KindDef { name: "stone", kind_type: 1, colors: &["#808080"], walk_through: false, glows: false, medium: false },
-            KindDef { name: "medium", kind_type: 8, colors: &["#0000ff"], walk_through: true, glows: false, medium: true },
+            KindDef {
+                name: "stone",
+                kind_type: 1,
+                colors: &["#808080"],
+                walk_through: false,
+                glows: false,
+                medium: false,
+                material: worldgen::generator::STONE,
+            },
+            KindDef { name: "medium", kind_type: 8, colors: &["#0000ff"], walk_through: true, glows: false, medium: true, material: WOOD },
         ];
         let field = Field::at("slab", 0.0, Op::Fill, move |_, y, _| match y {
             ..0 => Some((0, None)),

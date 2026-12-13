@@ -415,6 +415,8 @@ a coarse voxel stands for its cell, which may look different from each side.
 Mostly it looks alike through all;
 the sites that do not are listed apart (`views`).
 What stops a walking body is a bit a site apart (`solid`).
+What that is made of, generators' sites keep and hosts' grids do not
+(`VoxelGrid`'s `material`; [mechanics.md](mechanics.md), "In the engine").
 Rays (`lattice/src/ray.rs`) and the flat engine's pictures show the faces turned most against them (`facing`).
 The box is cut into bricks 8 units wide, 512 sites,
 and only bricks with voxels are stored.

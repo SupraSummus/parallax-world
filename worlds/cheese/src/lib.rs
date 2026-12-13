@@ -26,7 +26,9 @@ use std::sync::{Arc, OnceLock};
 use worldgen::World;
 use worldgen::build::{dot, minus, unit};
 use worldgen::entry::{Entry, Known};
-use worldgen::generator::{Child, Field, Fill, Generator, Layer, Meets, Node, Op, Point, Population, Shadows, Shape, ball};
+use worldgen::generator::{
+    Child, Field, Fill, Generator, Layer, Material, Meets, Node, Op, Point, Population, STONE, Shadows, Shape, ball,
+};
 use worldgen::js;
 use worldgen::kinds;
 use worldgen::land::{owns, shares};
@@ -35,16 +37,19 @@ use worldgen::scalar::Scalar;
 use worldgen::sites::spacing;
 use worldgen::units::m;
 
+/** Cheese, a hard one: as heavy as water, softer and far weaker than wood, which broken crumbles. */
+const CURD: Material = Material { rho: 1100.0, e: 100e6, nu: 0.3, strength: 100e3, friction: 0.5 };
+
 kinds! {
     base: 0;
-    cheese: 2, ["#f3d46c", "#efcd5f", "#f6da7a"];
-    amethyst: 6, ["#b884ff", "#a36cf7"], glows;
-    aquamarine: 6, ["#74e6ff", "#5cd3f2"], glows;
-    rose: 6, ["#ff86dc", "#f572cf"], glows;
+    cheese: 2, ["#f3d46c", "#efcd5f", "#f6da7a"] of CURD;
+    amethyst: 6, ["#b884ff", "#a36cf7"] of STONE, glows;
+    aquamarine: 6, ["#74e6ff", "#5cd3f2"] of STONE, glows;
+    rose: 6, ["#ff86dc", "#f572cf"] of STONE, glows;
     // The crystals far off: their shades.
-    crystals: 6, ["#b884ff", "#a36cf7", "#74e6ff", "#5cd3f2", "#ff86dc", "#f572cf"], glows;
+    crystals: 6, ["#b884ff", "#a36cf7", "#74e6ff", "#5cd3f2", "#ff86dc", "#f572cf"] of STONE, glows;
     // The mine's.
-    aged: 3, ["#d9a441", "#cf9838", "#e0ad50"];
+    aged: 3, ["#d9a441", "#cf9838", "#e0ad50"] of CURD;
     timber: 4, ["#7a5230", "#6e4a2b"];
     lantern: 7, ["#ffd98a", "#ffcf6e"], glows;
 }

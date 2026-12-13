@@ -33,7 +33,10 @@ Whole, it holds to its strength.
 Taken past it, it is broken, for good, and holds only as it is pressed.
 So a crack is wood broken, and ground torn up is soil broken,
 a heap that slides and settles as sand does.
-A material is only density, stiffness, strength and friction (`Material`).
+Matter knows no materials:
+each point is of what its host says,
+only density, stiffness, strength and friction (`Material`),
+as a renderer is handed colours.
 What should come of that, though nothing in it says so,
 is measured against theory in `matter/src/tests.rs`.
 
@@ -156,7 +159,8 @@ It wakes held by what it still holds on to, which stands still,
 and matter's law there bears it or breaks:
 a tree cut all but a hinge stands on it, or breaks it and falls.
 A blast (E) is a stroke that takes nothing and lets energy go (`Field::strike`).
-It wakes what bears about as far as that energy could break it (`breaks_within`),
+It wakes what bears about as far as its gas could press on anything,
+the ball it would fill at the air's pressure (`matter::swells_to`),
 and what that frees.
 A post by it breaks and falls; the ground it throws none of ([todo.md](todo.md), "Mechanics").
 What moves wakes what is free near it (`Field::free`), to be moved by what meets it;
@@ -164,7 +168,11 @@ its strength is not asked.
 Each site of the world's woken is at rest where it is.
 Of the world that stands still the field is told block by block,
 as what moves comes near, and only of what has a face to meet.
-What bears is all wood; the worlds give no materials.
+
+Each site is of what the world made it of
+([generators.md](generators.md), "Kinds and things"),
+and a voxel of matter's of the mean of its sites',
+as a coarser site is of its eight's (`Material::mixed`).
 
 When all of it is balanced (`SETTLED`, in `matter/`),
 or has been followed for long enough (`LONGEST`),
@@ -237,8 +245,10 @@ So a thing stands on its foot's middles, half a voxel in from its sides:
 a post two voxels across and eight high, the world tilted under it, tips at 8°, not at 14°;
 at a coarser level, a voxel a cube, the more so.
 
-A level coarser, a point is a cube, and knows only how full it is:
+A level coarser, a point is a cube, and knows only how full it is,
+and of what on average:
 it weighs that much, but bears and meets as a whole cube,
+as strong all through as the mean of wood and soil where it holds both,
 and holds on across a face where any site of it does,
 so a thin branch is as strong as a thick one.
 What stands still in a cube that moves is not met,

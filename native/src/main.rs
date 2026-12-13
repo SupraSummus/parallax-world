@@ -1100,11 +1100,11 @@ impl Stroke {
         }
     }
 
-    /** What mechanics is asked at the voxel it meets: to take it out; or to let a charge go there, a megajoule. */
+    /** What mechanics is asked at the voxel it meets: to take it out; or to let a charge go there, two megajoules, as half a kilogram of TNT. */
     fn job(self, site: [i64; 3]) -> mechanics::Job {
         match self {
             Stroke::Cut => mechanics::Job::Cut(vec![site]),
-            Stroke::Blast => mechanics::Job::Blast(site, 1e6),
+            Stroke::Blast => mechanics::Job::Blast(site, 2e6),
         }
     }
 }

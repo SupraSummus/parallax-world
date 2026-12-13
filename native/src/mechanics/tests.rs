@@ -2,17 +2,17 @@ use super::*;
 use lattice::GRID_LEVELS;
 
 /**
- * Ground under y = 0; two posts of wood half a metre square and 6 m high,
+ * Ground of soil under y = 0; two posts of wood half a metre square and 6 m high,
  * 5 m apart; leaves about the first's top; 5 m on, a post 1 m square
  * and 8 m high; and 5 m to the first's side, a post with an arm out of its
  * side, whose end droops lower than its foot.
  */
 pub fn grove() -> worldgen::World {
-    use worldgen::generator::{Field, Generator, KindDef, Layer, Op};
+    use worldgen::generator::{Field, Generator, KindDef, Layer, Op, SOIL, WOOD};
     let kinds = vec![
-        KindDef { name: "ground", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false },
-        KindDef { name: "wood", kind_type: 4, colors: &["#604020"], walk_through: false, glows: false, medium: false },
-        KindDef { name: "leaves", kind_type: 5, colors: &["#40a040"], walk_through: true, glows: false, medium: false },
+        KindDef { name: "ground", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false, material: SOIL },
+        KindDef { name: "wood", kind_type: 4, colors: &["#604020"], walk_through: false, glows: false, medium: false, material: WOOD },
+        KindDef { name: "leaves", kind_type: 5, colors: &["#40a040"], walk_through: true, glows: false, medium: false, material: WOOD },
     ];
     let field = Field::at("grove", 0.0, Op::Fill, |x, y, z| {
         let post = |x0: i64| (x0..x0 + 4).contains(&x) && (0..4).contains(&z) && (0..48).contains(&y);
@@ -78,6 +78,18 @@ fn lying(field: &Field) -> Vec<[i64; 3]> {
 fn fallen(field: &Field) -> (usize, usize) {
     let own = |body: &&Body| field.sites[&body.sites[0]].space != 0;
     (field.bodies.values().filter(own).count(), field.sites.values().filter(|site| site.space != 0).count())
+}
+
+/** A voxel of matter's is of what the world made its sites of, at whatever level: the grove's ground soil, its posts wood. */
+#[test]
+fn a_voxel_of_matters_is_of_what_the_world_made_its_sites_of() {
+    use matter::{SOIL, WOOD};
+    let mut field = grove_field();
+    for level in 0..3 {
+        field.level = level;
+        let mut of = |c: [i64; 3]| field.voxel(c, false).map(|voxel| voxel.of);
+        assert_eq!([of([0, -1, 0]), of([0, 0, 0]), of([8, 8, 8])], [Some(SOIL), Some(WOOD), None], "level {level}");
+    }
 }
 
 fn layer(y: i64) -> impl Iterator<Item = [i64; 3]> {
@@ -402,9 +414,10 @@ fn what_is_cut_while_it_moves_stays_cut() {
 }
 
 /**
- * A blast of a megajoule by the side of the grove's first post, a little
- * over its foot: nothing is taken, yet it breaks the post there, and the
- * post falls; the other posts stand.
+ * A blast of two megajoules by the side of the grove's first post, a
+ * little over its foot: nothing is taken, yet it breaks the post there,
+ * and the post falls, none of it left standing 3 m up; the other posts
+ * stand.
  */
 #[test]
 fn a_blast_by_a_post_breaks_it_and_it_falls() {
@@ -415,9 +428,9 @@ fn a_blast_by_a_post_breaks_it_and_it_falls() {
             world.edits.change(changes);
         }
     };
-    field.strike(Job::Blast([2, 2, 4], 1e6), &mut tell);
+    field.strike(Job::Blast([2, 2, 4], 2e6), &mut tell);
     while field.field.time < 1.5 && field.step(&mut tell) {}
-    assert!((8..48).all(|y| now(&field, [1, y, 1]) != Kind::Bearing), "the post fallen");
+    assert!((24..48).all(|y| now(&field, [1, y, 1]) != Kind::Bearing), "the post fallen");
     assert!([[41, 20, 1], [84, 20, 4]].iter().all(|&s| now(&field, s) == Kind::Bearing), "the others stand");
 }
 

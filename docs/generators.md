@@ -695,6 +695,12 @@ so ground and what stands on it are different kinds,
 even of one colour (the moor's `heather` and `heatherSprigs`).
 A kind marked `glows` gives light of its colour, as lamps do
 (`light/`, for now only in look and native's computed lighting).
+A kind names what it is made of (`of SOIL`, `of STONE`, or of a world's own `Material`),
+and is of wood if it names none.
+A site keeps how much of it stops a walking body (`solid`),
+and what that is made of, mixed as its colour is:
+the mean of its kinds' materials, each by its share (`Material::mixed`).
+Mechanics moves it as that ([mechanics.md](mechanics.md), "In the engine").
 Each site holds as much as what is in it stops rays
 (`VoxelGrid`'s `pieces`, `medium` and `glow`), each thing its share,
 and glows as its glowing things, in proportion to their shares.

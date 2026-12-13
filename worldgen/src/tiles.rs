@@ -270,9 +270,17 @@ mod tests {
      */
     #[test]
     fn a_coarser_tile_over_an_edit_is_as_the_tiles_below_show_it() {
-        use crate::generator::{Field, KindDef, Layer, Op};
+        use crate::generator::{Field, KindDef, Layer, Op, SOIL};
         use crate::grid::{ALPHA, Held};
-        let kinds = vec![KindDef { name: "ground", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false }];
+        let kinds = vec![KindDef {
+            name: "ground",
+            kind_type: 10,
+            colors: &["#806040"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: SOIL,
+        }];
         let ground = Field::at("ground", 0.0, Op::Fill, |_, y, _| (y < 0).then_some((0, None)));
         let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(ground)] };
         let world = World { generator, spawn: [0; 3], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() };
@@ -301,9 +309,17 @@ mod tests {
      */
     #[test]
     fn a_coarser_tile_from_halves_is_as_they_show_it() {
-        use crate::generator::{Field, KindDef, Layer, Op};
+        use crate::generator::{Field, KindDef, Layer, Op, WOOD};
         use crate::grid::ALPHA;
-        let kinds = vec![KindDef { name: "rows", kind_type: 10, colors: &["#806040"], walk_through: false, glows: false, medium: false }];
+        let kinds = vec![KindDef {
+            name: "rows",
+            kind_type: 10,
+            colors: &["#806040"],
+            walk_through: false,
+            glows: false,
+            medium: false,
+            material: WOOD,
+        }];
         let rows = Field::at("rows", 0.0, Op::Fill, |x, y, _| (y < 0 && x.rem_euclid(2) == 0).then_some((0, None)));
         let generator = Generator { kinds, seed: 1, layers: vec![Layer::Field(rows)] };
         let world = World { generator, spawn: [0; 3], heights: Some((-64, 64)), points: Vec::new(), edits: Default::default() };
