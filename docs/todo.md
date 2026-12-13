@@ -901,6 +901,14 @@ Numbers are for the forest at 1280×800, as measured when written.
   Adaptive schemes elsewhere go finer at 0.5 to 1.0 of it
   ([reading.md](reading.md), "Lattices that break, at many levels").
 - **All that bears is wood** in the engine. Worlds give no materials.
+- **Rooms are level 0's alone** (`building` in `worlds/src/valley/town.rs`):
+  coarser, a house is solid, so the walking body, which meets level 1, never gets in.
+  The contract sees it too: about a building, levels 1 and 2 stop more than level 0,
+  and the baselines hold that.
+  The rooms are empty (but a shop's), with no stairs;
+  a town wall's towers and gatehouses are solid.
+  `city.rs` draws its buildings twice, an outline and a child that carves it away and draws them again;
+  `building`'s one list, its inside left out coarser, could serve it too.
 - **Worlds give no bodies**: generated matter holds on across every face
   (`Field::joined` in `native/src/mechanics.rs`), so a pile of stones a world draws is one stone.
   A thing could be of a rest space of its own, as what fell is,

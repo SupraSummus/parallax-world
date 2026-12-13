@@ -366,6 +366,13 @@ a sheet thinner than a site shows from the side what is under it,
 at whatever level it is measured.
 A roof is solid down to its eaves, its gables walls only at its ends
 (`gable_ends` in `town.rs`), so it is roof from above, not the walls under it.
+A building is built solid, then its rooms are carved and floored
+(`building`, `inside` in `town.rs`).
+Level 0, where matter moves ([mechanics.md](mechanics.md)), draws the rooms;
+coarser levels draw the building without them, solid.
+Hollow, it would leak: measured, a thin wall stops only part of a coarse site's rays
+(as `city.rs` found, `INSIDE`),
+and drawn at sites four units apart, a wall three units thick is lost between them.
 A sheet over nothing, such as a windmill's stage, is a child of its own,
 drawn as sheets are, not measured.
 A thin roof over nothing, such as a stall's awning, is a flat sheet:

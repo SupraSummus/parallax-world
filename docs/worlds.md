@@ -98,6 +98,8 @@ each level of detail reaches twice as far as the one before, to 11 km.
   each in a style of its own: southern plaster under low red tiles,
   northern walls under steep slate, timber frames, or brick with stepped gables.
   Houses with gable roofs, windows, doors and shops, front gardens and fences,
+  hollow: rooms, a floor to each storey, an attic under the roof,
+  as are the barns, the church and its tower, the hall, chapels, windmills and lighthouses;
   a square or a green with a fountain, a well or a market hall,
   a church and its spire, lamps or an avenue of trees,
   some market towns walled with gates on their main street,
