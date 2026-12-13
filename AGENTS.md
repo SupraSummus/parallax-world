@@ -47,7 +47,7 @@ Cargo.toml                   # The Rust crates' workspace; lab/ a member, not a 
 scripts/voxelize.py          # A glTF scene as voxels, for worlds/src/scene.rs
 scripts/flow/                # Mechanics as first tried, in Python, in 2D (docs/mechanics.md, "Tried before, and not kept")
 lattice/src/                 # The cubic lattice and its voxels as every crate sees them (no dependencies)
-├── lib.rs                   # Faces, levels, Grid, tiles; the most speed there is
+├── lib.rs                   # Faces, levels, Grid, tiles
 ├── light.rs                 # The light from voxels' faces, as hosts hand it over
 ├── ray.rs                   # Rays across the voxels, exactly, face to face
 └── walk.rs                  # A body that falls, collides, steps and jumps
